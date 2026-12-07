@@ -46,17 +46,26 @@ window.CONFIG = {
   startTimeOfDay: { value: 0.2, min: 0, max: 1, step: 0.01 },    // 0 = midnight; sunrise ~0.17 at 0.33 night
 
   // Terraforming (% per second per machine; placing one adds placeBoost at once)
-  placeBoost: { value: 3, min: 0, max: 10, step: 0.5 },
-  rateO2Gen: { value: 0.04, min: 0, max: 1, step: 0.005 },
-  rateHeater: { value: 0.025, min: 0, max: 1, step: 0.005 },
-  rateMelter: { value: 0.06, min: 0, max: 1, step: 0.005 },
-  rateGreenhouse: { value: 0.08, min: 0, max: 1, step: 0.005 },
-  rateProcessor: { value: 0.18, min: 0, max: 2, step: 0.01 },
-  terraformResistance: { value: 0.5, min: 0, max: 0.9, step: 0.05 }, // rates shrink by this much as the meter nears 100
-  costGrowth: { value: 1.6, min: 1, max: 3, step: 0.1 },         // each extra copy of a machine costs this much more
-  unlockMelter: { value: 10, min: 0, max: 100, step: 1 },        // terraform % that unlocks it
-  unlockGreenhouse: { value: 25, min: 0, max: 100, step: 1 },
-  unlockProcessor: { value: 50, min: 0, max: 100, step: 1 },
+  placeBoost: { value: 0.5, min: 0, max: 10, step: 0.5 },
+  rateO2Gen: { value: 0.008, min: 0, max: 1, step: 0.005 },
+  rateHeater: { value: 0.005, min: 0, max: 1, step: 0.005 },
+  rateMelter: { value: 0.012, min: 0, max: 1, step: 0.005 },
+  rateGreenhouse: { value: 0.016, min: 0, max: 1, step: 0.005 },
+  rateProcessor: { value: 0.035, min: 0, max: 2, step: 0.01 },
+  terraformResistance: { value: 0.6, min: 0, max: 0.9, step: 0.05 }, // rates shrink by this much as the meter nears 100
+  costGrowth: { value: 1.25, min: 1, max: 3, step: 0.1 },         // each extra copy of a machine costs this much more
+  unlockMelter: { value: 5, min: 0, max: 100, step: 1 },        // terraform % that unlocks it
+  unlockGreenhouse: { value: 20, min: 0, max: 100, step: 1 },
+  unlockProcessor: { value: 40, min: 0, max: 100, step: 1 },
+  rateMirror: { value: 0.01, min: 0, max: 1, step: 0.002 },
+  rateSeeder: { value: 0.02, min: 0, max: 1, step: 0.002 },
+  rateNursery: { value: 0.025, min: 0, max: 1, step: 0.002 },
+  unlockMirror: { value: 12, min: 0, max: 100, step: 1 },
+  unlockSeeder: { value: 55, min: 0, max: 100, step: 1 },
+  unlockNursery: { value: 70, min: 0, max: 100, step: 1 },
+  depositRespawn: { value: 75, min: 10, max: 600, step: 5 },   // s until a mined-out deposit reappears elsewhere in its area
+  greenRadius: { value: 14, min: 0, max: 40, step: 1 },        // m of ground a greenhouse, seeder or nursery greens around itself
+  greenTime: { value: 150, min: 10, max: 600, step: 10 },      // s for that patch to reach full size
 
   // Recipe costs (first copy)
   o2gen_ice: { value: 3, min: 0, max: 20, step: 1 },
@@ -73,4 +82,12 @@ window.CONFIG = {
   processor_iron: { value: 6, min: 0, max: 20, step: 1 },
   processor_ice: { value: 4, min: 0, max: 20, step: 1 },
   processor_rock: { value: 3, min: 0, max: 20, step: 1 },
+  mirror_iron: { value: 3, min: 0, max: 20, step: 1 },
+  mirror_rock: { value: 4, min: 0, max: 20, step: 1 },
+  seeder_ice: { value: 4, min: 0, max: 20, step: 1 },
+  seeder_rock: { value: 3, min: 0, max: 20, step: 1 },
+  seeder_sulfur: { value: 1, min: 0, max: 20, step: 1 },
+  nursery_ice: { value: 5, min: 0, max: 20, step: 1 },
+  nursery_rock: { value: 5, min: 0, max: 20, step: 1 },
+  nursery_iron: { value: 2, min: 0, max: 20, step: 1 },
 };

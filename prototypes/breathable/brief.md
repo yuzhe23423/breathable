@@ -7,6 +7,8 @@ the idea is the player is ai robot in a spacesuit, but the player does not know,
 
 Answers: you pick
 
+After play: looks good, but progress feels too fast, need slower more machines, when terraform need show environment changes little bit by bit, proceed with godot/rust ?
+
 **Pitch:** Alone on Mars in a battered suit, you mine, build and terraform until the sky turns blue — then take off your helmet to breathe, and learn you never needed to.
 
 **Genre:** first-person survival-crafting with terraforming progression
@@ -44,8 +46,10 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] First-person movement and mining on a small hand-made Mars crater with a few deposit types
 - [x] HUD needs on the visor: O₂, Warmth, Hunger ("Nutrient paste" refills it)
 - [x] Recipe list: what can be built now; greyed recipes name what's missing and where it's found
-- [x] Snap-to-grid machine placement with ghost preview: O₂ generator, heater, greenhouse, ice melter, atmosphere processor
+- [x] Snap-to-grid machine placement with ghost preview: O₂ generator, heater, ice melter, solar mirror, greenhouse, atmosphere processor, microbe seeder, tree nursery
 - [x] Terraform meter with 4 stages changing sky colour, water, ground moss and fog
+- [x] Slow climb that needs many machines (about 20–30 minutes to 100%); mined-out deposits come back elsewhere so building more is always possible
+- [x] Mars changes bit by bit: a note every 5%, frost melting, mist, puddles, lichen, moss, grass, shrubs, and green ground spreading around greenhouses, seeders and nurseries
 - [x] Day/night cycle with cold nights that drain you
 - [x] Death drops carried load; unit count goes up at the airlock
 - [x] 5+ small clues: unit numbers, empty bunks, "refuel" not eat, visor code glitches, surviving a fall that should kill
@@ -56,6 +60,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - survival needs (oxygen, cold) · in the slice
 - hidden-robot clues and reveal ending · in the slice
 - crafting and building machines · in the slice
+- gradual environment changes · in the slice
 - dust storms · later *(guessed)*
 
 ## Keep
@@ -72,7 +77,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - Surviving together with friends: needs a server: not built yet
 
 ## Build order
-1. The slice: a 10–15 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
+1. The slice: a 20–30 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
 
 ---
 **Kill condition:** if trips outside feel like busywork before the meter's second stage, or the reveal lands flat after two tuning rounds *(guessed)*

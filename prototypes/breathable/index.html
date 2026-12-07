@@ -37,7 +37,7 @@ const TITLE = 'BREATHABLE';
 const CONTROLS = [
   'WASD: move   Mouse: look (click to capture)   Arrows: turn',
   'Hold Left click or F: mine   E: interact / pick up',
-  'Tab or B: build menu   1-5: pick   Left click or F: place',
+  'Tab or B: build menu   1-8: pick   Left click or F: place',
   'Space: jump   Shift: sprint   P / Esc: pause   M: mute',
 ];
 const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
@@ -329,10 +329,11 @@ const terrain = new THREE.Mesh(terrainGeo, new THREE.MeshLambertMaterial({ verte
 terrain.receiveShadow = true; S3.add(terrain);
 const C_RUST_D = col('#6a321d'), C_RUST = col('#9c4e2b'), C_OCHRE = col('#bf7a45'), C_PALE = col('#d2a06a');
 const C_MOSS = col('#5d8a38'), C_MOSS2 = col('#86a84a'), C_WET = col('#4a2a1c'), C_SULF = col('#c7a53a');
-let paintedTf = -1;
+let paintedTf = -1, paintedAt = 0;
 function paintTerrain(tf, waterY) {
   paintedTf = tf;
   const c = new THREE.Color(), m = new THREE.Color();
+  const greeners = state ? state.machines.filter(mm => GREENERS[mm.type]).map(mm => ({ x: mm.x, z: mm.z, r: Math.max(0.1, tune.greenRadius * GREENERS[mm.type] * smooth(0, tune.greenTime, mm.t)), k: 0.85 })) : [];
   for (let k = 0; k < TRI; k++) {
     const x = triInfo[k * 4], z = triInfo[k * 4 + 1], y = triInfo[k * 4 + 2], n = triInfo[k * 4 + 3];
     const big = vnoise(x * 0.04, z * 0.04) * 0.5 + 0.5;
@@ -345,7 +346,11 @@ function paintTerrain(tf, waterY) {
     if (y < waterY + 0.8) c.lerp(C_WET, 0.55);
     // moss spreads outward from the basin and the habitat as the meter climbs
     const db = Math.min(Math.hypot(x - BASIN.x, z - BASIN.z), Math.hypot(x, z) * 1.3);
-    const moss = clamp((tf - 58) / 42 * 2.0 - db / 140 - (n - 0.5) * 0.6 - big * 0.25 - clamp((y - 10) / 10, 0, 1), 0, 1);
+    let moss = clamp((tf - 48) / 52 * 2.0 - db / 140 - (n - 0.5) * 0.6 - big * 0.25 - clamp((y - 10) / 10, 0, 1), 0, 1);
+    for (const gm of greeners) {
+      const d = Math.hypot(x - gm.x, z - gm.z);
+      if (d < gm.r) moss = Math.max(moss, clamp((1 - d / gm.r) * 1.6 - (n - 0.5) * 0.5, 0, 1) * gm.k);
+    }
     if (moss > 0 && y > waterY - 0.3) { m.copy(C_MOSS).lerp(C_MOSS2, n); c.lerp(m, moss * 0.9); }
     for (let v = 0; v < 3; v++) { tCol[k * 9 + v * 3] = c.r; tCol[k * 9 + v * 3 + 1] = c.g; tCol[k * 9 + v * 3 + 2] = c.b; }
   }
@@ -366,6 +371,53 @@ for (let i = 0; i < 9; i++) {
   mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = hash2(i, 2) * 6;
   mesh.position.set(x, groundAt(x, z) + 0.06, z); mesh.receiveShadow = true;
   S3.add(mesh); icePatches.push(mesh);
+}
+// small changes that arrive bit by bit: each has the % it starts at and how long it takes
+const growables = [];
+function scatter(n, seedK, minR, maxR, fn) {
+  let made = 0, k = 0;
+  while (made < n && k < n * 20) {
+    k++;
+    const a = hash2(k, seedK) * Math.PI * 2, d = minR + hash2(k, seedK + 1) * (maxR - minR);
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (Math.hypot(x - MESA.x, z - MESA.z) < MESA.r + 3 || Math.hypot(x, z) < HAB_R + 4) continue;
+    if (fn(x, z, made, hash2(k, seedK + 2))) made++;
+  }
+}
+function flatBlob(r, mat, sides = 7, j = 0) {
+  const g = new THREE.CircleGeometry(r, sides), p = g.attributes.position;
+  for (let v = 1; v < p.count; v++) { const s = 0.7 + hash2(v, j) * 0.6; p.setX(v, p.getX(v) * s); p.setY(v, p.getY(v) * s); }
+  const m = new THREE.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; return m;
+}
+function buildGrowables() {
+  const frostMat = phong('#eef6fa', { shininess: 80 });
+  scatter(26, 31, 18, 110, (x, z, i, h) => { const m = flatBlob(1.2 + h * 2.2, frostMat, 7, i); m.position.set(x, groundAt(x, z) + 0.05, z); S3.add(m); growables.push({ m, at: 3 + h * 28, span: 8, shrink: true }); return true; });
+  const pudMat = phong('#3f8f98', { shininess: 120, specular: col('#d8f4f6'), transparent: true, opacity: 0.85 });
+  scatter(34, 41, 14, 95, (x, z, i, h) => { const g0 = groundAt(x, z); if (Math.abs(groundAt(x + 1.5, z) - g0) > 0.4 || Math.abs(groundAt(x, z + 1.5) - g0) > 0.4) return false; const m = flatBlob(0.6 + h * 1.4, pudMat, 8, i + 50); m.position.set(x, g0 + 0.04, z); S3.add(m); growables.push({ m, at: 18 + h * 30, span: 6 }); return true; });
+  const lichenMat = lam('#5e6b3e');
+  scatter(60, 51, 12, 115, (x, z, i, h) => { const m = flatBlob(0.4 + h * 0.9, lichenMat, 6, i + 90); m.position.set(x, groundAt(x, z) + 0.06, z); S3.add(m); growables.push({ m, at: 38 + h * 30, span: 6 }); return true; });
+  const grassMat = lam('#7aa846'), grassMat2 = lam('#5f8f3a');
+  scatter(110, 61, 10, 100, (x, z, i, h) => {
+    const g = new THREE.Group();
+    for (let k = 0; k < 5; k++) part(G.cone(0.08, 0.5 + hash2(i, k) * 0.4, 4), k % 2 ? grassMat : grassMat2, (hash2(i, k + 9) - 0.5) * 0.6, 0.25, (hash2(i, k + 19) - 0.5) * 0.6, g, (hash2(i, k + 3) - 0.5) * 0.5, 0, (hash2(i, k + 5) - 0.5) * 0.5);
+    g.position.set(x, groundAt(x, z), z); S3.add(g);
+    const db = Math.hypot(x - BASIN.x, z - BASIN.z);
+    growables.push({ m: g, at: 66 + clamp(db / 120, 0, 1) * 22 + h * 6, span: 5 }); return true;
+  });
+  scatter(30, 71, 14, 95, (x, z, i, h) => { const t = makeTree(0.5 + h * 0.5); t.position.set(x, groundAt(x, z) - 0.05, z); t.rotation.y = h * 6; S3.add(t); growables.push({ m: t, at: 82 + h * 15, span: 6 }); return true; });
+  const mist = new THREE.Mesh(new THREE.CircleGeometry(45, 32), new THREE.MeshBasicMaterial({ color: '#f2e8de', transparent: true, opacity: 0, depthWrite: false }));
+  mist.rotation.x = -Math.PI / 2; mist.position.set(BASIN.x, -3, BASIN.z); S3.add(mist);
+  growables.push({ m: mist, mist: true });
+}
+function initGrowBase() { for (const g of growables) if (!g.mist) g.m.userData.base = g.m.scale.x; }
+function updateGrowables(tf) {
+  for (const g of growables) {
+    if (g.mist) { g.m.material.opacity = 0.28 * smooth(8, 18, tf) * (1 - smooth(45, 62, tf)); g.m.visible = g.m.material.opacity > 0.01; g.m.position.y = waterLevel(tf) + 1.2; continue; }
+    let k = smooth(g.at, g.at + g.span, tf);
+    if (g.shrink) k = 1 - k;
+    g.m.visible = k > 0.01;
+    if (g.m.visible) g.m.scale.setScalar(Math.max(0.01, k) * g.m.userData.base);
+  }
 }
 // clouds appear once the air thickens
 const clouds = [];
@@ -536,6 +588,42 @@ function makeProcessor() {
   for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; part(G.box(0.3, 3, 0.3), MAT.metal, Math.cos(a) * 1.5, 1.5, Math.sin(a) * 1.5, g, 0, 0, Math.cos(a) * 0.15); }
   g.userData.fan = fan; g.userData.vent = [0, 7.6, 0]; g.userData.r = 2.0; return g;
 }
+function makeMirror() {
+  const g = new THREE.Group();
+  part(G.cyl(0.12, 0.18, 2.2, 8), MAT.metal, 0, 1.1, 0, g);
+  part(G.box(0.8, 0.25, 0.8), MAT.darkMetal, 0, 0.12, 0, g);
+  const arr = new THREE.Group(); arr.position.set(0, 2.3, 0); arr.rotation.x = -0.7; g.add(arr);
+  const mirrorMat = phong('#e9f2f6', { shininess: 160, specular: col('#ffffff') });
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) part(G.box(0.95, 0.04, 0.95), mirrorMat, -1.0 + i * 1.0, 0, -0.5 + j * 1.0, arr);
+  part(G.box(3.1, 0.06, 0.08), MAT.orange, 0, -0.04, 0, arr);
+  g.userData.r = 1.6; g.userData.vent = [0, 3, 0]; return g;
+}
+function makeSeeder() {
+  const g = new THREE.Group();
+  part(G.cyl(0.9, 1.0, 1.4, 8), MAT.white, 0, 0.7, 0, g);
+  part(G.cyl(0.95, 0.95, 0.18, 8), MAT.orange, 0, 1.2, 0, g);
+  part(new THREE.SphereGeometry(0.9, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), phong('#7fcf6a', { transparent: true, opacity: 0.7, shininess: 90 }), 0, 1.4, 0, g);
+  const spin = new THREE.Group(); spin.position.set(0, 2.5, 0); g.add(spin);
+  part(G.cyl(0.08, 0.08, 0.9, 6), MAT.metal, 0, -0.4, 0, spin);
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; part(G.cyl(0.05, 0.05, 1.3, 6), MAT.darkMetal, Math.cos(a) * 0.6, 0, Math.sin(a) * 0.6, spin, 0, -a, Math.PI / 2); part(G.cone(0.12, 0.25, 6), MAT.green, Math.cos(a) * 1.25, 0, Math.sin(a) * 1.25, spin, 0, 0, Math.PI); }
+  g.userData.fan = spin; g.userData.r = 1.3; g.userData.vent = [0, 2.6, 0]; g.userData.spray = '#9be07a'; return g;
+}
+function makeNursery() {
+  const g = new THREE.Group();
+  part(G.box(3.2, 0.4, 3.2), MAT.white, 0, 0.2, 0, g);
+  part(G.box(2.8, 0.3, 2.8), MAT.soil, 0, 0.5, 0, g);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(G.cyl(0.07, 0.07, 2.2, 6), MAT.orange, sx * 1.5, 1.3, sz * 1.5, g);
+  part(G.box(3.3, 0.08, 3.3), MAT.glass, 0, 2.4, 0, g);
+  for (let i = 0; i < 4; i++) { const t = makeTree(0.45); t.position.set(-0.7 + (i % 2) * 1.4, 0.6, -0.7 + Math.floor(i / 2) * 1.4); g.add(t); }
+  g.userData.r = 2.0; g.userData.vent = [0, 2.6, 0]; return g;
+}
+function makeTree(scale = 1) {
+  const g = new THREE.Group();
+  part(G.cyl(0.12, 0.18, 1.6, 6), lam('#6b4a32'), 0, 0.8, 0, g);
+  part(G.cone(0.9, 1.6, 7), MAT.plantDark, 0, 1.9, 0, g);
+  part(G.cone(0.7, 1.3, 7), MAT.plant, 0, 2.6, 0, g);
+  g.scale.setScalar(scale); return g;
+}
 function makeIce(scale = 1) {
   const g = new THREE.Group();
   part(G.dode(0.9), MAT.ice, 0, 0.5, 0, g);
@@ -676,6 +764,7 @@ const solidCircles = []; // static obstacles: {x, z, r}
   solidCircles.push({ x: 4, z: -10, r: 0.4 });
 }
 const CRADLE = { x: 0, z: -4.4 };
+buildGrowables(); initGrowBase();
 
 // the robot body, seen only at the end (and in the figures scene)
 const robot = makeRobot(); robot.visible = false; S3.add(robot);
@@ -712,10 +801,14 @@ const RECIPES = {
   o2gen: { name: 'Oxygen Generator', make: makeO2Gen, rate: () => tune.rateO2Gen, unlock: () => 0, mats: ['ice', 'iron'], what: 'Splits ice into air. Refills your O2 nearby.' },
   heater: { name: 'Heater', make: makeHeater, rate: () => tune.rateHeater, unlock: () => 0, mats: ['iron', 'rock'], what: 'Warms the ground. A warm field for cold nights.' },
   melter: { name: 'Ice Melter', make: makeMelter, rate: () => tune.rateMelter, unlock: () => tune.unlockMelter, mats: ['ice', 'iron', 'rock'], what: 'Melts buried ice into vapour and water.' },
+  mirror: { name: 'Solar Mirror', make: makeMirror, rate: () => tune.rateMirror, unlock: () => tune.unlockMirror, mats: ['iron', 'rock'], what: 'Bounces sunlight onto the ground. Warms the crater.' },
   greenhouse: { name: 'Greenhouse', make: makeGreenhouse, rate: () => tune.rateGreenhouse, unlock: () => tune.unlockGreenhouse, mats: ['rock', 'ice', 'iron'], what: 'Grows algae and moss. Eat here (E).' },
   processor: { name: 'Atmosphere Processor', make: makeProcessor, rate: () => tune.rateProcessor, unlock: () => tune.unlockProcessor, mats: ['sulfur', 'iron', 'ice', 'rock'], what: 'Thickens the sky. The big one.' },
+  seeder: { name: 'Microbe Seeder', make: makeSeeder, rate: () => tune.rateSeeder, unlock: () => tune.unlockSeeder, mats: ['ice', 'rock', 'sulfur'], what: 'Sprays soil microbes. Greens the ground around it.' },
+  nursery: { name: 'Tree Nursery', make: makeNursery, rate: () => tune.rateNursery, unlock: () => tune.unlockNursery, mats: ['ice', 'rock', 'iron'], what: 'Plants saplings that grow around it.' },
 };
-const RECIPE_ORDER = ['o2gen', 'heater', 'melter', 'greenhouse', 'processor'];
+const GREENERS = { greenhouse: 1, seeder: 1.5, nursery: 1.1 };
+const RECIPE_ORDER = ['o2gen', 'heater', 'melter', 'mirror', 'greenhouse', 'processor', 'seeder', 'nursery'];
 function recipeCost(id) {
   const n = state.machines.filter(m => m.type === id).length;
   const k = Math.pow(tune.costGrowth, n);
@@ -725,6 +818,24 @@ function recipeCost(id) {
 }
 function canAfford(cost) { return Object.keys(cost).every(m => state.inv[m] >= cost[m]); }
 const STAGES = ['Dead Rock', 'Thin Air', 'Liquid Water', 'First Green', 'Breathable'];
+const MILESTONES = { // what changed on Mars, every 5% (stage lines speak at 25/50/75)
+  5: 'Frost on the shadowed rocks is turning to vapour.',
+  10: 'A faint mist hangs over the basin at dawn.',
+  15: 'The far frost patches are shrinking.',
+  20: 'Damp dark spots are showing in the sand.',
+  30: 'Small puddles stay liquid in the sun now.',
+  35: 'The dust haze is thinning: you can see the far rim.',
+  40: 'First lichen stains on the basin rocks.',
+  45: 'The sky overhead is losing its rust.',
+  55: 'The basin is a real lake now.',
+  60: 'Moss is creeping out from the water line.',
+  65: 'Low clouds are forming over the crater.',
+  70: 'Grass tufts are pushing through near the water.',
+  80: 'The sky is turning blue at noon.',
+  85: 'Young shrubs on the crater floor.',
+  90: 'Wind sounds different now. Thicker.',
+  95: 'Almost. The air pressure is nearly human.',
+};
 const LOGS = [
   { at: 0, t: ['ARES-T HABITAT  //  SOL 1', 'Crew aboard: 0', 'Crew expected: on atmosphere 100%', 'Suit units active: 1'] },
   { at: 25, t: ['MAINTENANCE  //  units 03-06', 'Signal lost. Replacements printed.', 'Memory carried over: partial.', 'Morale module: nominal.'] },
@@ -735,20 +846,20 @@ const LOGS = [
 // ---- Scenes ---------------------------------------------------------------------------
 let scene, state;
 let nextId = 1;
-function addDeposit(type, x, z, units, scale) {
+function addDeposit(type, x, z, units, scale, ring) {
   const id = nextId++;
   const y = groundAt(x, z);
   const mk = { ice: makeIce, iron: makeIron, rock: makeRock, sulfur: makeSulfur }[type];
   const mesh = mk(scale); mesh.position.set(x, y - 0.1, z); mesh.rotation.y = rng() * 6.28;
   dyn.add(mesh); meshOf.set(id, mesh);
-  state.deposits.push({ id, type, x, y, z, units, max: units, r: mesh.userData.r, shake: 0, scale });
+  state.deposits.push({ id, type, x, y, z, units, max: units, r: mesh.userData.r, shake: 0, scale, ring: ring || null });
 }
 function populate() {
   // the first-minute pair in front of the door
   addDeposit('ice', 1.5, 17, tune.iceUnits, 1);
   addDeposit('iron', -6.5, 22, 2, 0.8);
   addDeposit('iron', 9, 25, 2, 0.8);
-  const place = (type, n, rmin, rmax, units, scale, avoid) => {
+  const place = state.placeRing = (type, n, rmin, rmax, units, scale, avoid) => {
     let made = 0, tries = 0;
     while (made < n && tries < 600) {
       tries++;
@@ -758,7 +869,7 @@ function populate() {
       if (Math.hypot(x - MESA.x, z - MESA.z) < MESA.r + 3) continue;
       if (state.deposits.some(o => Math.hypot(o.x - x, o.z - z) < 5)) continue;
       if (Math.abs(x) < 3 && z > 6 && z < 20) continue;
-      addDeposit(type, x, z, units, scale); made++;
+      addDeposit(type, x, z, units, scale, [rmin, rmax]); made++;
     }
   };
   place('rock', 6, 14, 34, tune.rockUnits, 0.9);
@@ -770,12 +881,12 @@ function populate() {
   // basin ice
   for (let i = 0; i < 6; i++) {
     const a = rng() * 6.28, d = 6 + rng() * 18;
-    addDeposit('ice', BASIN.x + Math.cos(a) * d, BASIN.z + Math.sin(a) * d, tune.iceUnits + 1, 1.2);
+    addDeposit('ice', BASIN.x + Math.cos(a) * d, BASIN.z + Math.sin(a) * d, tune.iceUnits + 1, 1.2, 'basin');
   }
   // sulfur on the mesa top
   for (let i = 0; i < 6; i++) {
     const a = i * 1.05 + 0.4, d = 4 + (i % 2) * 5;
-    addDeposit('sulfur', MESA.x + Math.cos(a) * d, MESA.z + Math.sin(a) * d - 1, tune.sulfurUnits, 1);
+    addDeposit('sulfur', MESA.x + Math.cos(a) * d, MESA.z + Math.sin(a) * d - 1, tune.sulfurUnits, 1, 'mesa');
   }
 }
 function reset() {
@@ -788,7 +899,7 @@ function reset() {
     o2: 100, warm: 100, hunger: 85, unit: 7, deaths: 0, dead: 0, deadWhy: '',
     inv: { ice: 0, iron: 0, rock: 0, sulfur: 0 },
     tf: 0, stage: 0, tod: tune.startTimeOfDay, sol: 1,
-    deposits: [], machines: [], caches: [], flights: [],
+    deposits: [], machines: [], caches: [], flights: [], regrow: [], milestone: 0,
     mineCd: 0, target: null, menu: false, sel: null, placing: null,
     toasts: [], boot: 0, log: null, logsRead: 0, inside: true, fell: 0, clues: {},
     built: 0, ready: false, ending: null, glitch: 0, lowAlarm: 0, nightWarned: false,
@@ -851,8 +962,11 @@ function waterLevel(tf) { return lerp(-12, -2.6, smooth(22, 62, tf)); }
 function updateWorldLook() {
   const tf = state.tf, wl = waterLevel(tf);
   water.position.y = wl; water.visible = tf > 20;
-  icePatches.forEach((p, i) => { const k = 1 - smooth(18 + i, 42 + i, tf); p.scale.setScalar(Math.max(0.01, k)); p.visible = k > 0.02; });
-  if (Math.abs(tf - paintedTf) >= 0.75 || (paintedTf < 0)) paintTerrain(tf, wl);
+  icePatches.forEach((p, i) => { const k = 1 - smooth(12 + i * 2, 30 + i * 2, tf); p.scale.setScalar(Math.max(0.01, k)); p.visible = k > 0.02; });
+  updateGrowables(tf);
+  const now = clock.now();
+  const greening = state.machines.some(m => GREENERS[m.type] && m.t < tune.greenTime + 5);
+  if (Math.abs(tf - paintedTf) >= 0.3 || paintedTf < 0 || (greening && now - paintedAt > 3)) { paintTerrain(tf, wl); paintedAt = now; }
 }
 
 // helpers for play
@@ -917,6 +1031,15 @@ function placeMachine(type, x, z) {
   const mesh = RECIPES[type].make(); mesh.position.set(x, y, z); mesh.rotation.y = Math.round(state.yaw / (Math.PI / 2)) * Math.PI / 2 + Math.PI;
   dyn.add(mesh); meshOf.set(id, mesh);
   state.machines.push({ id, type, x, y, z, r: mesh.userData.r, t: 0 });
+  if (type === 'nursery') {
+    const trees = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + rng() * 0.4, d = 4 + rng() * 6, tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
+      const t = makeTree(0.7 + rng() * 0.5); t.position.set(tx, groundAt(tx, tz) - 0.05, tz); t.userData.base = t.scale.x; t.userData.delay = i * 12; t.scale.setScalar(0.01);
+      dyn.add(t); trees.push(t);
+    }
+    mesh.userData.trees = trees;
+  }
   state.tf = Math.min(100, state.tf + tune.placeBoost);
   state.built++;
   SFX.place();
@@ -940,7 +1063,7 @@ function spotProblem(type, x, z) {
   if (Math.max(h0, h1, h2, h3) - Math.min(h0, h1, h2, h3) > 2.2) return 'Ground too steep';
   return null;
 }
-const makeR = { o2gen: 1.5, heater: 1.3, melter: 1.6, greenhouse: 2.3, processor: 2.0 };
+const makeR = { o2gen: 1.5, heater: 1.3, melter: 1.6, mirror: 1.6, greenhouse: 2.3, processor: 2.0, seeder: 1.3, nursery: 2.0 };
 function missingText(cost) {
   const miss = Object.keys(cost).filter(m => state.inv[m] < cost[m]);
   if (!miss.length) return '';
@@ -966,9 +1089,8 @@ function objective() {
   const goals = [25, 50, 75, 100];
   const g = goals[Math.min(3, s.stage)];
   let hint = '';
-  if (s.tf >= tune.unlockProcessor && !s.machines.some(m => m.type === 'processor')) hint = '  -  Atmosphere Processor needs Sulfur from the mesa';
-  else if (s.tf >= tune.unlockGreenhouse && !s.machines.some(m => m.type === 'greenhouse')) hint = '  -  Greenhouse unlocked';
-  else if (s.tf >= tune.unlockMelter && !s.machines.some(m => m.type === 'melter')) hint = '  -  Ice Melter unlocked';
+  const fresh = RECIPE_ORDER.slice().reverse().find(id => s.tf >= RECIPES[id].unlock() && !s.machines.some(m => m.type === id));
+  if (fresh) hint = RECIPES[fresh].mats.includes('sulfur') && s.inv.sulfur < 1 ? `  -  ${RECIPES[fresh].name} needs Sulfur from the mesa` : `  -  ${RECIPES[fresh].name} unlocked`;
   return { text: `Raise terraform to ${g}%: ${STAGES[Math.min(4, s.stage + 1)]}${hint}`, target: hint.includes('Sulfur') && s.inv.sulfur < 4 ? { x: MESA.x, z: MESA.z + MESA.r + 12, label: 'Mesa ramp' } : null };
 }
 
@@ -1097,7 +1219,7 @@ function updatePlay(dt) {
     SFX.ui();
   }
   if (s.menu || s.placing) {
-    for (let i = 0; i < 5; i++) if (pressed('Digit' + (i + 1))) {
+    for (let i = 0; i < RECIPE_ORDER.length; i++) if (pressed('Digit' + (i + 1))) {
       const id = RECIPE_ORDER[i];
       if (s.tf < RECIPES[id].unlock()) { SFX.deny(); toast(`${RECIPES[id].name} unlocks at ${RECIPES[id].unlock()}% terraform`, '#ff9a3c'); }
       else { s.placing = id; s.menu = false; setGhost(id); SFX.ui(); }
@@ -1137,6 +1259,7 @@ function updatePlay(dt) {
       const mesh = meshOf.get(d.id);
       s.deposits = s.deposits.filter(o => o !== d);
       if (mesh) { mesh.userData.dying = 0.6; }
+      s.regrow.push({ type: d.type, units: d.max, scale: d.scale, ring: d.ring, t: tune.depositRespawn });
       events.push({ type: 'depleted', what: d.type });
     }
   }
@@ -1148,6 +1271,23 @@ function updatePlay(dt) {
     if (f.t > 0.45) { s.inv[f.type]++; f.done = true; SFX.pickup(); toast(`+1 ${MAT_NAME[f.type]}`, MAT_COL[f.type], 1.4); events.push({ type: 'gain', what: f.type }); }
   }
   s.flights = s.flights.filter(f => !f.done);
+  // mined-out deposits come back elsewhere in their area, away from you
+  for (const g of s.regrow) {
+    g.t -= dt;
+    if (g.t > 0) continue;
+    g.done = true;
+    let x, z;
+    for (let tries = 0; tries < 40; tries++) {
+      const a = rng() * Math.PI * 2;
+      if (g.ring === 'mesa') { const d = 3 + rng() * 8; x = MESA.x + Math.cos(a) * d; z = MESA.z + Math.sin(a) * d; }
+      else if (g.ring === 'basin') { const d = 6 + rng() * 18; x = BASIN.x + Math.cos(a) * d; z = BASIN.z + Math.sin(a) * d; }
+      else { const r = g.ring || [20, 100], d = r[0] + rng() * (r[1] - r[0]); x = Math.cos(a) * d; z = Math.sin(a) * d; if (Math.hypot(x - MESA.x, z - MESA.z) < MESA.r + 3) continue; }
+      if (Math.hypot(x - s.x, z - s.z) < 20) continue;
+      if (s.deposits.some(o => Math.hypot(o.x - x, o.z - z) < 4) || s.machines.some(m => Math.hypot(m.x - x, m.z - z) < m.r + 3)) continue;
+      addDeposit(g.type, x, z, g.units, g.scale, g.ring); break;
+    }
+  }
+  s.regrow = s.regrow.filter(g => !g.done);
   // terraforming
   let rate = 0;
   for (const m of s.machines) { rate += RECIPES[m.type].rate(); m.t += dt; }
@@ -1162,6 +1302,13 @@ function updatePlay(dt) {
     if (st === 3) toast('Moss is taking hold. The sky is turning blue.', '#cfeff7', 5);
     events.push({ type: 'stage', stage: st });
   }
+  const ms = Math.floor(s.tf / 5);
+  if (ms > s.milestone) {
+    s.milestone = ms;
+    const note = MILESTONES[ms * 5];
+    if (note && ms % 5 !== 0) { toast(note, '#bfe6c8', 5); tone(660, 0.4, 'sine', 0.06); tone(990, 0.5, 'sine', 0.05, 0, 0.12); }
+    events.push({ type: 'milestone', at: ms * 5 });
+  }
   if (s.tf >= 100 && !s.ready) { s.ready = true; SFX.stage(); toast('ATMOSPHERE: BREATHABLE', '#8dff7a', 6); events.push({ type: 'breathable' }); }
   s.score = Math.floor(s.tf);
   for (const t of s.toasts) t.life -= dt;
@@ -1170,6 +1317,8 @@ function updatePlay(dt) {
   for (const m of s.machines) {
     const mesh = meshOf.get(m.id); if (!mesh) continue;
     if (mesh.userData.fan) mesh.userData.fan.rotation.y += dt * 3;
+    if (mesh.userData.trees) mesh.userData.trees.forEach(t => t.scale.setScalar(Math.max(0.01, smooth(t.userData.delay, t.userData.delay + 60, m.t)) * t.userData.base));
+    if (mesh.userData.spray && fxRand() < dt * 8) { const a = fxRand() * 6.28; emit(bits, m.x + Math.cos(a) * 1.2, m.y + 2.5, m.z + Math.sin(a) * 1.2, Math.cos(a) * 3, 1, Math.sin(a) * 3, 1.4, mesh.userData.spray, 3); }
     if (fxRand() < dt * 5) { const v = mesh.userData.vent; emit(vapour, m.x + v[0], m.y + v[1], m.z + v[2], (fxRand() - 0.5) * 0.6, 1.2 + fxRand(), (fxRand() - 0.5) * 0.6, 2.5, m.type === 'heater' ? '#ffcf9a' : '#f0e6dc', 0); }
   }
   for (const d of s.deposits) if (d.type === 'sulfur' && fxRand() < dt * 1.5) emit(vapour, d.x, d.y + 1.3, d.z, 0, 0.8, 0, 2, '#efe39a', 0);
@@ -1370,7 +1519,7 @@ function drawHUD() {
   ctx.fillStyle = CODE; ctx.fillRect(W - 326, 86, 242 * s.tf / 100, 12);
   ctx.fillStyle = '#0a1418'; for (let i = 1; i < 4; i++) ctx.fillRect(W - 326 + 242 * i / 4, 84, 2, 16);
   text(`Stage ${s.stage}: ${STAGES[s.stage]}`, W - 326, 114, 14, HUD, 'left');
-  text(`+${((s.rate || 0) * 60).toFixed(1)}%/min`, W - 84, 114, 14, HUD_DIM, 'right');
+  text(`+${((s.rate || 0) * 60).toFixed(2)}%/min`, W - 84, 114, 14, HUD_DIM, 'right');
   text(`${s.machines.length} machines`, W - 326, 133, 13, HUD_DIM, 'left');
   drawCompass();
   // bottom-left: needs
@@ -1387,10 +1536,10 @@ function drawHUD() {
     // green code bleeding over the visor
     for (let i = 0; i < 9; i++) text(glitchy('0x7F PWR_CELL ' + Math.round(s.o2) + '% // UNIT.SURVIVAL_SIM ' + i, true), 120 + hash2(i, 5) * 600, 160 + i * 42, 14, 'rgba(141,255,122,0.65)', 'left');
   }
-  // bottom-right: carried
-  panel(W - 300, H - 150, 220, 112, 0.55);
-  text('CARRIED', W - 286, H - 136, 14, HUD_DIM, 'left', 'bold');
-  MATS.forEach((m, i) => {
+  // bottom-right: carried (the build menu shows the same counts while open)
+  if (!s.menu) panel(W - 300, H - 150, 220, 112, 0.55);
+  if (!s.menu) text('CARRIED', W - 286, H - 136, 14, HUD_DIM, 'left', 'bold');
+  if (!s.menu) MATS.forEach((m, i) => {
     const x = W - 286 + (i % 2) * 104, y = H - 108 + Math.floor(i / 2) * 34;
     icon(m, x + 9, y, 9, MAT_COL[m]); text(`${MAT_NAME[m]} ${s.inv[m]}`, x + 24, y, 15, HUD, 'left');
   });
@@ -1468,28 +1617,28 @@ function drawHUD() {
   }
 }
 function drawMenu() {
-  const s = state, x = W - 520, y = 170, w = 440;
-  panel(x, y, w, 360, 0.85);
+  const s = state, x = W - 520, y = 154, w = 440, rh = 50;
+  panel(x, y, w, 46 + RECIPE_ORDER.length * rh, 0.85);
   text('BUILD', x + 18, y + 22, 18, CODE, 'left', 'bold');
-  text('1-5: pick   Tab: close', x + w - 16, y + 22, 13, HUD_DIM, 'right');
+  text('1-8: pick   Tab: close', x + w - 16, y + 22, 13, HUD_DIM, 'right');
   RECIPE_ORDER.forEach((id, i) => {
     const r = RECIPES[id], cost = recipeCost(id), locked = s.tf < r.unlock(), afford = canAfford(cost);
-    const yy = y + 50 + i * 62;
+    const yy = y + 42 + i * rh;
     ctx.fillStyle = locked ? 'rgba(255,255,255,0.03)' : afford ? 'rgba(141,255,122,0.10)' : 'rgba(255,255,255,0.05)';
-    ctx.fillRect(x + 10, yy, w - 20, 56);
+    ctx.fillRect(x + 10, yy, w - 20, rh - 4);
     const c = locked ? '#7c8c92' : afford ? CODE : HUD;
-    text(`${i + 1}  ${r.name}`, x + 20, yy + 14, 16, c, 'left', 'bold');
-    text(`+${(r.rate() * 60).toFixed(1)}%/min`, x + w - 20, yy + 14, 13, locked ? '#7c8c92' : HUD_DIM, 'right');
-    if (locked) text(`Unlocks at ${r.unlock()}% terraform`, x + 40, yy + 36, 13, '#9aa9ae', 'left');
+    text(`${i + 1}  ${r.name}`, x + 20, yy + 12, 16, c, 'left', 'bold');
+    text(`+${(r.rate() * 60).toFixed(2)}%/min`, x + w - 20, yy + 12, 13, locked ? '#7c8c92' : HUD_DIM, 'right');
+    if (locked) text(`Unlocks at ${r.unlock()}% terraform`, x + 40, yy + 32, 13, '#9aa9ae', 'left');
     else {
       let cx = x + 40;
       for (const m of Object.keys(cost)) {
         const have = s.inv[m] >= cost[m];
-        icon(m, cx + 6, yy + 36, 6, have ? MAT_COL[m] : '#6c7378');
-        text(`${s.inv[m]}/${cost[m]}`, cx + 16, yy + 36, 14, have ? HUD : WARN, 'left');
+        icon(m, cx + 6, yy + 32, 6, have ? MAT_COL[m] : '#6c7378');
+        text(`${s.inv[m]}/${cost[m]}`, cx + 16, yy + 32, 14, have ? HUD : WARN, 'left');
         cx += 70;
       }
-      if (!afford) { const m = Object.keys(cost).find(mm => s.inv[mm] < cost[mm]); text(WHERE[m].split(',')[0], x + w - 20, yy + 36, 13, WARN, 'right'); }
+      if (!afford) { const m = Object.keys(cost).find(mm => s.inv[mm] < cost[mm]); text(WHERE[m].split(',')[0], x + w - 20, yy + 32, 13, WARN, 'right'); }
     }
   });
 }
@@ -1506,13 +1655,14 @@ function buildFigures() {
     ['Suit Unit', makeRobot(), 2.2], ['O2 Generator', makeO2Gen(), 0.85], ['Heater', makeHeater(), 1.1], ['Ice Melter', makeMelter(), 0.75],
     ['Greenhouse', makeGreenhouse(), 0.55], ['Atmo Processor', makeProcessor(), 0.42], ['Ice', makeIce(), 1.1], ['Iron', makeIron(), 1.2],
     ['Basalt', makeRock(), 1.3], ['Sulfur Vent', makeSulfur(), 1.2], ['Colony Lander', makeLander(), 0.42], ['Dropped Load', makeCache(), 1.0],
+    ['Solar Mirror', makeMirror(), 0.75], ['Microbe Seeder', makeSeeder(), 0.9], ['Tree Nursery', makeNursery(), 0.7], ['Young Tree', makeTree(), 0.8],
   ];
   const cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 200);
-  cam.position.set(0, 7.5, 23); cam.lookAt(0, 1.6, 0);
+  cam.position.set(0, 22, 26); cam.lookAt(0, 0, -2);
   const labels = [];
   items.forEach(([name, m, sc], i) => {
     const row = Math.floor(i / 6), colI = i % 6;
-    const x = (colI - 2.5) * 4.0, z = row * -7 + 3;
+    const x = row === 2 ? (colI - 1.5) * 7 : (colI - 2.5) * 4.6, z = row * -8 + 7;
     m.scale.multiplyScalar(sc); m.position.set(x, name === 'Colony Lander' ? 0.6 : 0, z); m.rotation.y = 0.5; F.add(m);
     labels.push({ name, x, z });
   });
