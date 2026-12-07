@@ -1,0 +1,27 @@
+L1	pass	evidence/play.png	low-poly flat-shaded rust/ochre crater, butterscotch sky with pale sun, blue-grey hemisphere shadows, white/orange habitat; sky/water/moss shift in applyAtmosphere index.html:815 and paintTerrain index.html:333; visor rim with scuffs and reflection on screen; green code glitch at index.html:1382
+L2	pass	evidence/play.png	low-poly with dust motes and sun glow (Valheim value), first-person gather under an O2 clock (Subnautica value), lone habitat on Mars
+L3	pass	evidence/play.png	3D, first-person camera at eye height inside the helmet visor
+F1	pass	evidence/play.png	WASD/mouse first-person walking on a hand-made crater with ice, iron, basalt, sulfur deposits; mining at index.html:1124
+F2	pass	evidence/play.png	O2, WARMTH, HUNGER bars on the visor; nutrient paste dispenser refills hunger index.html:1082
+F3	pass	index.html:1470	build menu shows each recipe's have/need, locked ones greyed with unlock %, and where the missing material is found (WHERE index.html:705)
+F4	pass	index.html:927	2 m grid snap, green/red ghost preview index.html:692, five machines in RECIPES
+F5	pass	index.html:815	4 stages at 25/50/75/100 change sky colour, fog density index.html:837, basin water index.html:850, moss index.html:346
+F6	pass	index.html:806	180 s sol with a third of it night; night drains warmth and O2 faster index.html:1061
+F7	pass	index.html:889	death drops carried load as a beaconed cache; respawn as the next unit number index.html:903
+F8	pass	index.html:1362	clues: unit numbers, empty labelled bunks index.html:625, REFUEL text index.html:1082, visor glitch to PWR/CELL index.html:1382, fall impact message, HR -- bpm, habitat log entries index.html:728
+F9	pass	index.html:1592	at 100% E removes the helmet; visor lifts, camera pulls back to the robot head holding its helmet, decommission lines, three landers descend index.html:1620, fade out, results
+S1	pass	index.html:1150	terraform meter driven by machine rates and placement boost
+S2	pass	index.html:1050	O2 and warmth drain outside, refill at habitat, O2 generator field and heater field
+S3	pass	index.html:1189	clues through play and the reveal ending
+S4	pass	index.html:913	mine materials, spend them on five machines placed in the world
+M1	pass	index.html:1353	wake at the suit unit bay in the habitat; visor boot shows SUIT ONLINE, UNIT 07 // O2 100%
+M2	pass	evidence/play.png	step out onto red rock under a dusty sky; terraform reads 0.0%
+M3	pass	index.html:1132	objective marker points at nearest ice; holding click bites it with sound and a spray of bits; pickups fly to you index.html:1134
+M4	pass	index.html:749	two small iron boulders by the door
+M5	pass	index.html:950	objective then says press Tab and pick Oxygen Generator (3 ice, 2 iron)
+M6	pass	index.html:913	ghost preview placement; +3% at once and vapour puffs, machine keeps venting
+C1	pass	config.js:28	O2 tank ~55 s walking; most iron sits 58-108 m out, so far trips need an O2 generator field as an outpost or a tight round trip
+C2	pass	index.html:1061	nights every 180 s sol, warmth drain at night and O2 x1.3; habitat and heater fields refill
+C3	pass	index.html:903	signal lost, load dropped with beacon, next unit wakes in the bay; numbering continues from 07 (UNIT 08) as a clue rather than UNIT 2
+C4	pass	index.html:1100	Ice Melter at 10%, Greenhouse at 25%, Atmosphere Processor at 50% needs sulfur from the mesa vents; heaters relieve the cold
+C5	pass	index.html:1050	provisional mark only; the challenge values above are config defaults

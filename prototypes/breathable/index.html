@@ -1,0 +1,1715 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Does a short terraforming climb keep you hooked, and does the robot reveal hit hard at the end? -->
+<!-- Date: 2026-12-07 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breathable</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; position: absolute; }
+  #world { z-index: 0; }
+  #game { z-index: 1; }
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<canvas id="game"></canvas>
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script>
+'use strict';
+// Breathable: first-person Mars terraforming survival. The HUD is the 2D canvas (#game) drawn
+// over the three.js world (#world). Keep the fixed step, the clock hook, window.game and the
+// play and figures scenes: the checks drive them.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 1280, H = 720;        // logical size of the HUD
+const PIXEL = false;
+const FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
+const TITLE = 'BREATHABLE';
+const CONTROLS = [
+  'WASD: move   Mouse: look (click to capture)   Arrows: turn',
+  'Hold Left click or F: mine   E: interact / pick up',
+  'Tab or B: build menu   1-5: pick   Left click or F: place',
+  'Space: jump   Shift: sprint   P / Esc: pause   M: mute',
+];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+
+// ---- Math helpers -----------------------------------------------------------------------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+function hash2(x, z) { // deterministic visual/terrain hash, not gameplay randomness
+  let h = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+  return lerp(lerp(a, b, u), lerp(c, d, u), v) * 2 - 1;
+}
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const glCanvas = document.getElementById('world');
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: !CHEAP });
+  renderer.setPixelRatio(CHEAP ? 0.5 : Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = !CHEAP;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+} catch (e) { renderer = null; events.push({ type: 'webgl-failed' }); }
+function fit() { // fills the window at any size and pixel ratio
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = k;
+  const r = s * (devicePixelRatio || 1);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  const cw = Math.round(W * s), ch = Math.round(H * s);
+  const left = Math.max(0, Math.floor((innerWidth - cw) / 2)) + 'px';
+  const top = Math.max(0, Math.floor((innerHeight - ch) / 2)) + 'px';
+  for (const c of [canvas, glCanvas]) { c.style.width = cw + 'px'; c.style.height = ch + 'px'; c.style.left = left; c.style.top = top; }
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
+  if (renderer) renderer.setSize(cw, ch, false);
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+function text(s, x, y, size, c, align = 'center', weight = '') {
+  ctx.fillStyle = c; ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align;
+  ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
+}
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+let mouseDX = 0, mouseDY = 0, wheel = 0;
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+canvas.addEventListener('mousedown', e => {
+  startAudio();
+  const code = 'Mouse' + e.button;
+  down.add(code); hit.add(code);
+  if ((scene === 'play' || scene === 'pause') && document.pointerLockElement !== canvas) {
+    try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (err) { /* no lock: arrows still turn */ }
+    if (scene === 'pause') scene = 'play';
+  }
+  if (scene === 'title') hit.add('Enter');
+});
+addEventListener('mouseup', e => down.delete('Mouse' + e.button));
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement === canvas) { mouseDX += e.movementX; mouseDY += e.movementY; }
+});
+addEventListener('wheel', e => { wheel += Math.sign(e.deltaY); }, { passive: true });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas && scene === 'play' && !state.dead) scene = 'pause';
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    try {
+      const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+      const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+      out.connect(ac.destination); audio = { ac, out };
+      // noise buffer shared by wind, mining and hiss
+      const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+      let s = 12345;
+      for (let i = 0; i < len; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = (s / 0x7fffffff) * 2 - 1; }
+      audio.noise = buf;
+      // wind bed: looping noise through a lowpass whose gain follows outside/inside
+      const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+      const g = ac.createGain(); g.gain.value = 0;
+      src.connect(lp).connect(g).connect(out); src.start();
+      audio.wind = g; audio.windLp = lp;
+      // home hum: a soft low pad heard inside the habitat
+      const o1 = ac.createOscillator(), o2 = ac.createOscillator(), hg = ac.createGain();
+      o1.type = 'sine'; o1.frequency.value = 110; o2.type = 'sine'; o2.frequency.value = 164.8;
+      hg.gain.value = 0; o1.connect(hg); o2.connect(hg); hg.connect(out); o1.start(); o2.start();
+      audio.hum = hg;
+    } catch (e) { audio = null; }
+  }
+  if (audio && audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, slideTo = 0, delay = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + delay, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur + 0.02);
+}
+function noiseBurst(dur, freq, vol = 0.4, type = 'bandpass', q = 1.5) {
+  if (!audio || muted) return;
+  const ac = audio.ac, t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = audio.noise; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(audio.out); src.start(t, (t * 7.3) % 1.5); src.stop(t + dur + 0.02);
+}
+const SFX = {
+  mine(mat) {
+    const f = { ice: 2400, iron: 900, rock: 600, sulfur: 1300 }[mat] || 800;
+    noiseBurst(0.12, f, 0.5); tone(mat === 'iron' ? 180 : 90, 0.12, 'triangle', 0.35, 50);
+    if (mat === 'iron') tone(1250, 0.18, 'sine', 0.06);
+    if (mat === 'ice') tone(2900, 0.1, 'sine', 0.05);
+  },
+  topple() { noiseBurst(0.45, 300, 0.5, 'lowpass', 0.7); tone(70, 0.4, 'triangle', 0.4, 35); },
+  pickup() { tone(880, 0.06, 'sine', 0.12, 1320); },
+  place() { tone(140, 0.25, 'square', 0.18, 60); noiseBurst(0.2, 500, 0.3); tone(660, 0.15, 'sine', 0.1, 990, 0.12); },
+  deny() { tone(220, 0.12, 'square', 0.12); tone(160, 0.18, 'square', 0.12, 0, 0.1); },
+  alarm() { tone(980, 0.12, 'square', 0.08); tone(740, 0.12, 'square', 0.08, 0, 0.14); },
+  stage() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.7, 'sine', 0.12, 0, i * 0.12)); },
+  ui() { tone(1200, 0.04, 'square', 0.05); },
+  refuel() { tone(300, 0.5, 'sawtooth', 0.06, 900); },
+  hiss() { noiseBurst(1.6, 3000, 0.35, 'highpass', 0.5); },
+  servo() { tone(180, 0.7, 'sawtooth', 0.06, 420); tone(420, 0.5, 'sawtooth', 0.05, 200, 0.7); },
+  powerDown() { tone(440, 2.5, 'sawtooth', 0.12, 40); tone(220, 2.8, 'sine', 0.15, 30); },
+  signalLost() { noiseBurst(1.2, 2000, 0.4, 'bandpass', 0.4); tone(600, 0.9, 'sine', 0.1, 80); },
+  boot() { [330, 440, 660].forEach((f, i) => tone(f, 0.18, 'sine', 0.08, 0, i * 0.18)); },
+  thud() { tone(60, 0.3, 'sine', 0.5, 30); noiseBurst(0.25, 200, 0.4, 'lowpass', 1); },
+};
+
+// ---- three.js world ----------------------------------------------------------------------
+const WORLD = 300, SEG = 150, CELL = WORLD / SEG;
+const BASIN = { x: -40, z: 35 };
+const MESA = { x: 58, z: -45, r: 14, h: 16 };
+const HAB_R = 7, DOOR_HALF = 0.34; // door faces +z
+const S3 = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, W / H, 0.05, 1200);
+const col = c => new THREE.Color(c);
+const MAT = {};
+function lam(c, extra = {}) { return new THREE.MeshLambertMaterial(Object.assign({ color: c, flatShading: true }, extra)); }
+function phong(c, extra = {}) { return new THREE.MeshPhongMaterial(Object.assign({ color: c, flatShading: true, shininess: 40 }, extra)); }
+function glow(c, extra = {}) { return new THREE.MeshBasicMaterial(Object.assign({ color: c }, extra)); }
+Object.assign(MAT, {
+  white: lam('#e8e4dc'), orange: lam('#e06a26'), dark: lam('#30333a'), grey: lam('#7c828b'),
+  metal: phong('#a7aeb6', { shininess: 70 }), darkMetal: phong('#4a4f58', { shininess: 50 }),
+  glass: phong('#a8d6e4', { transparent: true, opacity: 0.35, shininess: 100, side: THREE.DoubleSide }),
+  cyan: glow('#79f2ff'), orangeGlow: glow('#ffa04a'), red: glow('#ff4a3a'), green: glow('#8dff7a'),
+  ice: phong('#d6eef8', { shininess: 90 }), iceDeep: phong('#8fc6e3', { shininess: 90 }),
+  iron: lam('#7d3a22'), ironVein: phong('#5a5e66', { shininess: 80 }),
+  rock: lam('#5f5650'), rockLight: lam('#7a6e64'),
+  sulfur: lam('#e5c83a'), sulfurCrust: lam('#a88a24'),
+  plant: lam('#5fae46'), plantDark: lam('#3f7d33'),
+  soil: lam('#5a3a26'), flame: glow('#ffd27a'),
+});
+
+// sky
+const skyMat = new THREE.ShaderMaterial({
+  uniforms: {
+    top: { value: col('#b07248') }, horizon: { value: col('#deac78') }, ground: { value: col('#6b3e26') },
+    sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: col('#fff0d8') }, halo: { value: col('#7fb0e0') }, glowAmt: { value: 1 },
+  },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 halo; uniform float glowAmt; varying vec3 vDir;
+    void main(){ vec3 d = normalize(vDir); float h = d.y;
+      vec3 c = h > 0.0 ? mix(horizon, top, pow(h, 0.5)) : mix(horizon, ground, pow(min(-h * 4.0, 1.0), 0.6));
+      float s = max(dot(d, normalize(sunDir)), 0.0);
+      c += sunCol * pow(s, 1400.0) * 3.0;
+      c += halo * pow(s, 24.0) * 0.55 * glowAmt;
+      c += sunCol * pow(s, 4.0) * 0.16 * glowAmt;
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  side: THREE.BackSide, depthWrite: false, fog: false,
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 16), skyMat);
+sky.renderOrder = -10; S3.add(sky);
+// stars
+const starGeo = new THREE.BufferGeometry();
+{
+  const p = [];
+  for (let i = 0; i < 700; i++) {
+    const a = hash2(i, 7) * Math.PI * 2, y = hash2(i, 13) * 0.95 + 0.05, rr = Math.sqrt(1 - y * y);
+    p.push(Math.cos(a) * rr * 760, y * 760, Math.sin(a) * rr * 760);
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+}
+const starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+const stars = new THREE.Points(starGeo, starMat); S3.add(stars);
+// two small moons drift across the night
+const moonA = new THREE.Mesh(new THREE.DodecahedronGeometry(9, 0), lam('#9c8a7a', { fog: false }));
+const moonB = new THREE.Mesh(new THREE.DodecahedronGeometry(5, 0), lam('#857868', { fog: false }));
+S3.add(moonA, moonB);
+
+S3.fog = new THREE.FogExp2(col('#d09a68'), 0.011);
+const hemi = new THREE.HemisphereLight(col('#e8b088'), col('#46506a'), 1.3); S3.add(hemi);
+const sun = new THREE.DirectionalLight(col('#fff0dc'), 2.6);
+sun.castShadow = !CHEAP;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 260 });
+sun.shadow.bias = -0.0008;
+S3.add(sun, sun.target);
+const moonLight = new THREE.DirectionalLight(col('#7d95c8'), 0); S3.add(moonLight);
+const lamp = new THREE.SpotLight(col('#e6f4ff'), 0, 45, 0.55, 0.5, 0);
+camera.add(lamp); camera.add(lamp.target); lamp.target.position.set(0, -0.2, -1); lamp.position.set(0.2, -0.2, 0);
+S3.add(camera);
+
+// terrain height field
+const HN = SEG + 1;
+const heights = new Float32Array(HN * HN);
+function baseHeight(x, z) {
+  const r = Math.hypot(x, z);
+  let h = 1.7 * vnoise(x * 0.028 + 3, z * 0.028 - 7) + 0.7 * vnoise(x * 0.09, z * 0.09) + 0.25 * vnoise(x * 0.27, z * 0.27);
+  h += 28 * smooth(84, 122, r) + 6 * smooth(118, 150, r) * vnoise(x * 0.05, z * 0.05);
+  const bd = Math.hypot(x - BASIN.x, z - BASIN.z);
+  h -= 7.5 * (1 - smooth(8, 32, bd));
+  h = lerp(0.15, h, smooth(10, 19, r)); // habitat pad
+  const md = Math.hypot(x - MESA.x, z - MESA.z);
+  let mesa = MESA.h * (1 - smooth(MESA.r - 1.2, MESA.r + 1.3, md));
+  const lx = x - MESA.x, lz = z - MESA.z;
+  if (lz > 0 && Math.abs(lx) < 4) mesa = Math.max(mesa, MESA.h * (1 - clamp((lz - MESA.r + 1) / 26, 0, 1)) * (1 - smooth(2.6, 4, Math.abs(lx))));
+  // a lone rock spire to the north-west
+  const sd = Math.hypot(x + 30, z + 55); h += 7 * (1 - smooth(2, 5, sd));
+  return h + mesa;
+}
+for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
+  heights[j * HN + i] = baseHeight(-WORLD / 2 + i * CELL, -WORLD / 2 + j * CELL);
+}
+function groundAt(x, z) {
+  const fx = clamp((x + WORLD / 2) / CELL, 0, SEG - 0.0001), fz = clamp((z + WORLD / 2) / CELL, 0, SEG - 0.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+  const a = heights[j * HN + i], b = heights[j * HN + i + 1], c = heights[(j + 1) * HN + i], d = heights[(j + 1) * HN + i + 1];
+  // matches the mesh's diagonal split (b-c)
+  if (u + v < 1) return a + (b - a) * u + (c - a) * v; // triangle a,b,c
+  return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+const terrainGeo = new THREE.BufferGeometry();
+const TRI = SEG * SEG * 2;
+const tPos = new Float32Array(TRI * 9), tCol = new Float32Array(TRI * 9);
+const triInfo = new Float32Array(TRI * 4); // cx, cz, cy, noise
+{
+  let k = 0;
+  const P = (i, j) => [-WORLD / 2 + i * CELL, heights[j * HN + i], -WORLD / 2 + j * CELL];
+  for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
+    const a = P(i, j), b = P(i + 1, j), c = P(i, j + 1), d = P(i + 1, j + 1);
+    for (const tri of [[a, c, b], [b, c, d]]) {
+      for (let v = 0; v < 3; v++) { tPos[k * 9 + v * 3] = tri[v][0]; tPos[k * 9 + v * 3 + 1] = tri[v][1]; tPos[k * 9 + v * 3 + 2] = tri[v][2]; }
+      const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3, cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
+      triInfo[k * 4] = cx; triInfo[k * 4 + 1] = cz; triInfo[k * 4 + 2] = cy; triInfo[k * 4 + 3] = hash2(k, 17);
+      k++;
+    }
+  }
+}
+terrainGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+terrainGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
+terrainGeo.computeVertexNormals();
+const terrain = new THREE.Mesh(terrainGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+terrain.receiveShadow = true; S3.add(terrain);
+const C_RUST_D = col('#6a321d'), C_RUST = col('#9c4e2b'), C_OCHRE = col('#bf7a45'), C_PALE = col('#d2a06a');
+const C_MOSS = col('#5d8a38'), C_MOSS2 = col('#86a84a'), C_WET = col('#4a2a1c'), C_SULF = col('#c7a53a');
+let paintedTf = -1;
+function paintTerrain(tf, waterY) {
+  paintedTf = tf;
+  const c = new THREE.Color(), m = new THREE.Color();
+  for (let k = 0; k < TRI; k++) {
+    const x = triInfo[k * 4], z = triInfo[k * 4 + 1], y = triInfo[k * 4 + 2], n = triInfo[k * 4 + 3];
+    const big = vnoise(x * 0.04, z * 0.04) * 0.5 + 0.5;
+    const t = clamp((y + 6) / 30, 0, 1);
+    c.copy(C_RUST_D).lerp(C_RUST, clamp(big * 0.8 + n * 0.35, 0, 1));
+    c.lerp(C_OCHRE, clamp(t * 1.2 + (n - 0.5) * 0.25, 0, 1) * 0.8);
+    if (y > 12) c.lerp(C_PALE, clamp((y - 12) / 14, 0, 1) * 0.7);
+    const md = Math.hypot(x - MESA.x, z - MESA.z);
+    if (md < MESA.r - 1 && y > MESA.h - 2) c.lerp(C_SULF, 0.25 + n * 0.2);
+    if (y < waterY + 0.8) c.lerp(C_WET, 0.55);
+    // moss spreads outward from the basin and the habitat as the meter climbs
+    const db = Math.min(Math.hypot(x - BASIN.x, z - BASIN.z), Math.hypot(x, z) * 1.3);
+    const moss = clamp((tf - 58) / 42 * 2.0 - db / 140 - (n - 0.5) * 0.6 - big * 0.25 - clamp((y - 10) / 10, 0, 1), 0, 1);
+    if (moss > 0 && y > waterY - 0.3) { m.copy(C_MOSS).lerp(C_MOSS2, n); c.lerp(m, moss * 0.9); }
+    for (let v = 0; v < 3; v++) { tCol[k * 9 + v * 3] = c.r; tCol[k * 9 + v * 3 + 1] = c.g; tCol[k * 9 + v * 3 + 2] = c.b; }
+  }
+  terrainGeo.attributes.color.needsUpdate = true;
+}
+
+// water and ice in the basin
+const water = new THREE.Mesh(new THREE.CircleGeometry(40, 40), phong('#2f8f9a', { transparent: true, opacity: 0.82, shininess: 120, specular: col('#cfeff0'), flatShading: false }));
+water.rotation.x = -Math.PI / 2; water.position.set(BASIN.x, -12, BASIN.z); S3.add(water);
+const icePatches = [];
+for (let i = 0; i < 9; i++) {
+  const g = new THREE.CircleGeometry(2.5 + hash2(i, 3) * 3.5, 7);
+  const p = g.attributes.position;
+  for (let v = 1; v < p.count; v++) { const s = 0.7 + hash2(i, v) * 0.6; p.setX(v, p.getX(v) * s); p.setY(v, p.getY(v) * s); }
+  const mesh = new THREE.Mesh(g, phong('#e6f4fb', { shininess: 100 }));
+  const a = hash2(i, 9) * Math.PI * 2, d = 3 + hash2(i, 11) * 16;
+  const x = BASIN.x + Math.cos(a) * d, z = BASIN.z + Math.sin(a) * d;
+  mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = hash2(i, 2) * 6;
+  mesh.position.set(x, groundAt(x, z) + 0.06, z); mesh.receiveShadow = true;
+  S3.add(mesh); icePatches.push(mesh);
+}
+// clouds appear once the air thickens
+const clouds = [];
+for (let i = 0; i < 14; i++) {
+  const g = new THREE.Group();
+  const mat = lam('#ffffff', { transparent: true, opacity: 0, fog: false });
+  for (let k = 0; k < 4; k++) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(5 + hash2(i, k) * 6, 0), mat);
+    b.position.set(k * 7 - 10, hash2(i, k + 5) * 3, hash2(i, k + 9) * 6 - 3); b.scale.y = 0.55; g.add(b);
+  }
+  const a = hash2(i, 77) * Math.PI * 2, d = 60 + hash2(i, 78) * 160;
+  g.position.set(Math.cos(a) * d, 70 + hash2(i, 79) * 30, Math.sin(a) * d);
+  g.userData.mat = mat; S3.add(g); clouds.push(g);
+}
+
+// dust motes: the volumetric feel in the light
+const MOTES = 500;
+const moteGeo = new THREE.BufferGeometry();
+const motePos = new Float32Array(MOTES * 3);
+for (let i = 0; i < MOTES; i++) { motePos[i * 3] = (hash2(i, 1) - 0.5) * 40; motePos[i * 3 + 1] = hash2(i, 2) * 12; motePos[i * 3 + 2] = (hash2(i, 3) - 0.5) * 40; }
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+const moteMat = new THREE.PointsMaterial({ color: '#ffd9a8', size: 0.07, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+const motes = new THREE.Points(moteGeo, moteMat); motes.frustumCulled = false; S3.add(motes);
+
+// particle bits (mining sprays, vapour)
+function softDot() {
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c);
+}
+function makePool(n, size, tex, blend, opacity) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(n * 3).fill(-9999), cl = new Float32Array(n * 3);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(cl, 3));
+  const mat = new THREE.PointsMaterial({ size, vertexColors: true, map: tex || null, transparent: true, opacity, depthWrite: false, blending: blend || THREE.NormalBlending });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; S3.add(pts);
+  return { n, pos, cl, geo, items: Array.from({ length: n }, () => ({ life: 0 })), next: 0 };
+}
+const bits = makePool(400, 0.12, null, null, 1);
+const vapour = makePool(300, 1.6, softDot(), null, 0.35);
+function emit(pool, x, y, z, vx, vy, vz, life, color, grav) {
+  const p = pool.items[pool.next]; pool.next = (pool.next + 1) % pool.n;
+  Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, grav });
+  const i = pool.items.indexOf(p); const c = col(color);
+  pool.cl[i * 3] = c.r; pool.cl[i * 3 + 1] = c.g; pool.cl[i * 3 + 2] = c.b;
+}
+function stepPool(pool, dt) {
+  for (let i = 0; i < pool.n; i++) {
+    const p = pool.items[i];
+    if (p.life > 0) {
+      p.life -= dt; p.vy -= p.grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.grav > 0) { const g = groundAt(p.x, p.z); if (p.y < g) { p.y = g; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6; } }
+      pool.pos[i * 3] = p.x; pool.pos[i * 3 + 1] = p.y; pool.pos[i * 3 + 2] = p.z;
+    } else pool.pos[i * 3 + 1] = -9999;
+  }
+  pool.geo.attributes.position.needsUpdate = true; pool.geo.attributes.color.needsUpdate = true;
+}
+const fxRand = (() => { let s = 99; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })(); // visual only
+
+// ---- Figures: every object drawn from parts ---------------------------------------------
+function part(geo, mat, x, y, z, parent, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  m.castShadow = !CHEAP; m.receiveShadow = !CHEAP; parent.add(m); return m;
+}
+const G = {
+  box: (w, h, d) => new THREE.BoxGeometry(w, h, d),
+  cyl: (rt, rb, h, s = 10) => new THREE.CylinderGeometry(rt, rb, h, s),
+  sph: (r, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h),
+  dode: r => new THREE.DodecahedronGeometry(r, 0),
+  ico: r => new THREE.IcosahedronGeometry(r, 0),
+  cone: (r, h, s = 6) => new THREE.ConeGeometry(r, h, s),
+  tor: (r, t, a = Math.PI * 2) => new THREE.TorusGeometry(r, t, 6, 16, a),
+};
+function makeRobot() {
+  const g = new THREE.Group();
+  const eyeMat = glow('#79f2ff');
+  for (const sx of [-1, 1]) {
+    part(G.cyl(0.13, 0.12, 0.85, 8), MAT.white, sx * 0.15, 0.5, 0, g);
+    part(G.box(0.2, 0.14, 0.32), MAT.dark, sx * 0.15, 0.07, 0.05, g);
+    part(G.box(0.17, 0.12, 0.08), MAT.orange, sx * 0.15, 0.55, 0.12, g);
+    const arm = new THREE.Group(); arm.position.set(sx * 0.38, 1.42, 0); g.add(arm);
+    part(G.cyl(0.09, 0.08, 0.65, 8), MAT.white, 0, -0.32, 0, arm);
+    part(G.dode(0.09), MAT.dark, 0, -0.68, 0, arm);
+    part(G.box(0.2, 0.06, 0.2), MAT.orange, 0, -0.05, 0, arm);
+    arm.rotation.z = sx * 0.12; g.userData['arm' + (sx > 0 ? 'R' : 'L')] = arm;
+  }
+  part(G.box(0.56, 0.66, 0.34), MAT.white, 0, 1.2, 0, g);
+  part(G.box(0.3, 0.2, 0.03), MAT.dark, 0, 1.3, 0.175, g);
+  part(G.box(0.56, 0.06, 0.35), MAT.orange, 0, 0.98, 0, g);
+  part(G.box(0.06, 0.04, 0.01), eyeMat, -0.08, 1.33, 0.19, g);
+  part(G.box(0.46, 0.58, 0.22), MAT.grey, 0, 1.22, -0.28, g);
+  for (const sx of [-1, 1]) part(G.cyl(0.08, 0.08, 0.5, 8), MAT.orange, sx * 0.13, 1.22, -0.42, g);
+  part(G.tor(0.17, 0.04), MAT.orange, 0, 1.56, 0, g, Math.PI / 2);
+  // the head under the helmet: a machine
+  const head = new THREE.Group(); head.position.set(0, 1.75, 0); g.add(head);
+  part(G.box(0.3, 0.3, 0.3), MAT.metal, 0, 0, 0, head);
+  part(G.box(0.26, 0.11, 0.02), MAT.dark, 0, 0.03, 0.155, head);
+  part(G.box(0.07, 0.035, 0.01), eyeMat, -0.065, 0.03, 0.168, head);
+  part(G.box(0.07, 0.035, 0.01), eyeMat, 0.065, 0.03, 0.168, head);
+  for (let i = 0; i < 4; i++) part(G.box(0.02, 0.07, 0.01), MAT.darkMetal, -0.06 + i * 0.04, -0.09, 0.155, head);
+  for (const sx of [-1, 1]) part(G.cyl(0.07, 0.07, 0.04, 10), MAT.darkMetal, sx * 0.16, 0, 0, head, 0, 0, Math.PI / 2);
+  part(G.cyl(0.008, 0.008, 0.08, 4), MAT.darkMetal, 0.08, 0.19, -0.05, head);
+  part(G.sph(0.02, 6, 4), MAT.red, 0.08, 0.235, -0.05, head);
+  const helmet = new THREE.Group(); helmet.position.set(0, 1.75, 0); g.add(helmet);
+  part(G.sph(0.27, 14, 10), phong('#e8e4dc', { shininess: 60 }), 0, 0.01, -0.02, helmet);
+  part(new THREE.SphereGeometry(0.275, 14, 10, -Math.PI * 0.32 + Math.PI / 2, Math.PI * 0.64, Math.PI * 0.28, Math.PI * 0.42),
+    phong('#d9a44a', { shininess: 120, specular: col('#fff2c0') }), 0, 0.01, -0.02, helmet);
+  part(G.tor(0.2, 0.035), MAT.orange, 0, -0.2, 0, helmet, Math.PI / 2);
+  g.userData.head = head; g.userData.helmet = helmet; g.userData.eye = eyeMat;
+  return g;
+}
+function makeO2Gen() {
+  const g = new THREE.Group();
+  part(G.cyl(1.1, 1.25, 1.6, 10), MAT.white, 0, 0.8, 0, g);
+  part(new THREE.SphereGeometry(1.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), MAT.white, 0, 1.6, 0, g);
+  part(G.cyl(1.27, 1.27, 0.2, 10), MAT.orange, 0, 0.5, 0, g);
+  for (const sx of [-1, 1]) {
+    part(G.cyl(0.14, 0.14, 2.8, 8), MAT.metal, sx * 1.35, 1.4, 0.2, g);
+    part(G.cyl(0.22, 0.22, 0.15, 8), MAT.darkMetal, sx * 1.35, 2.85, 0.2, g);
+  }
+  part(G.box(0.5, 0.3, 0.1), MAT.cyan, 0, 1.1, 1.18, g);
+  part(G.cyl(0.18, 0.25, 0.5, 8), MAT.darkMetal, 0, 2.85, 0, g);
+  g.userData.vent = [0, 3.2, 0]; g.userData.r = 1.5; return g;
+}
+function makeHeater() {
+  const g = new THREE.Group();
+  part(G.box(1.6, 1.2, 1.2), MAT.darkMetal, 0, 0.8, 0, g);
+  for (let i = 0; i < 6; i++) part(G.box(0.08, 1.0, 1.35), MAT.orangeGlow, -0.6 + i * 0.24, 0.85, 0, g);
+  part(G.box(1.8, 0.15, 1.4), MAT.orange, 0, 1.45, 0, g);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(G.cyl(0.07, 0.07, 0.3, 6), MAT.metal, sx * 0.7, 0.15, sz * 0.5, g);
+  part(G.cyl(0.12, 0.12, 1.4, 8), MAT.metal, 0.55, 2.1, -0.3, g);
+  g.userData.vent = [0.55, 2.9, -0.3]; g.userData.r = 1.3; return g;
+}
+function makeMelter() {
+  const g = new THREE.Group();
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(G.cyl(0.08, 0.08, 1.8, 6), MAT.metal, sx * 0.7, 0.9, sz * 0.7, g);
+  part(new THREE.ConeGeometry(1.2, 1.4, 8, 1, true), MAT.white, 0, 2.4, 0, g, Math.PI);
+  part(G.cyl(1.22, 1.22, 0.2, 8), MAT.orange, 0, 3.1, 0, g);
+  part(G.cyl(0.15, 0.15, 1.2, 8), MAT.darkMetal, 0, 1.2, 0, g);
+  part(G.cyl(0.12, 0.12, 2.2, 8), MAT.darkMetal, 1.0, 0.35, 0, g, 0, 0, Math.PI / 2);
+  part(G.cyl(1.0, 1.0, 0.08, 12), phong('#3aa0ac', { shininess: 120 }), 2.2, 0.05, 0, g);
+  part(G.dode(0.55), MAT.ice, 0, 3.0, 0, g);
+  g.userData.vent = [0, 3.3, 0]; g.userData.r = 1.6; return g;
+}
+function makeGreenhouse() {
+  const g = new THREE.Group();
+  part(G.box(4.4, 0.3, 2.8), MAT.white, 0, 0.15, 0, g);
+  part(new THREE.CylinderGeometry(1.4, 1.4, 4.2, 10, 1, true, -Math.PI / 2, Math.PI), MAT.glass, 0, 0.3, 0, g, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 4; i++) part(G.tor(1.42, 0.05, Math.PI), MAT.orange, -1.8 + i * 1.2, 0.3, 0, g, 0, Math.PI / 2);
+  part(G.box(3.8, 0.3, 1.6), MAT.soil, 0, 0.45, 0, g);
+  for (let i = 0; i < 7; i++) {
+    const x = -1.6 + i * 0.53;
+    part(G.cone(0.2, 0.6 + (i % 3) * 0.15, 5), i % 2 ? MAT.plant : MAT.plantDark, x, 0.9, -0.35, g);
+    part(G.ico(0.22), i % 2 ? MAT.plantDark : MAT.plant, x + 0.2, 0.78, 0.35, g);
+  }
+  g.userData.vent = [0, 1.8, 0]; g.userData.r = 2.3; return g;
+}
+function makeProcessor() {
+  const g = new THREE.Group();
+  part(G.cyl(1.6, 1.9, 1.0, 8), MAT.darkMetal, 0, 0.5, 0, g);
+  for (let i = 0; i < 4; i++) {
+    part(G.cyl(1.1 - i * 0.12, 1.2 - i * 0.12, 1.2, 8), i % 2 ? MAT.orange : MAT.white, 0, 1.6 + i * 1.2, 0, g);
+  }
+  part(G.cyl(0.25, 0.25, 1.4, 8), MAT.metal, 0, 6.6, 0, g);
+  const fan = new THREE.Group(); fan.position.set(0, 7.3, 0); g.add(fan);
+  for (let i = 0; i < 3; i++) part(G.box(2.6, 0.05, 0.35), MAT.white, 0, 0, 0, fan, 0, i * Math.PI / 3, 0.15);
+  part(G.sph(0.12, 6, 4), MAT.red, 0, 7.6, 0, g);
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; part(G.box(0.3, 3, 0.3), MAT.metal, Math.cos(a) * 1.5, 1.5, Math.sin(a) * 1.5, g, 0, 0, Math.cos(a) * 0.15); }
+  g.userData.fan = fan; g.userData.vent = [0, 7.6, 0]; g.userData.r = 2.0; return g;
+}
+function makeIce(scale = 1) {
+  const g = new THREE.Group();
+  part(G.dode(0.9), MAT.ice, 0, 0.5, 0, g);
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05 + 0.3, h = 1.0 + (i % 3) * 0.5;
+    part(G.cone(0.28, h, 5), i % 2 ? MAT.ice : MAT.iceDeep, Math.cos(a) * 0.55, h / 2 + 0.3, Math.sin(a) * 0.55, g, Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
+  }
+  g.scale.setScalar(scale); g.userData.r = 1.1 * scale; return g;
+}
+function makeIron(scale = 1) {
+  const g = new THREE.Group();
+  part(G.dode(0.85), MAT.iron, 0, 0.55, 0, g, 0.3, 0.5, 0.2);
+  part(G.dode(0.55), MAT.iron, 0.7, 0.35, 0.3, g, 0.8, 0.1, 0.4);
+  part(G.box(0.15, 0.6, 0.9), MAT.ironVein, 0.05, 0.75, 0.2, g, 0.4, 0.6, 0.2);
+  part(G.box(0.12, 0.4, 0.6), MAT.ironVein, 0.6, 0.45, 0.45, g, 0.2, -0.5, 0.6);
+  part(G.ico(0.4), MAT.iron, -0.6, 0.25, -0.3, g);
+  g.scale.setScalar(scale); g.userData.r = 1.1 * scale; return g;
+}
+function makeRock(scale = 1) {
+  const g = new THREE.Group();
+  part(new THREE.BoxGeometry(1.3, 0.9, 1.0), MAT.rock, 0, 0.42, 0, g, 0.1, 0.4, 0.15);
+  part(new THREE.BoxGeometry(0.8, 1.3, 0.7), MAT.rockLight, 0.45, 0.6, -0.2, g, 0.2, 0.9, -0.12);
+  part(new THREE.BoxGeometry(0.6, 0.5, 0.6), MAT.rock, -0.6, 0.25, 0.4, g, 0.4, 0.2, 0.3);
+  g.scale.setScalar(scale); g.userData.r = 1.0 * scale; return g;
+}
+function makeSulfur(scale = 1) {
+  const g = new THREE.Group();
+  part(G.cyl(0.7, 1.3, 0.7, 7), MAT.sulfurCrust, 0, 0.35, 0, g);
+  part(G.cyl(0.35, 0.6, 0.5, 7), MAT.sulfur, 0, 0.9, 0, g);
+  part(G.cyl(0.25, 0.25, 0.05, 7), MAT.dark, 0, 1.16, 0, g);
+  for (let i = 0; i < 5; i++) { const a = i * 1.3; part(G.ico(0.22), MAT.sulfur, Math.cos(a) * 1.0, 0.25, Math.sin(a) * 1.0, g); }
+  g.scale.setScalar(scale); g.userData.r = 1.2 * scale; g.userData.vent = [0, 1.3, 0]; return g;
+}
+function makeLander() {
+  const g = new THREE.Group();
+  part(G.cone(2.2, 4, 8), MAT.white, 0, 4, 0, g);
+  part(G.cyl(2.2, 2.4, 1.6, 8), MAT.white, 0, 1.2, 0, g);
+  part(G.cyl(2.45, 2.45, 0.3, 8), MAT.orange, 0, 2.0, 0, g);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; part(G.box(0.2, 2.0, 1.2), MAT.darkMetal, Math.cos(a) * 2.4, 0.5, Math.sin(a) * 2.4, g, 0, -a, 0); }
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; part(G.box(0.4, 0.3, 0.05), MAT.cyan, Math.cos(a) * 2.18, 3.0, Math.sin(a) * 2.18, g, 0, -a + Math.PI / 2, 0); }
+  const flame = part(G.cone(1.0, 3.5, 8), MAT.flame, 0, -1.4, 0, g, Math.PI); flame.castShadow = false;
+  g.userData.flame = flame; return g;
+}
+function makeCache() {
+  const g = new THREE.Group();
+  part(G.box(0.9, 0.6, 0.6), MAT.darkMetal, 0, 0.3, 0, g);
+  part(G.box(0.95, 0.1, 0.65), MAT.orange, 0, 0.55, 0, g);
+  part(G.cyl(0.03, 0.03, 2.4, 4), MAT.metal, 0.35, 1.5, 0, g);
+  const bulb = part(G.sph(0.12, 6, 4), MAT.orangeGlow, 0.35, 2.75, 0, g);
+  g.userData.bulb = bulb; g.userData.r = 0.7; return g;
+}
+
+// ---- The habitat (static) -----------------------------------------------------------------
+function labelTex(lines, w = 256, h = 128, bg = '#1c2026', fg = '#cfeff7') {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => { g.font = `${l.size || 24}px ${FONT}`; g.fillStyle = l.color || fg; g.fillText(l.t, w / 2, h / 2 + (i - (lines.length - 1) / 2) * (l.gap || 34)); if (l.strike) { g.fillRect(w / 2 - g.measureText(l.t).width / 2 - 4, h / 2 + (i - (lines.length - 1) / 2) * (l.gap || 34), g.measureText(l.t).width + 8, 3); } });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const habitat = new THREE.Group(); S3.add(habitat);
+const INTERACT = {}; // fixed interactables inside the habitat
+const solidCircles = []; // static obstacles: {x, z, r}
+{
+  const dome = part(new THREE.SphereGeometry(HAB_R, 28, 12, Math.PI / 2 + DOOR_HALF, Math.PI * 2 - DOOR_HALF * 2, 0, Math.PI / 2), lam('#e8e4dc', { side: THREE.DoubleSide }), 0, 0, 0, habitat);
+  dome.castShadow = !CHEAP;
+  part(new THREE.CylinderGeometry(HAB_R + 0.06, HAB_R + 0.06, 0.45, 28, 1, true, DOOR_HALF, Math.PI * 2 - DOOR_HALF * 2), lam('#e06a26', { side: THREE.DoubleSide }), 0, 0.9, 0, habitat);
+  part(new THREE.CylinderGeometry(4.3, 4.3, 0.3, 24, 1, true, DOOR_HALF * 1.6, Math.PI * 2 - DOOR_HALF * 3.2), lam('#e06a26', { side: THREE.DoubleSide }), 0, 5.55, 0, habitat);
+  part(G.cyl(HAB_R - 0.05, HAB_R - 0.05, 0.12, 28), lam('#8b8f96'), 0, 0.2, 0, habitat);
+  // door frame
+  const dz = Math.cos(DOOR_HALF) * HAB_R, dx = Math.sin(DOOR_HALF) * HAB_R;
+  for (const sx of [-1, 1]) part(G.box(0.35, 3.4, 0.5), MAT.orange, sx * dx, 1.7, dz, habitat);
+  part(G.box(dx * 2 + 0.35, 0.4, 0.6), MAT.orange, 0, 3.4, dz, habitat);
+  part(G.box(dx * 2, 0.15, 1.6), MAT.darkMetal, 0, 0.18, dz + 0.4, habitat);
+  part(G.box(dx * 2 + 0.3, 0.8, 0.15), lam('#e8e4dc'), 0, 3.9, dz - 0.3, habitat);
+  part(G.box(0.4, 0.15, 0.05), MAT.cyan, 0, 3.4, dz + 0.31, habitat);
+  // inside light strip and a warm interior lamp
+  const inLight = new THREE.PointLight(col('#ffe2b8'), 18, 14, 1.5); inLight.position.set(0, 4.5, 0); habitat.add(inLight);
+  // the cradle where a suit unit wakes (back wall)
+  const cr = new THREE.Group(); cr.position.set(0, 0.25, -5.3); habitat.add(cr);
+  part(G.box(1.6, 2.6, 0.3), MAT.darkMetal, 0, 1.3, -0.2, cr);
+  part(G.box(1.2, 2.1, 0.05), MAT.cyan, 0, 1.3, -0.04, cr);
+  for (const sy of [0.6, 1.4, 2.1]) for (const sx of [-1, 1]) part(G.box(0.25, 0.12, 0.35), MAT.orange, sx * 0.55, sy, 0.1, cr);
+  part(G.box(1.8, 0.2, 0.8), MAT.grey, 0, 0.1, 0.2, cr);
+  const tag = part(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: labelTex([{ t: 'SUIT UNIT BAY', size: 30 }], 256, 64) }), 0, 2.85, 0.0, cr);
+  tag.castShadow = false;
+  // bunks: four beds, all empty
+  const names = [['VOSS, A.', 'UNOCCUPIED'], ['OKAFOR, T.', 'UNOCCUPIED'], ['LINDQVIST, E.', 'UNOCCUPIED'], ['RESERVED', 'CREW ARRIVAL']];
+  [[-4.6, -1.8], [-4.6, 1.6]].forEach(([x, z], bi) => {
+    const b = new THREE.Group(); b.position.set(x, 0.25, z); b.rotation.y = Math.PI / 2; habitat.add(b);
+    for (const y of [0.5, 1.8]) {
+      part(G.box(2.2, 0.15, 0.95), MAT.grey, 0, y, 0, b);
+      part(G.box(2.0, 0.14, 0.85), lam('#5d6f86'), 0, y + 0.14, 0, b);
+      part(G.box(0.45, 0.12, 0.6), lam('#d8d4cc'), 0.75, y + 0.26, 0, b);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(G.box(0.08, 2.4, 0.08), MAT.metal, sx * 1.1, 1.2, sz * 0.45, b);
+    for (let k = 0; k < 2; k++) {
+      const n = names[bi * 2 + k];
+      const pl = part(new THREE.PlaneGeometry(0.8, 0.3), new THREE.MeshBasicMaterial({ map: labelTex([{ t: n[0], size: 28 }, { t: n[1], size: 20, color: '#ff9a3c' }], 256, 96) }), -0.2, k ? 2.2 : 0.9, 0.49, b);
+      pl.castShadow = false;
+    }
+    solidCircles.push({ x, z, r: 1.2 });
+  });
+  // terminal
+  const term = new THREE.Group(); term.position.set(4.7, 0.25, -1.8); term.rotation.y = -Math.PI / 2; habitat.add(term);
+  part(G.box(1.2, 1.0, 0.6), MAT.darkMetal, 0, 0.5, 0, term);
+  part(G.box(1.1, 0.75, 0.08), MAT.dark, 0, 1.45, -0.15, term, -0.2);
+  const scr = part(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ map: labelTex([{ t: 'ARES-T LOG', size: 30, color: '#8dff7a' }, { t: 'press E', size: 22, color: '#8dff7a' }], 256, 160, '#0b1a10') }), 0, 1.46, -0.1, term, -0.2);
+  scr.castShadow = false;
+  INTERACT.terminal = { x: 4.7, z: -1.8, label: 'Read the habitat log' };
+  solidCircles.push({ x: 4.7, z: -1.8, r: 0.7 });
+  // nutrient dispenser
+  const disp = new THREE.Group(); disp.position.set(4.7, 0.25, 1.8); disp.rotation.y = -Math.PI / 2; habitat.add(disp);
+  part(G.box(0.9, 2.0, 0.6), MAT.white, 0, 1.0, 0, disp);
+  part(G.box(0.6, 0.3, 0.1), MAT.dark, 0, 1.0, 0.31, disp);
+  part(G.box(0.9, 0.12, 0.62), MAT.orange, 0, 1.9, 0, disp);
+  const dl = part(new THREE.PlaneGeometry(0.7, 0.3), new THREE.MeshBasicMaterial({ map: labelTex([{ t: 'NUTRIENT PASTE', size: 26 }], 256, 96) }), 0, 1.55, 0.31, disp);
+  dl.castShadow = false;
+  INTERACT.dispenser = { x: 4.7, z: 1.8, label: 'Eat nutrient paste' };
+  solidCircles.push({ x: 4.7, z: 1.8, r: 0.6 });
+  // side modules and solar field outside
+  for (const [x, z, ry, len] of [[-11, -1, 0.2, 7], [10, -6, -0.6, 6]]) {
+    const m = new THREE.Group(); m.position.set(x, 0, z); m.rotation.y = ry; habitat.add(m);
+    part(G.cyl(1.8, 1.8, len, 12), MAT.white, 0, 1.9, 0, m, 0, 0, Math.PI / 2);
+    for (const sx of [-1, 1]) part(G.cyl(1.85, 1.85, 0.3, 12), MAT.orange, sx * len / 2, 1.9, 0, m, 0, 0, Math.PI / 2);
+    for (const sx of [-1, 1]) part(G.box(0.3, 0.6, 2.4), MAT.darkMetal, sx * (len / 2 - 0.8), 0.3, 0, m);
+    solidCircles.push({ x, z, r: 2.2 }, { x: x + Math.cos(ry) * len * 0.35, z: z - Math.sin(ry) * len * 0.35, r: 2 }, { x: x - Math.cos(ry) * len * 0.35, z: z + Math.sin(ry) * len * 0.35, r: 2 });
+  }
+  for (let i = 0; i < 5; i++) {
+    const p = new THREE.Group(); p.position.set(-6 + i * 3, 0, -15); habitat.add(p);
+    part(G.cyl(0.08, 0.08, 1.2, 6), MAT.metal, 0, 0.6, 0, p);
+    part(G.box(2.6, 0.06, 1.6), lam('#24304a'), 0, 1.25, 0, p, -0.5);
+    part(G.box(2.7, 0.04, 0.06), MAT.metal, 0, 1.28, 0, p, -0.5);
+    solidCircles.push({ x: -6 + i * 3, z: -15, r: 0.5 });
+  }
+  // an antenna mast
+  part(G.cyl(0.1, 0.15, 9, 6), MAT.metal, 4, 4.5, -10, habitat);
+  part(G.cone(1.2, 0.6, 10), MAT.white, 4, 8.6, -10, habitat, Math.PI / 2.5);
+  solidCircles.push({ x: 4, z: -10, r: 0.4 });
+}
+const CRADLE = { x: 0, z: -4.4 };
+
+// the robot body, seen only at the end (and in the figures scene)
+const robot = makeRobot(); robot.visible = false; S3.add(robot);
+const landers = [makeLander(), makeLander(), makeLander()];
+landers.forEach(l => { l.visible = false; S3.add(l); });
+
+// dynamic objects
+const dyn = new THREE.Group(); S3.add(dyn);
+const meshOf = new Map(); // id -> mesh (kept out of state so state stays plain data)
+const ghost = new THREE.Group(); S3.add(ghost); ghost.visible = false;
+let ghostType = null;
+const ghostOk = new THREE.MeshBasicMaterial({ color: '#7dffb0', transparent: true, opacity: 0.35, depthWrite: false });
+const ghostBad = new THREE.MeshBasicMaterial({ color: '#ff5a4a', transparent: true, opacity: 0.35, depthWrite: false });
+function setGhost(type) {
+  if (ghostType === type) return;
+  ghostType = type; ghost.clear();
+  if (!type) { ghost.visible = false; return; }
+  const m = RECIPES[type].make(); m.traverse(o => { if (o.isMesh) { o.material = ghostOk; o.castShadow = false; } });
+  ghost.add(m); ghost.visible = true;
+}
+function setGhostOk(ok) { ghost.traverse(o => { if (o.isMesh) o.material = ok ? ghostOk : ghostBad; }); }
+
+// ---- Game data ----------------------------------------------------------------------------
+const MATS = ['ice', 'iron', 'rock', 'sulfur'];
+const MAT_NAME = { ice: 'Ice', iron: 'Iron', rock: 'Basalt', sulfur: 'Sulfur' };
+const MAT_COL = { ice: '#cfeaf6', iron: '#c8643a', rock: '#a69b90', sulfur: '#f0d24a' };
+const WHERE = {
+  ice: 'white-blue outcrops, thickest in the south-west basin',
+  iron: 'rust-red boulders, mostly far out toward the crater rim',
+  rock: 'grey basalt rocks, all over the crater',
+  sulfur: 'yellow vents on top of the north-east mesa (ramp on its south side)',
+};
+const RECIPES = {
+  o2gen: { name: 'Oxygen Generator', make: makeO2Gen, rate: () => tune.rateO2Gen, unlock: () => 0, mats: ['ice', 'iron'], what: 'Splits ice into air. Refills your O2 nearby.' },
+  heater: { name: 'Heater', make: makeHeater, rate: () => tune.rateHeater, unlock: () => 0, mats: ['iron', 'rock'], what: 'Warms the ground. A warm field for cold nights.' },
+  melter: { name: 'Ice Melter', make: makeMelter, rate: () => tune.rateMelter, unlock: () => tune.unlockMelter, mats: ['ice', 'iron', 'rock'], what: 'Melts buried ice into vapour and water.' },
+  greenhouse: { name: 'Greenhouse', make: makeGreenhouse, rate: () => tune.rateGreenhouse, unlock: () => tune.unlockGreenhouse, mats: ['rock', 'ice', 'iron'], what: 'Grows algae and moss. Eat here (E).' },
+  processor: { name: 'Atmosphere Processor', make: makeProcessor, rate: () => tune.rateProcessor, unlock: () => tune.unlockProcessor, mats: ['sulfur', 'iron', 'ice', 'rock'], what: 'Thickens the sky. The big one.' },
+};
+const RECIPE_ORDER = ['o2gen', 'heater', 'melter', 'greenhouse', 'processor'];
+function recipeCost(id) {
+  const n = state.machines.filter(m => m.type === id).length;
+  const k = Math.pow(tune.costGrowth, n);
+  const c = {};
+  for (const m of RECIPES[id].mats) c[m] = Math.ceil(tune[`${id}_${m}`] * k);
+  return c;
+}
+function canAfford(cost) { return Object.keys(cost).every(m => state.inv[m] >= cost[m]); }
+const STAGES = ['Dead Rock', 'Thin Air', 'Liquid Water', 'First Green', 'Breathable'];
+const LOGS = [
+  { at: 0, t: ['ARES-T HABITAT  //  SOL 1', 'Crew aboard: 0', 'Crew expected: on atmosphere 100%', 'Suit units active: 1'] },
+  { at: 25, t: ['MAINTENANCE  //  units 03-06', 'Signal lost. Replacements printed.', 'Memory carried over: partial.', 'Morale module: nominal.'] },
+  { at: 50, t: ['MEMO  //  Mission Control', 'Stop logging meals for suit units.', 'The paste is for the crew\'s first week.', 'Recalibrate unit hunger display.'] },
+  { at: 75, t: ['MANIFEST RECEIVED', 'Colonists inbound: 4', 'Habitat capacity: 4 bunks', 'Unit allocation after arrival: 0'] },
+];
+
+// ---- Scenes ---------------------------------------------------------------------------
+let scene, state;
+let nextId = 1;
+function addDeposit(type, x, z, units, scale) {
+  const id = nextId++;
+  const y = groundAt(x, z);
+  const mk = { ice: makeIce, iron: makeIron, rock: makeRock, sulfur: makeSulfur }[type];
+  const mesh = mk(scale); mesh.position.set(x, y - 0.1, z); mesh.rotation.y = rng() * 6.28;
+  dyn.add(mesh); meshOf.set(id, mesh);
+  state.deposits.push({ id, type, x, y, z, units, max: units, r: mesh.userData.r, shake: 0, scale });
+}
+function populate() {
+  // the first-minute pair in front of the door
+  addDeposit('ice', 1.5, 17, tune.iceUnits, 1);
+  addDeposit('iron', -6.5, 22, 2, 0.8);
+  addDeposit('iron', 9, 25, 2, 0.8);
+  const place = (type, n, rmin, rmax, units, scale, avoid) => {
+    let made = 0, tries = 0;
+    while (made < n && tries < 600) {
+      tries++;
+      const a = rng() * Math.PI * 2, d = rmin + rng() * (rmax - rmin);
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (avoid && avoid(x, z)) continue;
+      if (Math.hypot(x - MESA.x, z - MESA.z) < MESA.r + 3) continue;
+      if (state.deposits.some(o => Math.hypot(o.x - x, o.z - z) < 5)) continue;
+      if (Math.abs(x) < 3 && z > 6 && z < 20) continue;
+      addDeposit(type, x, z, units, scale); made++;
+    }
+  };
+  place('rock', 6, 14, 34, tune.rockUnits, 0.9);
+  place('ice', 3, 22, 40, tune.iceUnits, 1);
+  place('rock', 16, 35, 105, tune.rockUnits, 1);
+  place('iron', 12, 58, 108, tune.ironUnits + 1, 1.15);
+  place('iron', 4, 38, 55, tune.ironUnits, 1);
+  place('ice', 12, 45, 100, tune.iceUnits, 1.1);
+  // basin ice
+  for (let i = 0; i < 6; i++) {
+    const a = rng() * 6.28, d = 6 + rng() * 18;
+    addDeposit('ice', BASIN.x + Math.cos(a) * d, BASIN.z + Math.sin(a) * d, tune.iceUnits + 1, 1.2);
+  }
+  // sulfur on the mesa top
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05 + 0.4, d = 4 + (i % 2) * 5;
+    addDeposit('sulfur', MESA.x + Math.cos(a) * d, MESA.z + Math.sin(a) * d - 1, tune.sulfurUnits, 1);
+  }
+}
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  for (const m of meshOf.values()) dyn.remove(m);
+  meshOf.clear(); dyn.clear(); nextId = 1;
+  state = {
+    t: 0, score: 0, gained: '',
+    x: 0, y: 0.25, z: CRADLE.z, vy: 0, yaw: Math.PI, pitch: -0.05, onGround: true, px: 0, py: 0.25, pz: CRADLE.z,
+    o2: 100, warm: 100, hunger: 85, unit: 7, deaths: 0, dead: 0, deadWhy: '',
+    inv: { ice: 0, iron: 0, rock: 0, sulfur: 0 },
+    tf: 0, stage: 0, tod: tune.startTimeOfDay, sol: 1,
+    deposits: [], machines: [], caches: [], flights: [],
+    mineCd: 0, target: null, menu: false, sel: null, placing: null,
+    toasts: [], boot: 0, log: null, logsRead: 0, inside: true, fell: 0, clues: {},
+    built: 0, ready: false, ending: null, glitch: 0, lowAlarm: 0, nightWarned: false,
+  };
+  populate();
+  paintTerrain(0, -12);
+  events.push({ type: 'reset' });
+}
+function toast(t, color = '#cfeff7', dur = 3.5) {
+  state.toasts.push({ t, color, life: dur, max: dur });
+  if (state.toasts.length > 4) state.toasts.shift();
+}
+
+// sun and colours from the time of day and the meter
+function dayState() {
+  const f = state ? state.tod : 0.3;
+  const b = Math.cos(Math.PI * tune.nightFraction);
+  const elev = (-Math.cos(2 * Math.PI * f) + b) / (1 + b); // >0 is day
+  const az = 2 * Math.PI * f;
+  const day = smooth(-0.12, 0.18, elev);
+  return { elev, az, day, night: elev < 0 };
+}
+const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
+function applyAtmosphere(px, pz) {
+  const ds = dayState(), tfK = state ? clamp(state.tf / 100, 0, 1) : 0;
+  const ang = Math.asin(clamp(ds.elev, -1, 1)) * 1.1;
+  const sd = new THREE.Vector3(Math.cos(ds.az) * Math.cos(ang), Math.sin(ang), Math.sin(ds.az) * Math.cos(ang)).normalize();
+  // day colours: Mars butterscotch -> earth blue
+  const top = _c1.set('#a96a42').lerp(col('#3f78c4'), smooth(0.2, 0.95, tfK));
+  const hor = _c2.set('#e1ae7c').lerp(col('#b9d6e8'), smooth(0.2, 0.95, tfK));
+  const nTop = col('#05070f'), nHor = col('#1a1f33');
+  const dusk = 1 - Math.abs(clamp(ds.elev * 4, -1, 1));
+  skyMat.uniforms.top.value.copy(nTop).lerp(top, ds.day);
+  skyMat.uniforms.horizon.value.copy(nHor).lerp(hor, ds.day);
+  skyMat.uniforms.ground.value.set('#4a2c1c').lerp(col('#0b0a0d'), 1 - ds.day);
+  skyMat.uniforms.sunDir.value.copy(sd);
+  // Mars sunsets glow blue around the sun; the bluer the sky, the warmer that glow turns
+  skyMat.uniforms.halo.value.set('#ffd3a0').lerp(col('#78a9e4'), (1 - tfK) * 0.6 + dusk * 0.4 * (1 - tfK));
+  skyMat.uniforms.glowAmt.value = clamp(ds.day * 1.2, 0, 1.2);
+  sky.position.set(px, 0, pz); stars.position.set(px, 0, pz);
+  starMat.opacity = clamp(1 - ds.day * 1.3, 0, 1) * (1 - tfK * 0.4);
+  moonA.position.set(px + Math.cos(-ds.az * 2 + 1) * 500, 260 + Math.sin(ds.az * 2) * 120, pz + Math.sin(-ds.az * 2 + 1) * 500);
+  moonB.position.set(px + Math.cos(ds.az + 2.6) * 520, 330, pz + Math.sin(ds.az + 2.6) * 520);
+  moonA.rotation.y += 0.001; moonB.rotation.x += 0.002;
+  S3.fog.color.copy(skyMat.uniforms.horizon.value);
+  S3.fog.density = lerp(0.0125, 0.0055, smooth(0.15, 0.9, tfK)) * lerp(1.15, 1, ds.day);
+  sun.intensity = 2.7 * smooth(-0.05, 0.12, ds.elev);
+  sun.color.set('#fff0dc').lerp(col('#ffb070'), dusk * 0.6);
+  sun.position.set(px + sd.x * 120, Math.max(sd.y, 0.02) * 120, pz + sd.z * 120); sun.target.position.set(px, 0, pz);
+  sun.target.updateMatrixWorld();
+  moonLight.intensity = 0.55 * (1 - ds.day); moonLight.position.set(px + 50, 120, pz - 40);
+  hemi.intensity = lerp(0.45, 1.35, ds.day);
+  hemi.color.copy(hor); hemi.groundColor.set('#46506a');
+  lamp.intensity = state && scene === 'play' ? 1.6 * (1 - ds.day) : 0;
+  moteMat.opacity = 0.55 * (1 - tfK * 0.7) * (0.35 + ds.day * 0.65);
+  clouds.forEach((c, i) => { c.userData.mat.opacity = smooth(0.4, 0.75, tfK) * 0.9; c.userData.mat.color.set('#ffffff').lerp(col('#39405a'), 1 - ds.day); c.position.x += 0.01 + (i % 3) * 0.005; if (c.position.x > 260) c.position.x = -260; });
+  return ds;
+}
+function waterLevel(tf) { return lerp(-12, -2.6, smooth(22, 62, tf)); }
+function updateWorldLook() {
+  const tf = state.tf, wl = waterLevel(tf);
+  water.position.y = wl; water.visible = tf > 20;
+  icePatches.forEach((p, i) => { const k = 1 - smooth(18 + i, 42 + i, tf); p.scale.setScalar(Math.max(0.01, k)); p.visible = k > 0.02; });
+  if (Math.abs(tf - paintedTf) >= 0.75 || (paintedTf < 0)) paintTerrain(tf, wl);
+}
+
+// helpers for play
+function fwd() { return { x: -Math.sin(state.yaw) * Math.cos(state.pitch), y: Math.sin(state.pitch), z: -Math.cos(state.yaw) * Math.cos(state.pitch) }; }
+const EYE = 1.62;
+function distXZ(a, x, z) { return Math.hypot(a.x - x, a.z - z); }
+function nearestRefill() {
+  let best = { d: Math.hypot(state.x, state.z), x: 0, z: 0, name: 'Habitat' };
+  for (const m of state.machines) if (m.type === 'o2gen') { const d = distXZ(m, state.x, state.z); if (d < best.d) best = { d: Math.max(0, d - tune.o2GenRadius), x: m.x, z: m.z, name: 'O2 Generator' }; }
+  return best;
+}
+function inHeat() {
+  if (state.inside) return true;
+  return state.machines.some(m => m.type === 'heater' && distXZ(m, state.x, state.z) < tune.heaterRadius);
+}
+function inO2Field() { return state.machines.some(m => m.type === 'o2gen' && distXZ(m, state.x, state.z) < tune.o2GenRadius); }
+function lookTarget() {
+  // the thing under the crosshair within reach: deposits, caches, machines, the habitat's fittings
+  const f = fwd(), ex = state.x, ey = state.y + EYE, ez = state.z;
+  let best = null, bestT = 1e9;
+  const test = (o, cx, cy, cz, r, kind) => {
+    const ox = cx - ex, oy = cy - ey, oz = cz - ez;
+    const t = ox * f.x + oy * f.y + oz * f.z;
+    if (t < 0 || t > tune.mineRange + r) return;
+    const px = ex + f.x * t - cx, py = ey + f.y * t - cy, pz = ez + f.z * t - cz;
+    if (px * px + py * py + pz * pz < r * r && t < bestT) { bestT = t; best = { kind, o }; }
+  };
+  for (const d of state.deposits) test(d, d.x, d.y + 0.6 * d.scale, d.z, d.r + 0.3, 'deposit');
+  for (const c of state.caches) test(c, c.x, c.y + 0.4, c.z, 1.0, 'cache');
+  for (const m of state.machines) if (m.type === 'greenhouse') test(m, m.x, m.y + 0.8, m.z, 2.4, 'greenhouse');
+  for (const k of Object.keys(INTERACT)) { const it = INTERACT[k]; test(it, it.x, 1.3, it.z, 0.9, k); }
+  return best;
+}
+function die(why) {
+  if (state.dead) return;
+  state.dead = 0.0001; state.deadWhy = why; state.deaths++;
+  const carried = Object.assign({}, state.inv);
+  if (MATS.some(m => carried[m] > 0)) {
+    const id = nextId++;
+    const y = groundAt(state.x, state.z);
+    const mesh = makeCache(); mesh.position.set(state.x, y, state.z); dyn.add(mesh); meshOf.set(id, mesh);
+    state.caches.push({ id, x: state.x, y, z: state.z, inv: carried, unit: state.unit });
+  }
+  state.inv = { ice: 0, iron: 0, rock: 0, sulfur: 0 };
+  state.menu = false; state.placing = null; setGhost(null);
+  SFX.signalLost(); events.push({ type: 'death', why });
+}
+function respawn() {
+  state.dead = 0; state.unit++;
+  state.x = CRADLE.x; state.z = CRADLE.z; state.y = 0.25; state.vy = 0; state.yaw = Math.PI; state.pitch = -0.05;
+  state.px = state.x; state.py = state.y; state.pz = state.z;
+  state.o2 = 100; state.warm = 100; state.hunger = Math.max(state.hunger, 40);
+  state.boot = 0; state.clues.unit = true;
+  toast(`SUIT UNIT ${String(state.unit).padStart(2, '0')} ONLINE`, '#8dff7a', 4.5);
+  if (state.caches.length) toast('Your last load is marked on the compass', '#ffb070', 4.5);
+  SFX.boot(); events.push({ type: 'respawn', unit: state.unit });
+}
+function placeMachine(type, x, z) {
+  const cost = recipeCost(type);
+  for (const m of Object.keys(cost)) state.inv[m] -= cost[m];
+  const id = nextId++, y = groundAt(x, z);
+  const mesh = RECIPES[type].make(); mesh.position.set(x, y, z); mesh.rotation.y = Math.round(state.yaw / (Math.PI / 2)) * Math.PI / 2 + Math.PI;
+  dyn.add(mesh); meshOf.set(id, mesh);
+  state.machines.push({ id, type, x, y, z, r: mesh.userData.r, t: 0 });
+  state.tf = Math.min(100, state.tf + tune.placeBoost);
+  state.built++;
+  SFX.place();
+  for (let i = 0; i < 24; i++) emit(vapour, x + (fxRand() - 0.5) * 3, y + 0.3, z + (fxRand() - 0.5) * 3, (fxRand() - 0.5) * 2, 0.5 + fxRand(), (fxRand() - 0.5) * 2, 1.5, '#e6d2bc', 0);
+  toast(`${RECIPES[type].name} online  +${tune.placeBoost}% terraform`, '#8dff7a');
+  events.push({ type: 'build', what: type });
+}
+function ghostSpot() {
+  const f = { x: -Math.sin(state.yaw), z: -Math.cos(state.yaw) };
+  const gx = Math.round((state.x + f.x * 6) / 2) * 2, gz = Math.round((state.z + f.z * 6) / 2) * 2;
+  return { x: gx, z: gz };
+}
+function spotProblem(type, x, z) {
+  const r = makeR[type];
+  if (Math.hypot(x, z) < HAB_R + 2 + r) return 'Too close to the habitat';
+  for (const m of state.machines) if (Math.hypot(m.x - x, m.z - z) < m.r + r + 0.5) return 'Overlaps another machine';
+  for (const d of state.deposits) if (Math.hypot(d.x - x, d.z - z) < d.r + r) return 'Blocked by a deposit';
+  for (const s of solidCircles) if (Math.hypot(s.x - x, s.z - z) < s.r + r) return 'Blocked';
+  if (Math.hypot(state.x - x, state.z - z) < r + 0.6) return 'Step back';
+  const h0 = groundAt(x - r, z), h1 = groundAt(x + r, z), h2 = groundAt(x, z - r), h3 = groundAt(x, z + r);
+  if (Math.max(h0, h1, h2, h3) - Math.min(h0, h1, h2, h3) > 2.2) return 'Ground too steep';
+  return null;
+}
+const makeR = { o2gen: 1.5, heater: 1.3, melter: 1.6, greenhouse: 2.3, processor: 2.0 };
+function missingText(cost) {
+  const miss = Object.keys(cost).filter(m => state.inv[m] < cost[m]);
+  if (!miss.length) return '';
+  const m = miss[0];
+  return `Need ${cost[m] - state.inv[m]} more ${MAT_NAME[m]}: ${WHERE[m]}`;
+}
+function objective() {
+  const s = state;
+  const haveGen = s.machines.some(m => m.type === 'o2gen');
+  const nearestOf = type => {
+    let best = null, bd = 1e9;
+    for (const d of s.deposits) if (d.type === type) { const dd = distXZ(d, s.x, s.z); if (dd < bd) { bd = dd; best = d; } }
+    return best;
+  };
+  if (s.ready) return { text: 'The air is breathable. Press E to take off your helmet.', target: null, color: '#8dff7a' };
+  if (s.caches.length && s.caches.length > 0 && s.inside) return { text: 'Recover your dropped load (marked) or keep building', target: s.caches[s.caches.length - 1] };
+  if (!haveGen) {
+    if (s.inv.ice < tune.o2gen_ice) return { text: `Mine Ice  ${s.inv.ice}/${tune.o2gen_ice}  (hold Left click or F)`, target: nearestOf('ice') };
+    if (s.inv.iron < tune.o2gen_iron) return { text: `Mine Iron  ${s.inv.iron}/${tune.o2gen_iron}  (rust-red rocks)`, target: nearestOf('iron') };
+    return { text: 'Press Tab, pick 1: Oxygen Generator, and place it outside', target: null };
+  }
+  if (!s.machines.some(m => m.type === 'heater')) return { text: `Build a Heater before nightfall: ${tune.heater_iron} Iron, ${tune.heater_rock} Basalt`, target: s.inv.iron < tune.heater_iron ? nearestOf('iron') : (s.inv.rock < tune.heater_rock ? nearestOf('rock') : null) };
+  const goals = [25, 50, 75, 100];
+  const g = goals[Math.min(3, s.stage)];
+  let hint = '';
+  if (s.tf >= tune.unlockProcessor && !s.machines.some(m => m.type === 'processor')) hint = '  -  Atmosphere Processor needs Sulfur from the mesa';
+  else if (s.tf >= tune.unlockGreenhouse && !s.machines.some(m => m.type === 'greenhouse')) hint = '  -  Greenhouse unlocked';
+  else if (s.tf >= tune.unlockMelter && !s.machines.some(m => m.type === 'melter')) hint = '  -  Ice Melter unlocked';
+  return { text: `Raise terraform to ${g}%: ${STAGES[Math.min(4, s.stage + 1)]}${hint}`, target: hint.includes('Sulfur') && s.inv.sulfur < 4 ? { x: MESA.x, z: MESA.z + MESA.r + 12, label: 'Mesa ramp' } : null };
+}
+
+// ---- play update --------------------------------------------------------------------------
+function updatePlay(dt) {
+  const s = state;
+  s.t += dt;
+  s.boot += dt;
+  s.tod = (s.tod + dt / tune.dayLength) % 1;
+  if (s.tod < dt / tune.dayLength) s.sol++;
+  const ds = dayState();
+  // looking
+  s.yaw -= mouseDX * tune.mouseSens; s.pitch -= mouseDY * tune.mouseSens; mouseDX = mouseDY = 0;
+  if (down.has('ArrowLeft')) s.yaw += tune.turnSpeed * dt;
+  if (down.has('ArrowRight')) s.yaw -= tune.turnSpeed * dt;
+  if (down.has('ArrowUp')) s.pitch += tune.turnSpeed * 0.6 * dt;
+  if (down.has('ArrowDown')) s.pitch -= tune.turnSpeed * 0.6 * dt;
+  s.pitch = clamp(s.pitch, -1.45, 1.45);
+  s.px = s.x; s.py = s.y; s.pz = s.z;
+  if (s.dead) {
+    s.dead += dt;
+    if (s.dead > tune.respawnDelay) respawn();
+    return;
+  }
+  // terminal log open: E or Esc closes, the world keeps going
+  if (s.log !== null && (pressed('KeyE') || pressed('Escape') || pressed('Enter'))) { s.log = null; hit.delete('KeyE'); hit.delete('Escape'); }
+  // moving
+  let mx = 0, mz = 0;
+  if (down.has('KeyW')) mz -= 1; if (down.has('KeyS')) mz += 1;
+  if (down.has('KeyA')) mx -= 1; if (down.has('KeyD')) mx += 1;
+  const len = Math.hypot(mx, mz);
+  const sprint = down.has('ShiftLeft') || down.has('ShiftRight');
+  const hungerSlow = s.hunger <= 0 ? 0.75 : 1;
+  const sp = tune.walkSpeed * (sprint && len ? tune.sprintMult : 1) * hungerSlow;
+  if (len) {
+    mx /= len; mz /= len;
+    const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
+    s.x += (mx * cy + mz * sy) * sp * dt;
+    s.z += (-mx * sy + mz * cy) * sp * dt;
+  }
+  // collisions: habitat wall (with its door), props, deposits, machines
+  const pr = 0.4;
+  const hr = Math.hypot(s.x, s.z), ang = Math.atan2(s.x, s.z); // 0 = door direction (+z)
+  if (Math.abs(hr - HAB_R) < pr + 0.25 && Math.abs(ang) > DOOR_HALF * 0.82) {
+    const target = hr < HAB_R ? HAB_R - pr - 0.25 : HAB_R + pr + 0.25;
+    s.x *= target / hr; s.z *= target / hr;
+  }
+  const push = (cx, cz, r) => {
+    const dx = s.x - cx, dz = s.z - cz, d = Math.hypot(dx, dz);
+    if (d < r + pr && d > 0.0001) { s.x = cx + dx / d * (r + pr); s.z = cz + dz / d * (r + pr); }
+  };
+  for (const c of solidCircles) push(c.x, c.z, c.r);
+  for (const d of s.deposits) if (s.y < d.y + 1.5 * d.scale) push(d.x, d.z, d.r * 0.8);
+  for (const m of s.machines) push(m.x, m.z, m.r);
+  const rr = Math.hypot(s.x, s.z); if (rr > 132) { s.x *= 132 / rr; s.z *= 132 / rr; }
+  // cliffs block you; a gentle slope or ramp does not
+  if ((Math.hypot(s.x, s.z) < HAB_R - 0.3 ? 0.25 : groundAt(s.x, s.z)) - s.y > 0.55) { s.x = s.px; s.z = s.pz; }
+  // gravity and the ground
+  s.inside = Math.hypot(s.x, s.z) < HAB_R - 0.3;
+  const ground = s.inside ? 0.25 : groundAt(s.x, s.z);
+  if (s.onGround && pressed('Space')) { s.vy = tune.jumpSpeed; s.onGround = false; }
+  if (s.onGround && s.y - ground > 0.35) s.onGround = false; // walked off an edge
+  if (!s.onGround) {
+    s.vy -= tune.gravity * dt; s.y += s.vy * dt;
+    if (s.y <= ground) {
+      const impact = -s.vy;
+      s.y = ground; s.vy = 0; s.onGround = true;
+      if (impact > tune.fallClueSpeed) {
+        s.fell++; s.clues.fall = true;
+        SFX.thud();
+        toast(`IMPACT ${impact.toFixed(1)} m/s  -  human limit exceeded`, '#ff9a3c', 4);
+        toast('Suit integrity: nominal. No injuries detected.', '#8dff7a', 4.5);
+        events.push({ type: 'fall', impact });
+      } else if (impact > 3) SFX.thud();
+    }
+  } else s.y = ground;
+  // needs
+  const relief = 1 - tune.stageRelief * s.stage;
+  const refO2 = s.inside || s.ready;
+  if (refO2) s.o2 = Math.min(100, s.o2 + tune.o2RefillHab * dt);
+  else if (inO2Field()) s.o2 = Math.min(100, s.o2 + tune.o2GenRefill * dt);
+  else {
+    let d = tune.o2Drain * relief;
+    if (sprint && len) d *= tune.o2SprintMult;
+    if (ds.night) d *= tune.o2NightMult;
+    if (s.hunger <= 0) d *= tune.o2HungryMult;
+    s.o2 -= d * dt;
+  }
+  if (inHeat() || s.ready) s.warm = Math.min(100, s.warm + tune.warmRefill * dt);
+  else s.warm -= (ds.night ? tune.warmNightDrain : tune.warmDayDrain) * relief * dt;
+  s.hunger = Math.max(0, s.hunger - tune.hungerDrain * (s.inside ? 0.5 : 1) * dt);
+  if (s.o2 < 25 && !s.inside) {
+    s.glitch -= dt; s.clues.glitch = true;
+    s.lowAlarm -= dt; if (s.lowAlarm <= 0) { SFX.alarm(); s.lowAlarm = s.o2 < 12 ? 0.8 : 2; }
+  }
+  if (s.o2 <= 0) { s.o2 = 0; die('OXYGEN DEPLETED'); return; }
+  if (s.warm <= 0) { s.warm = 0; die('FROZEN'); return; }
+  // dusk warning
+  if (!ds.night && ds.elev < 0.12 && !s.nightWarned) { s.nightWarned = true; toast('Dusk is coming: nights are cold. Stay near heat.', '#ffb070', 4.5); }
+  if (!ds.night && ds.elev > 0.3) s.nightWarned = false;
+  // terminal, dispenser, caches, greenhouse: E
+  const look = lookTarget();
+  s.target = look ? { kind: look.kind, id: look.o.id || look.kind } : null;
+  if (s.log === null && pressed('KeyE')) {
+    if (s.ready) { startEnding(); return; }
+    if (look && look.kind === 'terminal') {
+      const avail = LOGS.filter(l => s.tf >= l.at);
+      s.log = avail.length - 1; s.logsRead = Math.max(s.logsRead, avail.length); s.clues.log = true; SFX.ui();
+    } else if (look && (look.kind === 'dispenser' || look.kind === 'greenhouse')) {
+      s.hunger = 100; SFX.refuel(); s.clues.refuel = true;
+      toast('Nutrient paste... REFUEL COMPLETE  -  CELL 100%', '#8dff7a', 3.5);
+      toast('(that tasted of nothing)', '#9fb4bc', 3);
+      events.push({ type: 'eat' });
+    } else if (look && look.kind === 'cache') {
+      const c = look.o;
+      for (const m of MATS) s.inv[m] += c.inv[m];
+      dyn.remove(meshOf.get(c.id)); meshOf.delete(c.id);
+      s.caches = s.caches.filter(x => x !== c);
+      SFX.pickup(); toast(`Recovered unit ${String(c.unit).padStart(2, '0')}'s load`, '#8dff7a');
+      events.push({ type: 'recover' });
+    }
+  }
+  // build menu
+  if (pressed('Tab') || pressed('KeyB')) {
+    if (s.placing) { s.placing = null; setGhost(null); } else s.menu = !s.menu;
+    SFX.ui();
+  }
+  if (s.menu || s.placing) {
+    for (let i = 0; i < 5; i++) if (pressed('Digit' + (i + 1))) {
+      const id = RECIPE_ORDER[i];
+      if (s.tf < RECIPES[id].unlock()) { SFX.deny(); toast(`${RECIPES[id].name} unlocks at ${RECIPES[id].unlock()}% terraform`, '#ff9a3c'); }
+      else { s.placing = id; s.menu = false; setGhost(id); SFX.ui(); }
+    }
+    if (wheel && s.placing) {
+      const unl = RECIPE_ORDER.filter(id => s.tf >= RECIPES[id].unlock());
+      const i = (unl.indexOf(s.placing) + (wheel > 0 ? 1 : -1) + unl.length) % unl.length;
+      s.placing = unl[i]; setGhost(s.placing);
+    }
+  }
+  wheel = 0;
+  if (s.placing) {
+    if (pressed('Escape')) { s.placing = null; setGhost(null); }
+    else {
+      const spot = ghostSpot(), cost = recipeCost(s.placing), prob = spotProblem(s.placing, spot.x, spot.z);
+      const ok = !prob && canAfford(cost);
+      s.ghost = { x: spot.x, z: spot.z, ok, prob, cost };
+      if (pressed('Mouse0') || pressed('KeyF') || pressed('Enter')) {
+        if (ok) { placeMachine(s.placing, spot.x, spot.z); s.placing = null; setGhost(null); }
+        else { SFX.deny(); toast(prob || missingText(cost), '#ff9a3c', 4); }
+      }
+    }
+  } else s.ghost = null;
+  // mining
+  s.mineCd -= dt;
+  const mining = !s.placing && !s.menu && (down.has('Mouse0') || down.has('KeyF'));
+  if (mining && look && look.kind === 'deposit' && s.mineCd <= 0) {
+    const d = look.o; s.mineCd = tune.mineInterval;
+    d.units--; d.shake = 0.25;
+    SFX.mine(d.type);
+    const c = MAT_COL[d.type];
+    for (let i = 0; i < 14; i++) emit(bits, d.x + (fxRand() - 0.5) * 0.6, d.y + 0.8 * d.scale, d.z + (fxRand() - 0.5) * 0.6, (fxRand() - 0.5) * 5, 2 + fxRand() * 3, (fxRand() - 0.5) * 5, 1.2, c, 6);
+    for (let i = 0; i < 4; i++) emit(vapour, d.x, d.y + 0.6, d.z, (fxRand() - 0.5), 0.6, (fxRand() - 0.5), 1.2, '#c99a74', 0);
+    s.flights.push({ type: d.type, x: d.x, y: d.y + 0.8, z: d.z, t: 0 });
+    if (d.units <= 0) {
+      SFX.topple();
+      const mesh = meshOf.get(d.id);
+      s.deposits = s.deposits.filter(o => o !== d);
+      if (mesh) { mesh.userData.dying = 0.6; }
+      events.push({ type: 'depleted', what: d.type });
+    }
+  }
+  // pickups flying to you
+  for (const f of s.flights) {
+    f.t += dt;
+    const k = Math.min(1, f.t / 0.45);
+    f.x = lerp(f.x, s.x, k * 0.35); f.y = lerp(f.y, s.y + 1.1, k * 0.35); f.z = lerp(f.z, s.z, k * 0.35);
+    if (f.t > 0.45) { s.inv[f.type]++; f.done = true; SFX.pickup(); toast(`+1 ${MAT_NAME[f.type]}`, MAT_COL[f.type], 1.4); events.push({ type: 'gain', what: f.type }); }
+  }
+  s.flights = s.flights.filter(f => !f.done);
+  // terraforming
+  let rate = 0;
+  for (const m of s.machines) { rate += RECIPES[m.type].rate(); m.t += dt; }
+  s.rate = rate * (1 - tune.terraformResistance * s.tf / 100);
+  s.tf = Math.min(100, s.tf + s.rate * dt);
+  const st = Math.min(4, Math.floor(s.tf / 25));
+  if (st > s.stage) {
+    s.stage = st; SFX.stage();
+    toast(`STAGE ${st}  -  ${STAGES[st].toUpperCase()}`, '#8dff7a', 5);
+    if (st === 1) toast('The haze thins. The basin ice is starting to melt.', '#cfeff7', 5);
+    if (st === 2) toast('Liquid water in the basin. New log entry at the habitat.', '#cfeff7', 5);
+    if (st === 3) toast('Moss is taking hold. The sky is turning blue.', '#cfeff7', 5);
+    events.push({ type: 'stage', stage: st });
+  }
+  if (s.tf >= 100 && !s.ready) { s.ready = true; SFX.stage(); toast('ATMOSPHERE: BREATHABLE', '#8dff7a', 6); events.push({ type: 'breathable' }); }
+  s.score = Math.floor(s.tf);
+  for (const t of s.toasts) t.life -= dt;
+  s.toasts = s.toasts.filter(t => t.life > 0);
+  // machine vapour
+  for (const m of s.machines) {
+    const mesh = meshOf.get(m.id); if (!mesh) continue;
+    if (mesh.userData.fan) mesh.userData.fan.rotation.y += dt * 3;
+    if (fxRand() < dt * 5) { const v = mesh.userData.vent; emit(vapour, m.x + v[0], m.y + v[1], m.z + v[2], (fxRand() - 0.5) * 0.6, 1.2 + fxRand(), (fxRand() - 0.5) * 0.6, 2.5, m.type === 'heater' ? '#ffcf9a' : '#f0e6dc', 0); }
+  }
+  for (const d of s.deposits) if (d.type === 'sulfur' && fxRand() < dt * 1.5) emit(vapour, d.x, d.y + 1.3, d.z, 0, 0.8, 0, 2, '#efe39a', 0);
+  for (const d of s.deposits) if (d.shake > 0) d.shake -= dt;
+}
+
+// ---- the ending ---------------------------------------------------------------------------
+const END_LINES = [
+  { at: 3.2, t: 'RESPIRATION: NO INTAKE DETECTED', c: '#8dff7a' },
+  { at: 4.6, t: 'RESPIRATORY SYSTEM: NOT INSTALLED', c: '#8dff7a' },
+  { at: 9.0, t: 'TERRAFORM UNIT 07  //  DIRECTIVE COMPLETE', c: '#cfeff7' },
+  { at: 10.8, t: 'COLONY LANDERS: ON FINAL APPROACH', c: '#cfeff7' },
+  { at: 14.0, t: 'HABITAT RESOURCES RESERVED FOR HUMAN CREW', c: '#ffb070' },
+  { at: 15.8, t: 'DECOMMISSIONING UNIT', c: '#ff7a5a' },
+];
+const END_TOTAL = 24;
+function startEnding() {
+  const s = state;
+  s.ending = { t: 0, x: s.x, y: s.y, z: s.z, yaw: s.yaw, sounds: {} };
+  s.menu = false; s.placing = null; setGhost(null); s.log = null;
+  scene = 'ending';
+  SFX.hiss(); SFX.servo();
+  events.push({ type: 'ending' });
+  if (document.pointerLockElement) try { document.exitPointerLock(); } catch (e) { /* fine */ }
+}
+function updateEnding(dt) {
+  const e = state.ending; e.t += dt; state.t += dt;
+  state.tod = (state.tod + dt / tune.dayLength * 0.15) % 1;
+  const once = (k, at, fn) => { if (e.t >= at && !e.sounds[k]) { e.sounds[k] = 1; fn(); } };
+  once('beep', 3.2, () => SFX.alarm());
+  once('beep2', 4.6, () => SFX.alarm());
+  once('land', 9, () => tone(55, 4, 'sawtooth', 0.12, 40));
+  once('pd', 15.8, () => SFX.powerDown());
+  once('end', END_TOTAL, () => { scene = 'results'; events.push({ type: 'results' }); });
+  for (const t of state.toasts) t.life -= dt;
+  state.toasts = state.toasts.filter(t => t.life > 0);
+}
+
+// ---- Drawing ----------------------------------------------------------------------------
+function placeCameraFP() {
+  const s = state, a = ALPHA;
+  camera.position.set(lerp(s.px, s.x, a), lerp(s.py, s.y, a) + EYE, lerp(s.pz, s.z, a));
+  camera.rotation.set(0, 0, 0); camera.rotation.order = 'YXZ';
+  camera.rotation.y = s.yaw; camera.rotation.x = s.pitch;
+}
+let lastDraw = 0;
+function render3D() {
+  if (!renderer) return;
+  const now = clock.now(), dt = clamp(now - lastDraw, 0, 0.1); lastDraw = now;
+  // visual-only animation
+  stepPool(bits, dt); stepPool(vapour, dt);
+  for (let i = 0; i < MOTES; i++) {
+    let x = motePos[i * 3] + Math.sin(now * 0.3 + i) * 0.004 + 0.01, y = motePos[i * 3 + 1] + Math.cos(now * 0.2 + i * 1.7) * 0.003, z = motePos[i * 3 + 2];
+    if (x > 20) x -= 40; motePos[i * 3] = x; motePos[i * 3 + 1] = y; motePos[i * 3 + 2] = z;
+  }
+  moteGeo.attributes.position.needsUpdate = true;
+  motes.position.set(Math.round(camera.position.x / 40) * 40, groundAt(camera.position.x, camera.position.z), Math.round(camera.position.z / 40) * 40);
+  if (state) {
+    for (const d of state.deposits) {
+      const m = meshOf.get(d.id); if (!m) continue;
+      const k = 0.45 + 0.55 * d.units / d.max;
+      m.scale.setScalar(d.scale * k);
+      m.position.x = d.x + (d.shake > 0 ? Math.sin(now * 80) * 0.06 : 0);
+    }
+    for (const [id, m] of meshOf) if (m.userData.dying !== undefined) {
+      m.userData.dying -= dt; m.rotation.z += dt * 2.5; m.position.y -= dt * 1.5; m.scale.multiplyScalar(0.94);
+      if (m.userData.dying <= 0) { dyn.remove(m); meshOf.delete(id); }
+    }
+    for (const c of state.caches) { const m = meshOf.get(c.id); if (m) m.userData.bulb.scale.setScalar(1 + Math.sin(now * 6) * 0.4); }
+    if (state.ghost && ghost.visible) { ghost.position.set(state.ghost.x, groundAt(state.ghost.x, state.ghost.z), state.ghost.z); ghost.rotation.y = Math.round(state.yaw / (Math.PI / 2)) * Math.PI / 2 + Math.PI; setGhostOk(state.ghost.ok); }
+    // pickup chunks in flight
+    flightMeshes.forEach((m, i) => { const f = state.flights[i]; m.visible = !!f; if (f) { m.position.set(f.x, f.y, f.z); m.material = f.type === 'ice' ? MAT.ice : f.type === 'iron' ? MAT.iron : f.type === 'sulfur' ? MAT.sulfur : MAT.rock; m.rotation.x += 0.2; } });
+    updateWorldLook();
+  }
+  applyAtmosphere(camera.position.x, camera.position.z);
+  renderer.render(S3, camera);
+}
+const flightMeshes = Array.from({ length: 8 }, () => { const m = new THREE.Mesh(G.dode(0.12), MAT.rock); m.visible = false; S3.add(m); return m; });
+
+// the visor frame: drawn once
+const visor = document.createElement('canvas'); visor.width = W; visor.height = H;
+{
+  const g = visor.getContext('2d');
+  g.fillStyle = 'rgba(8,9,12,0.96)';
+  g.beginPath(); g.rect(0, 0, W, H);
+  g.ellipse(W / 2, H / 2 + 20, W * 0.56, H * 0.66, 0, 0, Math.PI * 2);
+  g.fill('evenodd');
+  const vg = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(10,12,18,0.55)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(230,240,245,0.22)'; g.lineWidth = 3;
+  g.beginPath(); g.ellipse(W / 2, H / 2 + 20, W * 0.56 - 2, H * 0.66 - 2, 0, 0, Math.PI * 2); g.stroke();
+  // reflection streak, top-left
+  g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 26;
+  g.beginPath(); g.ellipse(W / 2, H / 2 + 20, W * 0.5, H * 0.58, 0, Math.PI * 1.12, Math.PI * 1.36); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 10;
+  g.beginPath(); g.ellipse(W / 2, H / 2 + 20, W * 0.46, H * 0.52, 0, Math.PI * 1.15, Math.PI * 1.3); g.stroke();
+  // scuffs
+  g.strokeStyle = 'rgba(255,255,255,0.09)'; g.lineWidth = 1;
+  for (let i = 0; i < 26; i++) {
+    const x = hash2(i, 1) * W, y = hash2(i, 2) * H, a = hash2(i, 3) * 6.28, l = 8 + hash2(i, 4) * 40;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+}
+const HUD = '#cfeff7', HUD_DIM = '#8fb3bf', WARN = '#ff9a3c', CRIT = '#ff5a4a', CODE = '#8dff7a';
+function panel(x, y, w, h, a = 0.55) {
+  ctx.fillStyle = `rgba(8,16,22,${a})`; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(160,220,235,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+function icon(kind, x, y, s, c) {
+  ctx.save(); ctx.translate(x, y); ctx.fillStyle = c; ctx.strokeStyle = c; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (kind === 'ice') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 - Math.PI / 2; ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s * 1.2); } ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#6fa8c4'; ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(0, s); ctx.stroke(); }
+  else if (kind === 'iron') { [[-s, s * 0.4], [-s * 0.5, -s * 0.8], [s * 0.6, -s * 0.9], [s, s * 0.2], [s * 0.2, s]].forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#d6dbe0'; ctx.beginPath(); ctx.moveTo(-s * 0.5, -s * 0.2); ctx.lineTo(s * 0.5, s * 0.3); ctx.stroke(); }
+  else if (kind === 'rock') { [[-s, s * 0.7], [-s * 0.8, -s * 0.3], [-s * 0.1, -s], [s * 0.9, -s * 0.4], [s, s * 0.7]].forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath(); ctx.fill(); }
+  else if (kind === 'sulfur') { for (const [dx, dy] of [[-s * 0.5, s * 0.3], [s * 0.5, s * 0.3], [0, -s * 0.5]]) { ctx.moveTo(dx, dy - s * 0.55); ctx.lineTo(dx + s * 0.5, dy + s * 0.45); ctx.lineTo(dx - s * 0.5, dy + s * 0.45); ctx.closePath(); } ctx.fill(); }
+  else if (kind === 'o2') { ctx.rect(-s * 0.45, -s * 0.6, s * 0.9, s * 1.6); ctx.fill(); ctx.fillRect(-s * 0.2, -s, s * 0.4, s * 0.4); ctx.fillRect(-s * 0.5, -s * 1.05, s, s * 0.15); }
+  else if (kind === 'warm') { ctx.rect(-s * 0.2, -s, s * 0.4, s * 1.3); ctx.fill(); ctx.beginPath(); ctx.ellipse(0, s * 0.55, s * 0.42, s * 0.42, 0, 0, 6.3); ctx.fill(); }
+  else if (kind === 'hunger') { ctx.moveTo(-s * 0.7, -s * 0.8); ctx.lineTo(s * 0.7, -s * 0.8); ctx.lineTo(s * 0.5, s); ctx.lineTo(-s * 0.5, s); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#0a1418'; ctx.fillRect(-s * 0.4, -s * 0.3, s * 0.8, s * 0.2); }
+  else if (kind === 'hab') { ctx.arc(0, s * 0.4, s, Math.PI, 0); ctx.closePath(); ctx.fill(); }
+  else if (kind === 'diamond') { ctx.moveTo(0, -s); ctx.lineTo(s, 0); ctx.lineTo(0, s); ctx.lineTo(-s, 0); ctx.closePath(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(s * 0.4, 0); ctx.lineTo(0, s * 0.4); ctx.lineTo(-s * 0.4, 0); ctx.fill(); }
+  else if (kind === 'beacon') { ctx.moveTo(0, -s); ctx.lineTo(s * 0.7, s * 0.6); ctx.lineTo(-s * 0.7, s * 0.6); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+}
+function glitchy(str, on) {
+  if (!on) return str;
+  const chars = '01#$%&<>/\\';
+  let o = ''; for (let i = 0; i < str.length; i++) o += hash2(i, Math.floor(clock.now() * 20)) < 0.35 ? chars[Math.floor(hash2(i, 3 + Math.floor(clock.now() * 20)) * chars.length)] : str[i];
+  return o;
+}
+function bar(x, y, w, label, v, kind, color, glitch, extra) {
+  icon(kind, x + 10, y + 9, 8, color);
+  text(label, x + 26, y + 9, 15, color, 'left', 'bold');
+  ctx.fillStyle = 'rgba(207,239,247,0.15)'; ctx.fillRect(x + 110, y + 3, w - 160, 12);
+  ctx.fillStyle = color; ctx.fillRect(x + 110, y + 3, (w - 160) * clamp(v / 100, 0, 1), 12);
+  text(`${Math.ceil(v)}%`, x + w - 4, y + 9, 15, color, 'right');
+  if (extra) text(extra, x + 110, y + 26, 13, HUD_DIM, 'left');
+  if (glitch) {
+    ctx.fillStyle = 'rgba(141,255,122,0.18)'; ctx.fillRect(x, y - 2, w, 20);
+  }
+}
+function project(x, y, z) {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, behind: v.z > 1 };
+}
+function headingTo(x, z) {
+  const a = Math.atan2(-(x - state.x), -(z - state.z)); // yaw that would face it
+  let d = a - state.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d;
+}
+function drawCompass() {
+  const cx = W / 2, y = 34, w = 420;
+  panel(cx - w / 2, y - 16, w, 32, 0.45);
+  ctx.save(); ctx.beginPath(); ctx.rect(cx - w / 2, y - 16, w, 32); ctx.clip();
+  const pxPerRad = w / 2.2;
+  const marks = [['N', Math.PI * 0], ['W', Math.PI / 2], ['S', Math.PI], ['E', -Math.PI / 2]];
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12; let d = a - state.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    const x = cx - d * pxPerRad; ctx.fillStyle = HUD_DIM; ctx.fillRect(x, y + 6, 1, i % 6 ? 5 : 9);
+  }
+  for (const [l, a] of marks) { let d = a - state.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; text(l, cx - d * pxPerRad, y - 3, 15, HUD, 'center', 'bold'); }
+  const mark = (x, z, kind, c) => { const d = headingTo(x, z); const sx = clamp(cx - d * pxPerRad, cx - w / 2 + 8, cx + w / 2 - 8); icon(kind, sx, y - 2, 7, c); };
+  mark(0, 0, 'hab', '#ffffff');
+  for (const c of state.caches) mark(c.x, c.z, 'beacon', WARN);
+  const ob = objective(); if (ob.target) mark(ob.target.x, ob.target.z, 'diamond', CODE);
+  ctx.restore();
+}
+function drawHUD() {
+  const s = state, ds = dayState();
+  const lowO2 = s.o2 < 25 && !s.inside;
+  const glitchOn = lowO2 && (hash2(7, Math.floor(clock.now() * 6)) < (s.o2 < 12 ? 0.45 : 0.2));
+  // frost creeps in when cold
+  if (s.warm < 40) {
+    const k = (40 - s.warm) / 40;
+    const gr = ctx.createRadialGradient(W / 2, H / 2, H * (0.55 - k * 0.25), W / 2, H / 2, W * 0.65);
+    gr.addColorStop(0, 'rgba(200,230,255,0)'); gr.addColorStop(1, `rgba(200,230,255,${0.55 * k})`);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.drawImage(visor, 0, 0);
+  // boot sequence
+  const boot = s.boot;
+  if (boot < 2.4) {
+    ctx.fillStyle = `rgba(0,0,0,${clamp(1 - boot / 1.6, 0, 1)})`; ctx.fillRect(0, 0, W, H);
+    if (boot > 0.2) text('SUIT ONLINE', W / 2, H / 2 - 30, 30, CODE, 'center', 'bold');
+    if (boot > 0.7) text(`UNIT ${String(s.unit).padStart(2, '0')}  //  O2 100%`, W / 2, H / 2 + 10, 20, HUD);
+    if (boot > 1.2) text('TERRAFORM DIRECTIVE LOADED', W / 2, H / 2 + 40, 16, HUD_DIM);
+  }
+  // top-left: unit and vitals
+  panel(70, 54, 250, 78, 0.5);
+  text(`SUIT UNIT ${String(s.unit).padStart(2, '0')}`, 84, 72, 16, HUD, 'left', 'bold');
+  text(`HR  -- bpm`, 84, 94, 14, HUD_DIM, 'left');
+  const hh = Math.floor(s.tod * 24), mm = Math.floor((s.tod * 24 - hh) * 60);
+  text(`SOL ${s.sol}  ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}  ${ds.night ? 'NIGHT' : 'DAY'}`, 84, 115, 14, ds.night ? '#9fb7ff' : HUD_DIM, 'left');
+  // top-right: terraform
+  panel(W - 340, 54, 270, 92, 0.5);
+  text('TERRAFORM', W - 326, 72, 15, HUD, 'left', 'bold');
+  text(`${s.tf.toFixed(1)}%`, W - 84, 72, 18, CODE, 'right', 'bold');
+  ctx.fillStyle = 'rgba(207,239,247,0.15)'; ctx.fillRect(W - 326, 86, 242, 12);
+  ctx.fillStyle = CODE; ctx.fillRect(W - 326, 86, 242 * s.tf / 100, 12);
+  ctx.fillStyle = '#0a1418'; for (let i = 1; i < 4; i++) ctx.fillRect(W - 326 + 242 * i / 4, 84, 2, 16);
+  text(`Stage ${s.stage}: ${STAGES[s.stage]}`, W - 326, 114, 14, HUD, 'left');
+  text(`+${((s.rate || 0) * 60).toFixed(1)}%/min`, W - 84, 114, 14, HUD_DIM, 'right');
+  text(`${s.machines.length} machines`, W - 326, 133, 13, HUD_DIM, 'left');
+  drawCompass();
+  // bottom-left: needs
+  const rf = nearestRefill();
+  const secsLeft = s.o2 / Math.max(0.01, tune.o2Drain * (1 - tune.stageRelief * s.stage));
+  const rtb = rf.d / tune.walkSpeed;
+  panel(80, H - 150, 330, 112, 0.55);
+  const o2c = s.o2 < 25 ? CRIT : s.o2 < 45 ? WARN : HUD;
+  bar(92, H - 140, 310, glitchOn ? 'PWR' : 'O2', s.o2, 'o2', glitchOn ? CODE : o2c, glitchOn,
+    s.inside ? 'refilling at habitat' : inO2Field() ? 'O2 field: refilling' : `~${Math.round(secsLeft)}s left  /  ${rf.name} ${Math.round(rtb)}s away`);
+  bar(92, H - 98, 310, glitchOn ? 'TEMP.CORE' : 'WARMTH', s.warm, 'warm', s.warm < 30 ? CRIT : s.warm < 50 ? WARN : HUD, false, inHeat() ? 'warming' : ds.night ? 'night cold' : '');
+  bar(92, H - 64, 310, glitchOn ? 'CELL' : 'HUNGER', s.hunger, 'hunger', s.hunger < 20 ? WARN : HUD, false, '');
+  if (lowO2 && hash2(3, Math.floor(clock.now() * 8)) < 0.3) {
+    // green code bleeding over the visor
+    for (let i = 0; i < 9; i++) text(glitchy('0x7F PWR_CELL ' + Math.round(s.o2) + '% // UNIT.SURVIVAL_SIM ' + i, true), 120 + hash2(i, 5) * 600, 160 + i * 42, 14, 'rgba(141,255,122,0.65)', 'left');
+  }
+  // bottom-right: carried
+  panel(W - 300, H - 150, 220, 112, 0.55);
+  text('CARRIED', W - 286, H - 136, 14, HUD_DIM, 'left', 'bold');
+  MATS.forEach((m, i) => {
+    const x = W - 286 + (i % 2) * 104, y = H - 108 + Math.floor(i / 2) * 34;
+    icon(m, x + 9, y, 9, MAT_COL[m]); text(`${MAT_NAME[m]} ${s.inv[m]}`, x + 24, y, 15, HUD, 'left');
+  });
+  // objective
+  const ob = objective();
+  const lowText = lowO2 ? `O2 LOW: get back to the ${rf.name.toLowerCase()} or an O2 generator` : null;
+  const otext = lowText || ob.text;
+  ctx.font = `15px ${FONT}`; const ow = Math.max(380, ctx.measureText(otext).width + 40);
+  panel(W / 2 - ow / 2, H - 70, ow, 30, 0.6);
+  text(otext, W / 2, H - 55, 15, lowText ? CRIT : (ob.color || CODE), 'center');
+  // objective marker in the world
+  if (ob.target && !s.dead) {
+    const ty = groundAt(ob.target.x, ob.target.z) + 2.2, p = project(ob.target.x, ty, ob.target.z);
+    if (!p.behind && p.x > 40 && p.x < W - 40 && p.y > 40 && p.y < H - 40) {
+      icon('diamond', p.x, p.y, 9, CODE);
+      text(`${Math.round(distXZ(ob.target, s.x, s.z))} m`, p.x, p.y + 20, 14, CODE);
+    }
+  }
+  for (const c of s.caches) {
+    const p = project(c.x, c.y + 3.2, c.z);
+    if (!p.behind && p.x > 40 && p.x < W - 40 && p.y > 40 && p.y < H - 40) { icon('beacon', p.x, p.y, 8, WARN); text(`Unit ${String(c.unit).padStart(2, '0')} load  ${Math.round(distXZ(c, s.x, s.z))} m`, p.x, p.y + 18, 14, WARN); }
+  }
+  // crosshair and the thing under it
+  ctx.strokeStyle = 'rgba(207,239,247,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W / 2 - 10, H / 2); ctx.lineTo(W / 2 - 4, H / 2); ctx.moveTo(W / 2 + 4, H / 2); ctx.lineTo(W / 2 + 10, H / 2);
+  ctx.moveTo(W / 2, H / 2 - 10); ctx.lineTo(W / 2, H / 2 - 4); ctx.moveTo(W / 2, H / 2 + 4); ctx.lineTo(W / 2, H / 2 + 10); ctx.stroke();
+  const tg = s.target;
+  if (tg && !s.placing && !s.menu) {
+    let label = '', sub = '';
+    if (tg.kind === 'deposit') { const d = s.deposits.find(o => o.id === tg.id); if (d) { label = `${MAT_NAME[d.type]}  ${d.units}/${d.max}`; sub = 'Hold Left click or F to mine'; } }
+    else if (tg.kind === 'cache') { label = 'Dropped load'; sub = 'E: recover'; }
+    else if (tg.kind === 'greenhouse') { label = 'Greenhouse'; sub = 'E: eat'; }
+    else if (INTERACT[tg.kind]) { label = INTERACT[tg.kind].label; sub = 'E'; }
+    if (label) { panel(W / 2 - 150, H / 2 + 26, 300, 48, 0.55); text(label, W / 2, H / 2 + 41, 15, HUD, 'center', 'bold'); text(sub, W / 2, H / 2 + 60, 14, HUD_DIM); }
+  }
+  // build ghost info
+  if (s.placing && s.ghost) {
+    const r = RECIPES[s.placing], cost = s.ghost.cost;
+    panel(W / 2 - 220, H / 2 + 26, 440, 74, 0.65);
+    text(r.name, W / 2, H / 2 + 42, 16, s.ghost.ok ? CODE : WARN, 'center', 'bold');
+    const parts = Object.keys(cost).map(m => `${MAT_NAME[m]} ${s.inv[m]}/${cost[m]}`).join('   ');
+    text(parts, W / 2, H / 2 + 62, 14, HUD);
+    text(s.ghost.prob ? s.ghost.prob : canAfford(cost) ? 'Left click or F: place   Tab: cancel   Wheel: switch' : missingText(cost), W / 2, H / 2 + 82, 13, s.ghost.ok ? HUD_DIM : WARN);
+  }
+  // build menu
+  if (s.menu) drawMenu();
+  // toasts
+  s.toasts.forEach((t, i) => {
+    const a = clamp(t.life / 0.5, 0, 1);
+    ctx.globalAlpha = a;
+    ctx.font = `bold 16px ${FONT}`; const tw = ctx.measureText(t.t).width + 30;
+    panel(W / 2 - tw / 2, 150 + i * 34, tw, 28, 0.55);
+    text(t.t, W / 2, 164 + i * 34, 16, t.color, 'center', 'bold');
+    ctx.globalAlpha = 1;
+  });
+  // log
+  if (s.log !== null) {
+    const L = LOGS[s.log];
+    panel(W / 2 - 300, H / 2 - 130, 600, 230, 0.9);
+    text('ARES-T  //  HABITAT LOG', W / 2, H / 2 - 106, 16, CODE, 'center', 'bold');
+    L.t.forEach((l, i) => text(l, W / 2 - 270, H / 2 - 66 + i * 32, i ? 16 : 15, i ? HUD : CODE, 'left'));
+    text(`entry ${s.log + 1} of ${LOGS.length} unlocked  -  new entries as Mars changes  -  E: close`, W / 2, H / 2 + 78, 13, HUD_DIM);
+  }
+  // signal lost
+  if (s.dead) {
+    const k = clamp(s.dead / 0.6, 0, 1);
+    ctx.fillStyle = `rgba(0,0,0,${k * 0.92})`; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) { ctx.fillStyle = `rgba(200,220,230,${hash2(i, Math.floor(clock.now() * 30)) * 0.15})`; ctx.fillRect(0, hash2(i, Math.floor(clock.now() * 30) + 1) * H, W, 2); }
+    text(s.deadWhy, W / 2, H / 2 - 30, 22, CRIT, 'center', 'bold');
+    text(`UNIT ${String(s.unit).padStart(2, '0')}  //  SIGNAL LOST`, W / 2, H / 2 + 8, 28, CODE, 'center', 'bold');
+    if (s.dead > 1.4) text('activating next unit...', W / 2, H / 2 + 50, 16, HUD_DIM);
+  }
+  if (!s.dead && document.pointerLockElement !== canvas && !params.get('scene') && s.t < 6) {
+    text('Click to capture the mouse (or turn with the arrow keys)', W / 2, H - 100, 14, HUD_DIM);
+  }
+}
+function drawMenu() {
+  const s = state, x = W - 520, y = 170, w = 440;
+  panel(x, y, w, 360, 0.85);
+  text('BUILD', x + 18, y + 22, 18, CODE, 'left', 'bold');
+  text('1-5: pick   Tab: close', x + w - 16, y + 22, 13, HUD_DIM, 'right');
+  RECIPE_ORDER.forEach((id, i) => {
+    const r = RECIPES[id], cost = recipeCost(id), locked = s.tf < r.unlock(), afford = canAfford(cost);
+    const yy = y + 50 + i * 62;
+    ctx.fillStyle = locked ? 'rgba(255,255,255,0.03)' : afford ? 'rgba(141,255,122,0.10)' : 'rgba(255,255,255,0.05)';
+    ctx.fillRect(x + 10, yy, w - 20, 56);
+    const c = locked ? '#7c8c92' : afford ? CODE : HUD;
+    text(`${i + 1}  ${r.name}`, x + 20, yy + 14, 16, c, 'left', 'bold');
+    text(`+${(r.rate() * 60).toFixed(1)}%/min`, x + w - 20, yy + 14, 13, locked ? '#7c8c92' : HUD_DIM, 'right');
+    if (locked) text(`Unlocks at ${r.unlock()}% terraform`, x + 40, yy + 36, 13, '#9aa9ae', 'left');
+    else {
+      let cx = x + 40;
+      for (const m of Object.keys(cost)) {
+        const have = s.inv[m] >= cost[m];
+        icon(m, cx + 6, yy + 36, 6, have ? MAT_COL[m] : '#6c7378');
+        text(`${s.inv[m]}/${cost[m]}`, cx + 16, yy + 36, 14, have ? HUD : WARN, 'left');
+        cx += 70;
+      }
+      if (!afford) { const m = Object.keys(cost).find(mm => s.inv[mm] < cost[mm]); text(WHERE[m].split(',')[0], x + w - 20, yy + 36, 13, WARN, 'right'); }
+    }
+  });
+}
+
+// ---- scenes ---------------------------------------------------------------------------
+let figuresBuilt = null;
+function buildFigures() {
+  const F = new THREE.Scene();
+  F.background = col('#c98d5c');
+  F.add(new THREE.HemisphereLight(col('#ffe2c2'), col('#46506a'), 1.6));
+  const d = new THREE.DirectionalLight(col('#fff0dc'), 2.4); d.position.set(5, 10, 8); F.add(d);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), lam('#9c4e2b')); ground.rotation.x = -Math.PI / 2; F.add(ground);
+  const items = [
+    ['Suit Unit', makeRobot(), 2.2], ['O2 Generator', makeO2Gen(), 0.85], ['Heater', makeHeater(), 1.1], ['Ice Melter', makeMelter(), 0.75],
+    ['Greenhouse', makeGreenhouse(), 0.55], ['Atmo Processor', makeProcessor(), 0.42], ['Ice', makeIce(), 1.1], ['Iron', makeIron(), 1.2],
+    ['Basalt', makeRock(), 1.3], ['Sulfur Vent', makeSulfur(), 1.2], ['Colony Lander', makeLander(), 0.42], ['Dropped Load', makeCache(), 1.0],
+  ];
+  const cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 200);
+  cam.position.set(0, 7.5, 23); cam.lookAt(0, 1.6, 0);
+  const labels = [];
+  items.forEach(([name, m, sc], i) => {
+    const row = Math.floor(i / 6), colI = i % 6;
+    const x = (colI - 2.5) * 4.0, z = row * -7 + 3;
+    m.scale.multiplyScalar(sc); m.position.set(x, name === 'Colony Lander' ? 0.6 : 0, z); m.rotation.y = 0.5; F.add(m);
+    labels.push({ name, x, z });
+  });
+  figuresBuilt = { F, cam, labels };
+}
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      if (!figuresBuilt) buildFigures();
+      const { F, cam, labels } = figuresBuilt;
+      if (renderer) renderer.render(F, cam);
+      ctx.clearRect(0, 0, W, H);
+      text('BREATHABLE  -  figures', W / 2, 30, 20, '#1a1010', 'center', 'bold');
+      for (const l of labels) {
+        const v = new THREE.Vector3(l.x, -0.2, l.z).project(cam);
+        const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H + 14;
+        ctx.font = `bold 15px ${FONT}`; const tw = ctx.measureText(l.name).width + 14;
+        ctx.fillStyle = 'rgba(10,14,18,0.75)'; ctx.fillRect(x - tw / 2, y - 11, tw, 22);
+        text(l.name, x, y, 15, '#ffffff', 'center', 'bold');
+      }
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt; state.tod = 0.79 + Math.sin(state.t * 0.02) * 0.01;
+      if (pressed('Enter') || pressed('Space')) { reset(); scene = 'play'; SFX.boot(); events.push({ type: 'start' }); }
+    },
+    draw() {
+      const a = state.t * 0.03;
+      camera.position.set(Math.cos(a) * 34, 9, Math.sin(a) * 34 + 8);
+      camera.rotation.order = 'YXZ'; camera.lookAt(0, 3, 0);
+      render3D();
+      ctx.clearRect(0, 0, W, H);
+      const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(10,8,8,0.55)'); gr.addColorStop(0.45, 'rgba(10,8,8,0.1)'); gr.addColorStop(1, 'rgba(10,8,8,0.8)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+      text(TITLE, W / 2, 150, 84, '#f3e6d6', 'center', 'bold');
+      text('one suit unit. one crater. make Mars breathable.', W / 2, 214, 20, '#e8c8a4');
+      panel(W / 2 - 360, H - 290, 720, 190, 0.6);
+      CONTROLS.forEach((c, i) => text(c, W / 2, H - 260 + i * 34, 16, '#dbe8ec'));
+      text('Press Enter or click to wake up', W / 2, H - 62, 22, (Math.floor(clock.now() * 2) % 2) ? '#ffffff' : '#ffb070', 'center', 'bold');
+    },
+  },
+  play: {
+    update(dt) {
+      if ((pressed('KeyP') || (pressed('Escape') && !state.placing && state.log === null && !state.menu)) && !state.dead) { scene = 'pause'; if (document.pointerLockElement) try { document.exitPointerLock(); } catch (e) { /* fine */ } return; }
+      if (pressed('Escape') && state.menu) { state.menu = false; hit.delete('Escape'); }
+      updatePlay(dt);
+      if (audio) {
+        const outside = !state.inside;
+        audio.wind.gain.value = outside ? 0.16 + (dayState().night ? 0.08 : 0) : 0.03;
+        audio.hum.gain.value = state.inside ? 0.035 : 0;
+      }
+    },
+    draw() {
+      placeCameraFP();
+      render3D();
+      ctx.clearRect(0, 0, W, H);
+      drawHUD();
+    },
+  },
+  pause: {
+    update() {
+      if (pressed('KeyP') || pressed('Escape') || pressed('Enter')) { scene = 'play'; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* fine */ } }
+      if (pressed('KeyR')) { reset(); scene = 'play'; }
+      if (audio) { audio.wind.gain.value = 0.02; audio.hum.gain.value = 0; }
+    },
+    draw() {
+      scenes.play.draw();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+      text('PAUSED', W / 2, H / 2 - 70, 48, '#fff', 'center', 'bold');
+      text('P, Esc or Enter: resume (click to capture the mouse)', W / 2, H / 2 - 10, 18, '#dbe8ec');
+      text('R: restart from Sol 1   M: mute', W / 2, H / 2 + 24, 18, '#dbe8ec');
+      CONTROLS.forEach((c, i) => text(c, W / 2, H / 2 + 90 + i * 28, 15, '#9fb4bc'));
+    },
+  },
+  ending: {
+    update(dt) { updateEnding(dt); if (audio) { audio.wind.gain.value = 0.05; audio.hum.gain.value = 0; } },
+    draw() {
+      const e = state.ending, t = e.t;
+      const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+      // the body, holding its helmet
+      robot.visible = t > 3.6;
+      robot.position.set(e.x, e.y, e.z); robot.rotation.set(0, e.yaw + Math.PI, 0);
+      const helm = robot.userData.helmet, armR = robot.userData.armR;
+      helm.position.set(0.55, 1.0, 0.25); helm.rotation.set(0.3, 0, 0.5);
+      armR.rotation.set(-0.5, 0, 0.35);
+      const dim = 1 - smooth(16, 19.5, t);
+      robot.userData.eye.color.set('#79f2ff').multiplyScalar(Math.max(0.05, dim * (t > 16 ? (0.6 + 0.4 * Math.sin(t * 30)) : 1)));
+      // power down: sink to the knees and slump forward
+      const sink = smooth(17, 20, t);
+      robot.position.y = e.y - sink * 0.45;
+      robot.rotation.x = sink * 0.35;
+      robot.userData.head.rotation.x = sink * 0.5;
+      // camera: still in the eyes, then pulls back to face the unit
+      const k = smooth(3.6, 8.5, t);
+      const eyeX = e.x, eyeY = e.y + EYE, eyeZ = e.z;
+      const side = 0.6 + t * 0.02;
+      const outX = e.x + fx * 3.6 + Math.cos(e.yaw) * side, outY = e.y + 2.1 + smooth(12, 22, t) * 2.5, outZ = e.z + fz * 3.6 - Math.sin(e.yaw) * side;
+      camera.position.set(lerp(eyeX, outX, k), lerp(eyeY, outY, k), lerp(eyeZ, outZ, k));
+      camera.rotation.order = 'YXZ';
+      if (k < 0.02) { camera.rotation.set(Math.min(0.4, t * 0.15), e.yaw, 0); }
+      else camera.lookAt(e.x, e.y + lerp(EYE + 1, 1.5, k), e.z);
+      // landers coming down behind
+      landers.forEach((l, i) => {
+        const lt = clamp((t - 9 - i * 1.2) / 9, 0, 1);
+        l.visible = t > 9;
+        const lx = e.x - fx * (40 + i * 12) + (i - 1) * 18, lz = e.z - fz * (40 + i * 12) + (i - 1) * 10;
+        l.position.set(lx, lerp(140, groundAt(lx, lz) + 2.2, 1 - Math.pow(1 - lt, 2)), lz);
+        l.userData.flame.scale.set(1, 0.6 + 0.4 * Math.sin(t * 40 + i), 1);
+        l.userData.flame.visible = lt < 0.98;
+      });
+      render3D();
+      ctx.clearRect(0, 0, W, H);
+      // the visor lifts away
+      const lift = smooth(0, 2.2, t);
+      if (lift < 1) { ctx.save(); ctx.translate(0, -lift * H * 1.1); ctx.drawImage(visor, 0, 0); ctx.restore(); }
+      if (t < 2.5) text('HELMET SEAL RELEASED', W / 2, H / 2 - 40, 22, HUD, 'center', 'bold');
+      if (t > 1.8 && t < 3.4) text('breathe in...', W / 2, H / 2 + 120, 22, '#ffffff', 'center');
+      let row = 0;
+      for (const l of END_LINES) {
+        if (t < l.at) continue;
+        const shown = Math.floor((t - l.at) * 30);
+        ctx.font = `bold 20px ${FONT}`; const full = ctx.measureText(l.t).width + 30;
+        panel(W / 2 - full / 2, 70 + row * 38, full, 32, 0.7);
+        text(l.t.slice(0, shown), W / 2 - full / 2 + 15, 86 + row * 38, 20, l.c, 'left', 'bold');
+        row++;
+      }
+      const f = smooth(19.5, 22.5, t);
+      if (f > 0) {
+        ctx.fillStyle = `rgba(0,0,0,${f})`; ctx.fillRect(0, 0, W, H);
+        if (t > 21) {
+          ctx.globalAlpha = smooth(21, 22.5, t);
+          text('Mars is breathable.', W / 2, H / 2 - 20, 30, '#f3e6d6', 'center', 'bold');
+          text('They will never know who made it.', W / 2, H / 2 + 24, 20, '#cfb79c');
+          ctx.globalAlpha = 1;
+        }
+      }
+    },
+  },
+  results: {
+    update() {
+      if (pressed('Enter')) { reset(); robot.visible = false; landers.forEach(l => { l.visible = false; }); scene = 'title'; }
+    },
+    draw() {
+      clear('#050505');
+      const s = state, m = Math.floor(s.t / 60), sec = Math.floor(s.t % 60);
+      text('BREATHABLE', W / 2, 170, 64, '#f3e6d6', 'center', 'bold');
+      text(`Mars terraformed in ${m}:${String(sec).padStart(2, '0')}  -  ${s.machines.length} machines built`, W / 2, 270, 22, '#dbe8ec');
+      text(`Suit units used: ${s.deaths + 1}  (units 07 to ${String(s.unit).padStart(2, '0')})`, W / 2, 310, 20, '#9fb4bc');
+      const clues = [['log', 'read the habitat log'], ['refuel', 'tasted the paste'], ['fall', 'survived the fall'], ['glitch', 'saw the visor slip'], ['unit', 'woke as a new unit']];
+      const found = clues.filter(c => s.clues[c[0]]);
+      text(`Clues you caught before the end: ${found.length} of ${clues.length}`, W / 2, 380, 20, CODE);
+      text(found.map(c => c[1]).join('   ') || 'none: it came out of nowhere', W / 2, 416, 16, '#9fb4bc');
+      text('Thank you, Unit 07.', W / 2, 500, 22, '#cfb79c');
+      text('Enter: back to the title', W / 2, H - 80, 20, '#ffffff');
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP; // draw between steps, so the view never judders
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames: a timer
+// ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; }, // the loop steps; a check empties it
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now(); lastDraw = last;
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>

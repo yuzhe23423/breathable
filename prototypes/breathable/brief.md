@@ -1,0 +1,82 @@
+# Game Brief: Breathable
+
+## In your words
+a first person, survival, making mars liveable progression game
+
+the idea is the player is ai robot in a spacesuit, but the player does not know, and it will only show player is ai robot which will get destroy after complete terraform the mars
+
+Answers: you pick
+
+**Pitch:** Alone on Mars in a battered suit, you mine, build and terraform until the sky turns blue — then take off your helmet to breathe, and learn you never needed to.
+
+**Genre:** first-person survival-crafting with terraforming progression
+
+**Controls:** WASD move · mouse look · hold left click mine · E interact/pick up · Tab build menu · left click place · Shift sprint *(guessed)*
+
+**Question:** Does a short terraforming climb keep you hooked, and does the robot reveal hit hard at the end?
+
+**Hooks:** The terraform meter visibly transforms Mars around you; the HUD says "oxygen" and "hunger" while small clues hint it's really battery and coolant; the ending reveals you're a robot and decommissions you.
+
+**Intent:** payoff builds *(you said: reveal only at full terraform)* · staged failure *(provisional)*
+
+## Look and references
+- Look: low-poly Mars with warm volumetric dust light — rust and ochre ground, butterscotch sky with a pale small sun, cold blue-grey shadows; white habitat modules with orange trim. As terraform rises the sky shifts toward blue, ice patches melt into teal water, green moss spreads. Signature detail: the helmet visor's inner edge framing the screen — scuffed glass, faint reflection, which glitches into green code when "oxygen" is low. Every figure drawn, no emoji, no plain circles. *(provisional)*
+- References: Valheim (low-poly with volumetric light), Subnautica (first-person gathering under a need clock), The Martian (lonely Mars survival) *(guessed)*
+- View: 3D · Camera: first person, inside the helmet *(you said)*
+
+## First minute
+You wake in the habitat airlock; the visor boots: SUIT ONLINE · O₂ 100%. You step out onto red rock under a dusty sky; the terraform meter in the corner reads 0%. A marker points to a nearby ice outcrop — hold click, chunks chip off with a crunch and spray, pieces fly to you. A rust-iron rock nearby gives metal. Back at the habitat the build menu lights up "Oxygen Generator — 3 ice, 2 iron". You place it with a ghost preview, it starts hissing, and the meter ticks to 3% — a faint wisp of vapour rises: the first visible change to Mars.
+
+## Challenge
+Around minute 2–3 the iron you need is farther than one tank lasts, so you plan the round trip. Nights come every ~3 minutes, drop the temperature and drain O₂ faster; the habitat or a heater refills both. Running out of O₂ drops what you carried where you fell and a new unit wakes in the airlock: "SUIT UNIT 2 ONLINE" — walk back for the load. Later tiers need rarer materials (sulfur vents, deep ice) and nights grow colder until heaters are up. *(provisional)*
+
+## Core loop
+- Walk out on a limited O₂ tank and mine ice, iron, rock and sulfur
+- Return before you run out; craft and place terraforming machines
+- The terraform meter climbs, Mars visibly changes, new recipes unlock
+- Head out farther for rarer materials; repeat until 100% triggers the reveal
+
+## Goal & fail state
+- Goal: reach 100% terraform, remove the helmet, see the reveal and decommission ending.
+- Fail: run out of O₂ or freeze at night — drop your load, a new unit wakes in the airlock; never a run-ender. *(provisional)*
+
+## Features
+- [x] First-person movement and mining on a small hand-made Mars crater with a few deposit types
+- [x] HUD needs on the visor: O₂, Warmth, Hunger ("Nutrient paste" refills it)
+- [x] Recipe list: what can be built now; greyed recipes name what's missing and where it's found
+- [x] Snap-to-grid machine placement with ghost preview: O₂ generator, heater, greenhouse, ice melter, atmosphere processor
+- [x] Terraform meter with 4 stages changing sky colour, water, ground moss and fog
+- [x] Day/night cycle with cold nights that drain you
+- [x] Death drops carried load; unit count goes up at the airlock
+- [x] 5+ small clues: unit numbers, empty bunks, "refuel" not eat, visor code glitches, surviving a fall that should kill
+- [x] Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out
+
+## Your systems
+- terraforming progression · in the slice
+- survival needs (oxygen, cold) · in the slice
+- hidden-robot clues and reveal ending · in the slice
+- crafting and building machines · in the slice
+- dust storms · later *(guessed)*
+
+## Keep
+-
+
+## Avoid
+-
+
+## Out of scope
+- Weather that soaks, chills and spoils gear (dust storms): add it as a feature
+- Machines that take over chores (auto-miners): add it as a feature
+- Tool tiers that open new regions: grow it
+- An inventory that is a grid puzzle: change it after play
+- Surviving together with friends: needs a server: not built yet
+
+## Build order
+1. The slice: a 10–15 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
+
+---
+**Kill condition:** if trips outside feel like busywork before the meter's second stage, or the reveal lands flat after two tuning rounds *(guessed)*
+
+**Who it's for / what they feel:** solo players who like quiet survival and a story twist; lonely, determined, then gut-punched *(guessed)*
+
+**Games you love / don't:**

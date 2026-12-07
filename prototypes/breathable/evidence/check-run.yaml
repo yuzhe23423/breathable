@@ -1,0 +1,147 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-12-07 18:07:28"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Look: low-poly Mars with warm volumetric dust light — rust and ochre ground, butterscotch sky with a pale small sun, cold blue-grey shadows; white habitat modules with orange trim. As terraform rises the sky shifts toward blue, ice patches melt into teal water, green moss spreads. Signature detail: the helmet visor's inner edge framing the screen — scuffed glass, faint reflection, which glitches into green code when \"oxygen\" is low. Every figure drawn, no emoji, no plain circles. *(provisional)*"
+  - id: L2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "References: Valheim (low-poly with volumetric light), Subnautica (first-person gathering under a need clock), The Martian (lonely Mars survival) *(guessed)*"
+  - id: L3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "View: 3D · Camera: first person, inside the helmet *(you said)*"
+  - id: F1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "First-person movement and mining on a small hand-made Mars crater with a few deposit types"
+  - id: F2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "HUD needs on the visor: O₂, Warmth, Hunger (\"Nutrient paste\" refills it)"
+  - id: F3
+    result: pass
+    evidence: "index.html:1470"
+    item: "Recipe list: what can be built now; greyed recipes name what's missing and where it's found"
+  - id: F4
+    result: pass
+    evidence: "index.html:927"
+    item: "Snap-to-grid machine placement with ghost preview: O₂ generator, heater, greenhouse, ice melter, atmosphere processor"
+  - id: F5
+    result: pass
+    evidence: "index.html:815"
+    item: "Terraform meter with 4 stages changing sky colour, water, ground moss and fog"
+  - id: F6
+    result: pass
+    evidence: "index.html:806"
+    item: "Day/night cycle with cold nights that drain you"
+  - id: F7
+    result: pass
+    evidence: "index.html:889"
+    item: "Death drops carried load; unit count goes up at the airlock"
+  - id: F8
+    result: pass
+    evidence: "index.html:1362"
+    item: "5+ small clues: unit numbers, empty bunks, \"refuel\" not eat, visor code glitches, surviving a fall that should kill"
+  - id: F9
+    result: pass
+    evidence: "index.html:1592"
+    item: "Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out"
+  - id: S1
+    result: pass
+    evidence: "index.html:1150"
+    item: "terraforming progression · in the slice"
+  - id: S2
+    result: pass
+    evidence: "index.html:1050"
+    item: "survival needs (oxygen, cold) · in the slice"
+  - id: S3
+    result: pass
+    evidence: "index.html:1189"
+    item: "hidden-robot clues and reveal ending · in the slice"
+  - id: S4
+    result: pass
+    evidence: "index.html:913"
+    item: "crafting and building machines · in the slice"
+  - id: M1
+    result: pass
+    evidence: "index.html:1353"
+    item: "You wake in the habitat airlock; the visor boots: SUIT ONLINE · O₂ 100%."
+  - id: M2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "You step out onto red rock under a dusty sky; the terraform meter in the corner reads 0%."
+  - id: M3
+    result: pass
+    evidence: "index.html:1132"
+    item: "A marker points to a nearby ice outcrop — hold click, chunks chip off with a crunch and spray, pieces fly to you."
+  - id: M4
+    result: pass
+    evidence: "index.html:749"
+    item: "A rust-iron rock nearby gives metal."
+  - id: M5
+    result: pass
+    evidence: "index.html:950"
+    item: "Back at the habitat the build menu lights up \"Oxygen Generator — 3 ice, 2 iron\"."
+  - id: M6
+    result: pass
+    evidence: "index.html:913"
+    item: "You place it with a ghost preview, it starts hissing, and the meter ticks to 3% — a faint wisp of vapour rises: the first visible change to Mars."
+  - id: C1
+    result: pass
+    evidence: "config.js:28"
+    item: "Around minute 2–3 the iron you need is farther than one tank lasts, so you plan the round trip."
+  - id: C2
+    result: pass
+    evidence: "index.html:1061"
+    item: "Nights come every ~3 minutes, drop the temperature and drain O₂ faster; the habitat or a heater refills both."
+  - id: C3
+    result: pass
+    evidence: "index.html:903"
+    item: "Running out of O₂ drops what you carried where you fell and a new unit wakes in the airlock: \"SUIT UNIT 2 ONLINE\" — walk back for the load."
+  - id: C4
+    result: pass
+    evidence: "index.html:1100"
+    item: "Later tiers need rarer materials (sulfur vents, deep ice) and nights grow colder until heaters are up."
+  - id: C5
+    result: pass
+    evidence: "index.html:1050"
+    item: "*(provisional)*"
+measures:
+  - id: step-time
+    value: 46.600
+    unit: ms
+    by: browser
+    detail: "mean 0.150 ms, slowest 46.600 ms, 590 steps"
