@@ -1,0 +1,266 @@
+class_name Player
+extends Node3D
+## First-person player: walks, looks, sprints and jumps over the crater height field,
+## and chips deposits while mining is held. Movement is kinematic against the analytic
+## ground (`Terrain.height_at`), so a step taller than `step_height` blocks the way.
+##
+## Implements: design/game-brief.md (Features 1, First minute).
+
+## Emitted when a flying piece reaches the player and a carried count rises.
+signal unit_collected(type: String, count: int)
+
+const LOOK_SETTLE_FRAMES := 10
+
+## Carried units by deposit type.
+var carried: Dictionary = {}
+## On-screen overlay (aim ticks, counts, marker).
+@onready var hud: PlayerHud = $Hud/PlayerHud
+
+@onready var _head: Node3D = $Head
+@onready var _camera: Camera3D = $Head/Camera3D
+@onready var _spray: CPUParticles3D = $Spray
+@onready var _crunch: AudioStreamPlayer = $Crunch
+
+var _move: Dictionary
+var _mining: Dictionary
+var _terrain: Terrain
+var _habitat: Habitat
+var _yaw: float = PI
+var _pitch: float = 0.0
+var _velocity_xz: Vector2 = Vector2.ZERO
+var _velocity_y: float = 0.0
+var _grounded: bool = true
+var _cooldown: float = 0.0
+var _ignore_mine_until_release: bool = false
+var _look_ignored_until_frame: int = 0
+var _spray_material := StandardMaterial3D.new()
+
+
+## Places the player in the airlock cradle facing the door and applies tuning.
+func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
+	_move = tuning["player"]
+	_mining = tuning["mining"]
+	_terrain = terrain
+	_habitat = habitat
+	position = habitat.spawn_position()
+	_head.position.y = _move["eye_height"]
+	_camera.fov = _move["fov"]
+	rotation.y = _yaw
+	var types: Dictionary = tuning["deposits"]["types"]
+	for type: String in types:
+		carried[type] = 0
+	hud.setup(types)
+	hud.camera = _camera
+	unit_collected.connect(hud.set_count)
+	_spray.amount = int(_mining["spray_count"])
+	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
+	var chunk := BoxMesh.new()
+	chunk.size = Vector3.ONE * 0.07
+	_spray.mesh = chunk
+	_spray.material_override = _spray_material
+	_crunch.stream = _make_crunch()
+	_capture_mouse()
+
+
+## Moves the player to (x, z) on the ground, looking along `yaw_deg` (0 faces -z,
+## 180 faces +z) and `pitch_deg` (negative looks down).
+func place(at: Vector2, yaw_deg: float, pitch_deg: float) -> void:
+	position = Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
+	_yaw = deg_to_rad(yaw_deg)
+	_pitch = deg_to_rad(pitch_deg)
+	rotation.y = _yaw
+	_head.rotation.x = _pitch
+	_velocity_xz = Vector2.ZERO
+	_velocity_y = 0.0
+	_grounded = true
+
+
+## Capturing warps the cursor to the window centre, and that warp can arrive as one large
+## mouse-motion event that would spin the view; motion is ignored for a few frames.
+func _capture_mouse() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_look_ignored_until_frame = Engine.get_process_frames() + LOOK_SETTLE_FRAMES
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if event.is_action_pressed(&"release_mouse"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.pressed and not captured:
+		_capture_mouse()
+		_ignore_mine_until_release = true
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and captured and Engine.get_process_frames() >= _look_ignored_until_frame:
+		var max_pitch := deg_to_rad(float(_move["max_pitch_deg"]))
+		_yaw -= event.relative.x * float(_move["mouse_sensitivity"])
+		_pitch = clampf(_pitch - event.relative.y * float(_move["mouse_sensitivity"]), -max_pitch, max_pitch)
+		rotation.y = _yaw
+		_head.rotation.x = _pitch
+
+
+func _physics_process(delta: float) -> void:
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var dir := Vector2.ZERO
+	var speed: float = _move["walk_speed"]
+	if captured:
+		dir = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+		if Input.is_action_pressed(&"sprint"):
+			speed *= float(_move["sprint_multiplier"])
+	var wish := Vector3(dir.x, 0.0, dir.y).rotated(Vector3.UP, _yaw) * speed
+	var accel: float = _move["ground_accel"] if _grounded else _move["air_accel"]
+	_velocity_xz = _velocity_xz.move_toward(Vector2(wish.x, wish.z), accel * delta)
+	if captured and _grounded and Input.is_action_just_pressed(&"jump"):
+		_velocity_y = _move["jump_speed"]
+		_grounded = false
+	_move_horizontal(_velocity_xz * delta)
+	_move_vertical(delta)
+	_update_mining(delta, captured)
+
+
+func _move_horizontal(step: Vector2) -> void:
+	if step == Vector2.ZERO:
+		return
+	var from := Vector2(position.x, position.z)
+	var candidates: Array[Vector2] = [from + step, from + Vector2(step.x, 0.0), from + Vector2(0.0, step.y)]
+	var keep_velocity: Array[Vector2] = [Vector2.ONE, Vector2(1.0, 0.0), Vector2(0.0, 1.0)]
+	for i in candidates.size():
+		if candidates[i] == from:
+			continue
+		var to := _clamp_to_world(_push_out_of_bodies(candidates[i], from))
+		if to != from and _can_step(from, to):
+			position.x = to.x
+			position.z = to.y
+			_velocity_xz *= keep_velocity[i]
+			return
+	_velocity_xz = Vector2.ZERO
+
+
+func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
+	var radius: float = _move["body_radius"]
+	to = _habitat.resolve(to, from, radius)
+	for node in get_tree().get_nodes_in_group(&"deposits"):
+		var deposit := node as Deposit
+		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
+		var offset := to - at
+		var reach := deposit.collide_radius + radius
+		if offset.length() < reach and offset.length() > 0.0001:
+			to = at + offset.normalized() * reach
+	return to
+
+
+func _clamp_to_world(to: Vector2) -> Vector2:
+	return to.limit_length(float(_move["play_radius"]))
+
+
+## False when the ground at, or a probe distance ahead of, `to` rises above the
+## feet by more than a step.
+func _can_step(from: Vector2, to: Vector2) -> bool:
+	var move := to - from
+	if move.length_squared() < 0.0000001:
+		return true
+	var ahead := to + move.normalized() * float(_move["step_probe"])
+	var rise := maxf(_terrain.height_at(to.x, to.y), _terrain.height_at(ahead.x, ahead.y)) - position.y
+	return rise <= float(_move["step_height"])
+
+
+func _move_vertical(delta: float) -> void:
+	var ground := _terrain.height_at(position.x, position.z)
+	if _grounded and position.y - ground > float(_move["step_height"]):
+		_grounded = false
+	if _grounded:
+		position.y = ground
+		_velocity_y = 0.0
+		return
+	_velocity_y -= float(_move["gravity"]) * delta
+	position.y += _velocity_y * delta
+	if position.y <= ground:
+		position.y = ground
+		_velocity_y = 0.0
+		_grounded = true
+
+
+func _update_mining(delta: float, captured: bool) -> void:
+	_cooldown = maxf(_cooldown - delta, 0.0)
+	var held := captured and Input.is_action_pressed(&"mine")
+	if _ignore_mine_until_release:
+		_ignore_mine_until_release = held
+		return
+	if not held or _cooldown > 0.0:
+		return
+	var origin := _camera.global_position
+	var aim := -_camera.global_basis.z
+	var best: Deposit = null
+	var best_distance: float = _mining["range"]
+	for node in get_tree().get_nodes_in_group(&"deposits"):
+		var deposit := node as Deposit
+		var distance := deposit.ray_distance(origin, aim)
+		if distance >= 0.0 and distance <= best_distance:
+			best = deposit
+			best_distance = distance
+	if best == null:
+		return
+	_cooldown = _mining["interval"]
+	var hit := origin + aim * best_distance
+	var type := best.type
+	var color := best.color
+	best.chip()
+	_crunch.pitch_scale = randf_range(0.85, 1.15)
+	_crunch.play()
+	_spray_material.albedo_color = color
+	_spray.global_position = hit
+	_spray.direction = -aim + Vector3.UP * 0.6
+	_spray.restart()
+	_throw_pieces(hit, type, color)
+
+
+func _throw_pieces(start: Vector3, type: String, color: Color) -> void:
+	for i in 3:
+		var piece := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE * (0.2 if i == 0 else 0.1)
+		piece.mesh = box
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		piece.material_override = mat
+		get_parent().add_child(piece)
+		var from := start + Vector3(randf_range(-0.2, 0.2), randf_range(0.0, 0.3), randf_range(-0.2, 0.2))
+		piece.global_position = from
+		var tween := piece.create_tween()
+		tween.tween_method(_fly_piece.bind(piece, from), 0.0, 1.0, float(_mining["piece_flight_time"])) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		if i == 0:
+			tween.tween_callback(_collect.bind(type))
+		tween.tween_callback(piece.queue_free)
+
+
+func _fly_piece(t: float, piece: Node3D, from: Vector3) -> void:
+	var target := _camera.global_position + Vector3.DOWN * 0.3
+	piece.global_position = from.lerp(target, t) + Vector3.UP * sin(t * PI) * 0.4
+	piece.rotation += Vector3(0.2, 0.3, 0.1)
+
+
+func _collect(type: String) -> void:
+	carried[type] += 1
+	unit_collected.emit(type, carried[type])
+
+
+## A short filtered-noise burst with a decaying envelope; audio only, so it uses its own generator.
+func _make_crunch() -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * 0.16)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 1
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var low := 0.0
+	for i in count:
+		var t := float(i) / count
+		low += (noise.randf_range(-1.0, 1.0) - low) * 0.3
+		var crackle := noise.randf_range(-1.0, 1.0) if noise.randf() < 0.03 else 0.0
+		var sample := (low * 1.8 + crackle) * pow(1.0 - t, 3.0)
+		data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 30000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream

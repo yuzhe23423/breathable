@@ -1,0 +1,220 @@
+extends Node3D
+## Main scene: reads tuning.json, builds the crater (terrain, habitat, deposits, sky and
+## light), spawns the player and points a marker at the first ice outcrop.
+##
+## Implements: design/game-brief.md (First minute, Look and references).
+
+const TUNING_PATH := "res://src/data/tuning.json"
+const PLAYER_SCENE := preload("res://src/player/player.tscn")
+const REQUIRED_KEYS := {
+	"player": ["walk_speed", "sprint_multiplier", "jump_speed", "gravity", "ground_accel", "air_accel",
+		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
+		"mouse_sensitivity", "play_radius"],
+	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
+	"deposits": ["types", "min_spacing", "fixed", "areas"],
+	"world": ["terrain_seed", "extent", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
+		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog"],
+	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
+}
+const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color"]
+const MARKER_COLOR := Color("ff9a3c")
+const MARKER_HEIGHT := 5.0
+const MARKER_SPIN_SECONDS := 3.0
+const PLACE_TRIES := 400
+const SUN_DIRECTION := Vector3(0.45, 0.5, 0.75)
+
+var _tuning: Dictionary
+var _terrain: Terrain
+var _habitat: Habitat
+## The only generator that may affect gameplay (deposit placement).
+var _rng := RandomNumberGenerator.new()
+## Look-only variation (deposit shapes); never feeds gameplay.
+var _visual_rng := RandomNumberGenerator.new()
+var _placed: Array[Vector2] = []
+var _first_ice: Deposit
+
+
+func _ready() -> void:
+	if not _load_tuning():
+		get_tree().quit(1)
+		return
+	_rng.seed = int(_tuning["seed"])
+	_visual_rng.seed = int(_tuning["seed"]) + 1000
+	_build_terrain()
+	_build_habitat()
+	_build_sky_and_light()
+	_place_deposits()
+	_spawn_player()
+
+
+func _load_tuning() -> bool:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TUNING_PATH))
+	if not parsed is Dictionary:
+		push_error("tuning.json is missing or not a JSON object: " + TUNING_PATH)
+		return false
+	_tuning = parsed
+	if not _tuning.has("seed"):
+		push_error("tuning.json: missing 'seed'")
+		return false
+	for section: String in REQUIRED_KEYS:
+		if not _tuning.get(section) is Dictionary:
+			push_error("tuning.json: missing section '%s'" % section)
+			return false
+		for key: String in REQUIRED_KEYS[section]:
+			if not _tuning[section].has(key):
+				push_error("tuning.json: missing '%s.%s'" % [section, key])
+				return false
+	var types: Dictionary = _tuning["deposits"]["types"]
+	for type: String in types:
+		for key: String in DEPOSIT_KEYS:
+			if not types[type].has(key):
+				push_error("tuning.json: missing 'deposits.types.%s.%s'" % [type, key])
+				return false
+	for entry: Dictionary in _tuning["deposits"]["fixed"] + _tuning["deposits"]["areas"]:
+		if not types.has(entry.get("type", "")):
+			push_error("tuning.json: deposit entry with unknown type: %s" % entry)
+			return false
+	if not _tuning["deposits"]["fixed"].any(func(entry: Dictionary) -> bool: return entry["type"] == "ice"):
+		push_error("tuning.json: 'deposits.fixed' needs an ice entry (the first-minute marker target)")
+		return false
+	return true
+
+
+func _build_terrain() -> void:
+	_terrain = Terrain.new(_tuning["world"])
+	var ground := MeshInstance3D.new()
+	ground.mesh = _terrain.build_mesh()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	# Face colours are authored as sRGB hex; without this Godot reads them as linear and they wash out.
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 1.0
+	ground.material_override = mat
+	add_child(ground)
+
+
+func _build_habitat() -> void:
+	_habitat = Habitat.new()
+	add_child(_habitat)
+	_habitat.setup(_tuning["world"]["habitat"])
+
+
+func _build_sky_and_light() -> void:
+	var light: Dictionary = _tuning["light"]
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("c9925c")
+	sky_material.sky_horizon_color = Color("ebbb7c")
+	sky_material.ground_horizon_color = Color("d9a56f")
+	sky_material.ground_bottom_color = Color("a5703f")
+	sky_material.sun_angle_max = 8.0
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("8a93ad")
+	env.ambient_light_energy = light["ambient_energy"]
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color("dcaa72")
+	env.fog_density = light["fog_density"]
+	env.fog_sky_affect = light["fog_sky_affect"]
+	if _tuning["world"]["volumetric_fog"]:
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = light["volumetric_fog_density"]
+		env.volumetric_fog_albedo = Color("e8b985")
+		env.volumetric_fog_length = 100.0
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+	var sun := DirectionalLight3D.new()
+	sun.basis = Basis.looking_at(-SUN_DIRECTION.normalized())
+	sun.light_color = Color("fff0dc")
+	sun.light_energy = light["sun_energy"]
+	sun.light_angular_distance = 0.8
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+
+func _place_deposits() -> void:
+	var cfg: Dictionary = _tuning["deposits"]
+	for entry: Dictionary in cfg["fixed"]:
+		var deposit := _spawn_deposit(entry["type"], Vector2(entry["x"], entry["z"]))
+		if _first_ice == null and entry["type"] == "ice":
+			_first_ice = deposit
+	for area: Dictionary in cfg["areas"]:
+		var center := Vector2(area["x"], area["z"])
+		var placed := 0
+		var tries := 0
+		while placed < int(area["count"]) and tries < PLACE_TRIES:
+			tries += 1
+			var spot := center + Vector2.from_angle(_rng.randf() * TAU) * (float(area["radius"]) * sqrt(_rng.randf()))
+			if _placed.any(func(other: Vector2) -> bool: return other.distance_to(spot) < float(cfg["min_spacing"])):
+				continue
+			_spawn_deposit(area["type"], spot)
+			placed += 1
+
+
+func _spawn_deposit(type: String, at: Vector2) -> Deposit:
+	var deposit := Deposit.new()
+	deposit.position = Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
+	add_child(deposit)
+	deposit.setup(type, _tuning["deposits"]["types"][type], _visual_rng)
+	_placed.append(at)
+	return deposit
+
+
+func _spawn_player() -> void:
+	var player := PLAYER_SCENE.instantiate() as Player
+	add_child(player)
+	player.setup(_tuning, _terrain, _habitat)
+	_apply_start_arg(player)
+	player.hud.marker_target = _first_ice
+	player.hud.marker_label = "Ice"
+	_add_marker_beacon(_first_ice)
+
+
+## Evidence/debug aid: `-- --start=<x>,<z>,<yaw_deg>[,<pitch_deg>]` places the player
+## there instead of the cradle. Yaw 0 faces -z, 180 faces +z (out of the door).
+func _apply_start_arg(player: Player) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--start="):
+			continue
+		var parts := arg.trim_prefix("--start=").split_floats(",")
+		if parts.size() < 3:
+			push_error("--start needs <x>,<z>,<yaw_deg>[,<pitch_deg>], got: " + arg)
+			return
+		player.place(Vector2(parts[0], parts[1]), parts[2], parts[3] if parts.size() > 3 else 0.0)
+
+
+func _add_marker_beacon(target: Deposit) -> void:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = MARKER_COLOR
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.disable_fog = true
+	var diamond := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radial_segments = 4
+	shape.rings = 2
+	shape.radius = 0.5
+	shape.height = 1.0
+	diamond.mesh = FlatMesh.flatten(shape)
+	diamond.material_override = material
+	diamond.scale = Vector3(1.0, 1.6, 1.0)
+	diamond.position.y = MARKER_HEIGHT
+	target.add_child(diamond)
+	diamond.create_tween().set_loops().tween_property(diamond, "rotation:y", TAU, MARKER_SPIN_SECONDS).from(0.0)
+	var beam := MeshInstance3D.new()
+	var rod := CylinderMesh.new()
+	rod.top_radius = 0.04
+	rod.bottom_radius = 0.04
+	rod.height = MARKER_HEIGHT - 1.0
+	rod.radial_segments = 4
+	rod.rings = 1
+	beam.mesh = rod
+	beam.material_override = material
+	beam.position.y = (MARKER_HEIGHT - 1.0) * 0.5 + 1.2
+	target.add_child(beam)
