@@ -34,7 +34,40 @@
     "o2gen_radius": 7.0,
     "heater_refill": 15.0,
     "heater_radius": 8.0,
-    "stage_relief": 0.15
+    "stage_relief": 0.15,
+    "warmth_refill_hab": 15.0
+  },
+  "day": {
+    "day_seconds": 180.0,
+    "night_fraction": 0.33,
+    "start_time": 0.15,
+    "warmth_drain_day": 0.25,
+    "warmth_drain_night": 1.5,
+    "o2_night_mult": 1.3,
+    "drain_ramp": 0.1,
+    "sky_fade": [-0.12, 0.18],
+    "sun_fade": [-0.05, 0.12],
+    "look_epsilon": 0.004,
+    "night": { "sky_top": "#05070f", "sky_horizon": "#1a1f33", "ground_horizon": "#15151c", "ground_bottom": "#0b0a0d", "fog_color": "#1a1f33", "ambient": "#1c2236" },
+    "dusk_sun": "#ffb070",
+    "dusk_mix": 0.6,
+    "stars": { "count": 700, "distance": 540.0, "point_size": 2.0, "min_height": 0.05, "brightness": [0.45, 1.0], "fade": 1.3 },
+    "moon_distance": 480.0,
+    "moons": [
+      { "name": "Phobos", "radius": 9.0, "stretch": [1.3, 0.9, 1.0], "lumpiness": 0.22, "color": "#9c8a7a", "laps": 2.0, "peak_time": 0.0, "heading_deg": 215.0, "peak_deg": 32.0 },
+      { "name": "Deimos", "radius": 4.0, "stretch": [1.1, 0.95, 1.0], "lumpiness": 0.15, "color": "#857868", "laps": 1.0, "peak_time": 0.03, "heading_deg": 255.0, "peak_deg": 24.0 }
+    ],
+    "lamp": { "energy": 2.2, "range": 40.0, "angle_deg": 30.0, "attenuation": 0.8, "color": "#fff1dc", "tilt_deg": -6.0, "offset": [0.2, -0.2, 0.0] }
+  },
+  "death": {
+    "signal_lost_seconds": 2.8,
+    "first_respawn_unit": 7,
+    "pickup_radius": 2.0
+  },
+  "clues": {
+    "fall_speed": 9.0,
+    "look_range": 2.5,
+    "look_angle_deg": 20.0
   },
   "placement": {
     "grid": 2.0,
@@ -51,6 +84,8 @@
       "sulfur": { "label": "Sulfur", "units": 3, "radius": 0.9, "collide_radius": 0.6, "height": 0.6, "color": "#ecd13c" }
     },
     "min_spacing": 4.0,
+    "respawn_seconds": 75.0,
+    "ring": { "name": "habitat ring", "x": 0.0, "z": 0.0, "inner_radius": 14.0, "radius": 28.0 },
     "fixed": [
       { "type": "ice", "x": 2.0, "z": 17.0 },
       { "type": "iron", "x": -6.5, "z": 22.0 },
@@ -140,5 +175,97 @@
       { "at": 75, "sky_top": "#5f9acb", "sky_horizon": "#c0d8e2", "ground_horizon": "#b7cbc8", "ground_bottom": "#7d8a6a", "fog_color": "#c4d4dc", "fog_albedo": "#cfdde4", "ambient": "#9bb2cc", "sun": "#fffaf2", "fog_density_mult": 0.4, "water_level": -4.0 },
       { "at": 100, "sky_top": "#3f86d0", "sky_horizon": "#a8d3ee", "ground_horizon": "#a8c9d4", "ground_bottom": "#6e8c6a", "fog_color": "#b9d6e8", "fog_albedo": "#c4dcea", "ambient": "#a2b8d4", "sun": "#ffffff", "fog_density_mult": 0.3, "water_level": -2.4 }
     ]
+  },
+  "scenery": {
+    "update_epsilon": 0.1,
+    "clear_habitat": 11.0,
+    "clear_deposit": 2.0,
+    "kinds": {
+      "frost": { "shape": "plate", "where": "anywhere", "count": 170, "clump": 4, "clump_radius": 3.0, "radius": 92.0, "avoid_basin": false, "from": 0, "to": 25, "grow": 6, "melt": true, "size": [0.8, 2.6], "aspect": 0.7, "colors": ["#e9eef0", "#d6e2e8", "#f4f1ea"], "roughness": 0.35 },
+      "mist": { "shape": "billboard", "where": "basin", "count": 1, "clump": 16, "clump_radius": 20.0, "radius": 0.0, "avoid_basin": false, "from": 15, "to": 50, "grow": 8, "melt": false, "size": [9.0, 18.0], "aspect": 0.32, "colors": ["#eee8dc70", "#e4e6e266"], "roughness": 1.0, "y": [-3.0, -0.6] },
+      "puddle": { "shape": "plate", "where": "low", "count": 60, "clump": 1, "clump_radius": 0.0, "radius": 88.0, "avoid_basin": true, "from": 20, "to": 45, "grow": 5, "melt": false, "size": [1.4, 3.4], "aspect": 0.75, "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"], "roughness": 0.08, "probe": 2.5, "dip": 0.04 },
+      "lichen": { "shape": "plate", "where": "slope", "count": 220, "clump": 7, "clump_radius": 2.0, "radius": 95.0, "avoid_basin": false, "from": 35, "to": 60, "grow": 5, "melt": false, "size": [0.18, 0.5], "aspect": 0.7, "colors": ["#9a5a32", "#7d7a3a", "#8a6b2e"], "roughness": 0.95, "min_slope": 0.025 },
+      "grass": { "shape": "blades", "where": "flat", "count": 200, "clump": 10, "clump_radius": 2.5, "radius": 90.0, "avoid_basin": true, "from": 55, "to": 85, "grow": 6, "melt": false, "size": [0.25, 0.55], "aspect": 1.4, "colors": ["#6f9a3c", "#86ad48", "#5c8a34"], "roughness": 0.9, "max_slope": 0.12 },
+      "shrub": { "shape": "bush", "where": "flat", "count": 110, "clump": 4, "clump_radius": 3.0, "radius": 90.0, "avoid_basin": true, "from": 70, "to": 100, "grow": 6, "melt": false, "size": [0.6, 1.4], "aspect": 0.8, "colors": ["#3f6e2e", "#557f34", "#4a7a3a"], "roughness": 0.9, "max_slope": 0.15 }
+    },
+    "patches": { "machines": ["greenhouse", "seeder", "nursery"], "radius": 7.0, "grow_seconds": 150.0, "repaint_seconds": 0.75, "strength": 0.9 },
+    "nursery": { "sapling_interval": 12.0, "sapling_grow_seconds": 12.0 },
+    "seeder": { "puff_seconds": 3.0, "amount": 28, "speed_min": 1.6, "speed_max": 2.8, "spread": 35.0, "color": "#5ed04a" }
+  },
+  "ending": {
+    "start_delay": 2.0,
+    "length": 24.0,
+    "visor_lift": [0.0, 1.3],
+    "hud_lift_px": 240.0,
+    "flash": [0.5, 1.3, 2.6],
+    "flash_alpha": 0.95,
+    "stand": { "x": 0.0, "z": 10.5, "yaw_deg": 180.0 },
+    "time_of_day": 0.42,
+    "camera": [
+      { "t": 1.3, "distance": 0.0, "height": 1.64, "orbit_deg": 180.0, "look_height": 1.55, "look_ahead": 25.0 },
+      { "t": 4.2, "distance": 0.0, "height": 1.64, "orbit_deg": 180.0, "look_height": 1.4, "look_ahead": 25.0 },
+      { "t": 8.6, "distance": 3.0, "height": 1.45, "orbit_deg": 28.0, "look_height": 1.2, "look_ahead": 0.0 },
+      { "t": 10.0, "distance": 3.4, "height": 1.5, "orbit_deg": 32.0, "look_height": 1.25, "look_ahead": 0.0 },
+      { "t": 13.0, "distance": 10.0, "height": 3.2, "orbit_deg": 38.0, "look_height": 3.6, "look_ahead": 0.0 },
+      { "t": 16.0, "distance": 9.0, "height": 2.6, "orbit_deg": 36.0, "look_height": 1.8, "look_ahead": 0.0 },
+      { "t": 18.0, "distance": 3.6, "height": 1.5, "orbit_deg": 30.0, "look_height": 1.1, "look_ahead": 0.0 },
+      { "t": 24.0, "distance": 4.6, "height": 1.9, "orbit_deg": 40.0, "look_height": 1.0, "look_ahead": 0.0 }
+    ],
+    "head_hidden_below": 0.45,
+    "texts": [
+      { "id": "not_installed", "from": 1.6, "to": 7.0, "style": "code" },
+      { "id": "decommission", "from": 11.0, "to": 17.5, "style": "code" },
+      { "id": "final", "from": 20.4, "to": 24.0, "style": "final" }
+    ],
+    "type_speed": 28.0,
+    "text_fade": 0.4,
+    "landers": [
+      { "x": -5.5, "z": -1.5, "start": 9.0, "land": 14.0 },
+      { "x": 6.0, "z": -2.5, "start": 9.8, "land": 14.8 },
+      { "x": -1.5, "z": 6.5, "start": 10.6, "land": 15.4 }
+    ],
+    "lander_height": 45.0,
+    "glow_fade": 1.5,
+    "dust_height": 7.0,
+    "dust_fade": 3.0,
+    "dust_spread": 5.0,
+    "eyes_dim": [16.2, 17.4],
+    "eye_energy": 4.0,
+    "slump": [16.6, 18.6],
+    "hold_arm_deg": 38.0,
+    "slump_arm_deg": 4.0,
+    "slump_head_deg": 38.0,
+    "slump_roll_deg": 9.0,
+    "slump_lean_deg": 14.0,
+    "helmet_turn_deg": 35.0,
+    "fade": [19.0, 20.6]
+  },
+  "title": {
+    "orbit_radius": 34.0,
+    "orbit_height": 13.0,
+    "orbit_seconds": 150.0,
+    "look_height": 1.5
+  },
+  "storm": {
+    "first_after": [240.0, 360.0],
+    "interval": [240.0, 420.0],
+    "duration": 30.0,
+    "ramp_seconds": 4.0,
+    "fog_density_mult": 14.0,
+    "volumetric_density_mult": 10.0,
+    "fog_color": "b07a48",
+    "sky_affect": 1.0,
+    "warmth_mult": 2.5,
+    "dust": {
+      "amount": 400,
+      "lifetime": 1.2,
+      "box": [14.0, 3.0, 14.0],
+      "speed": [14.0, 22.0],
+      "spread_deg": 8.0,
+      "wind_deg": 70.0,
+      "size": [1.6, 0.05],
+      "color": "c89a68",
+      "alpha": 0.55
+    }
   }
 }

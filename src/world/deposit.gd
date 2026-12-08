@@ -1,10 +1,13 @@
 class_name Deposit
 extends Node3D
 ## A minable deposit (ice, iron, rock or sulfur). Each chip removes one unit and
-## shrinks it; when the last unit goes it is removed from the world for good
-## (respawning is story 006).
+## shrinks it; when the last unit goes it announces `mined_out` and is removed
+## (`DepositRespawn` brings a new one back elsewhere in its area).
 ##
 ## Implements: design/game-brief.md (First minute, mining).
+
+## Emitted once, by the chip that takes the last unit, just before the deposit frees itself.
+signal mined_out
 
 const MIN_SCALE := 0.55
 const PUNCH_SCALE := 1.15
@@ -71,6 +74,7 @@ func ray_distance(origin: Vector3, direction: Vector3) -> float:
 func chip() -> bool:
 	units -= 1
 	if units <= 0:
+		mined_out.emit()
 		queue_free()
 		return true
 	var rest := Vector3.ONE * lerpf(MIN_SCALE, 1.0, float(units) / _max_units)
