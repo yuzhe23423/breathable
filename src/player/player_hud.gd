@@ -1,17 +1,36 @@
 class_name PlayerHud
 extends Control
-## Minimal first-person overlay: aiming ticks, carried counts, and the screen marker
-## that points at a world target (the first ice outcrop). Needs and the visor are story 002.
+## First-person overlay inside the visor: aim ticks, compass, need bars (labels glitch to
+## green code text at low oxygen), heart rate, terraform and carried-materials panels,
+## the interaction prompt and message, and the screen marker that points at a world
+## target (the first ice outcrop). It only displays state; it owns none of it.
 ##
-## Implements: design/game-brief.md (First minute: marker, carried counts).
+## Implements: design/game-brief.md (First minute, Look and references: the visor).
 
-const MARGIN := 48.0
+const MARGIN := 84.0
+const INSET := 68.0
 const TEXT_SIZE := 18
 const INK := Color("fff1dc")
 const SHADOW := Color(0.1, 0.05, 0.03, 0.8)
 const PANEL := Color(0.08, 0.05, 0.04, 0.6)
 const MARKER_COLOR := Color("ff9a3c")
 const MARKER_SIZE := 11.0
+const CODE_GREEN := Color("5dff7a")
+const BAR_BACK := Color(0.0, 0.0, 0.0, 0.6)
+const NORMAL_LABELS: Array[String] = ["OXYGEN", "WARMTH", "HUNGER"]
+const CODE_LABELS: Array[String] = ["PWR", "TEMP.CORE", "CELL"]
+const BAR_COLORS: Array[Color] = [Color("7fe8ff"), Color("ff9a3c"), Color("e8d35a")]
+const GLITCH_CHARS := "01#%$/\\<>_=*"
+const GLITCH_STEP := 0.08
+const GLITCH_CHANCE := 0.18
+const GLITCH_SHIFT := 3.0
+const ROW_HEIGHT := 30.0
+const LABEL_WIDTH := 120.0
+const BAR_WIDTH := 170.0
+const BAR_HEIGHT := 14.0
+const COMPASS_HALF_WIDTH := 170.0
+const COMPASS_SPAN_DEG := 60.0
+const MESSAGE_SECONDS := 2.5
 
 ## World node the marker points at; no marker is drawn once it is freed.
 var marker_target: Node3D
@@ -19,11 +38,26 @@ var marker_target: Node3D
 var marker_label: String = ""
 ## Camera used to project the marker.
 var camera: Camera3D
+## The needs shown on the bars.
+var needs: Needs
+## Compass bearing in degrees, clockwise from north (-z).
+var heading_deg: float = 0.0
+## Terraform progress shown as a percentage; story 005 drives it.
+var terraform_percent: float = 0.0
+## Shows the "E  REFUEL" prompt while true.
+var refuel_prompt: bool = false
 
 var _order: Array[String] = []
 var _labels: Dictionary = {}
 var _colors: Dictionary = {}
 var _counts: Dictionary = {}
+var _build_menu_open: bool = false
+var _message: String = ""
+var _message_left: float = 0.0
+var _glitch_rng := RandomNumberGenerator.new()
+var _glitch_clock: float = 0.0
+var _glitch_text: Array[String] = ["", "", ""]
+var _glitch_shift: Array[float] = [0.0, 0.0, 0.0]
 
 
 ## Takes the deposit type table so counts show each material's name and colour.
@@ -40,7 +74,28 @@ func set_count(type: String, count: int) -> void:
 	_counts[type] = count
 
 
-func _process(_delta: float) -> void:
+## The carried-materials panel is hidden while the build menu is open.
+func set_build_menu_open(open: bool) -> void:
+	_build_menu_open = open
+
+
+## Shows `text` on screen for a short time.
+func show_message(text: String) -> void:
+	_message = text
+	_message_left = MESSAGE_SECONDS
+
+
+func _process(delta: float) -> void:
+	_message_left = maxf(_message_left - delta, 0.0)
+	_glitch_clock -= delta
+	if _glitch_clock <= 0.0:
+		_glitch_clock = GLITCH_STEP
+		for i in CODE_LABELS.size():
+			var text := ""
+			for c in CODE_LABELS[i]:
+				text += GLITCH_CHARS[_glitch_rng.randi() % GLITCH_CHARS.length()] if _glitch_rng.randf() < GLITCH_CHANCE else c
+			_glitch_text[i] = text
+			_glitch_shift[i] = _glitch_rng.randf_range(-GLITCH_SHIFT, GLITCH_SHIFT) if _glitch_rng.randf() < 0.4 else 0.0
 	queue_redraw()
 
 
@@ -50,32 +105,119 @@ func _draw() -> void:
 	for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		draw_line(center + dir * 6.0, center + dir * 12.0, SHADOW, 4.0)
 		draw_line(center + dir * 6.0, center + dir * 12.0, INK, 2.0)
-	var panel_pos := Vector2(MARGIN - 16.0, MARGIN - 26.0)
-	draw_rect(Rect2(panel_pos, Vector2(170.0, 28.0 * _order.size() + 14.0)), PANEL)
-	var y := MARGIN
-	for type in _order:
-		_draw_diamond(Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
-		var text := "%s  %d" % [_labels[type], _counts[type]]
-		draw_string_outline(font, Vector2(MARGIN + 18.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 4, SHADOW)
-		draw_string(font, Vector2(MARGIN + 18.0, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, INK)
-		y += 28.0
+	var panels: Array[Rect2] = [
+		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, 44.0, COMPASS_HALF_WIDTH * 2.0 + 20.0, 44.0),
+		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + BAR_WIDTH + 14.0, 3.0 * ROW_HEIGHT + 16.0),
+		Rect2(size.x - INSET - 240.0, MARGIN - 26.0, 240.0, 58.0),
+		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0)]
+	_draw_compass(font, panels[0])
+	_draw_needs(font, panels[1])
+	_draw_terraform(font, panels[2])
+	draw_rect(panels[3], PANEL)
+	_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
+	if not _build_menu_open:
+		var counts := Rect2(Vector2(MARGIN - 16.0, MARGIN - 26.0), Vector2(170.0, 28.0 * _order.size() + 14.0))
+		panels.append(counts)
+		draw_rect(counts, PANEL)
+		var y := MARGIN
+		for type in _order:
+			_draw_diamond(Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
+			_text(font, Vector2(MARGIN + 18.0, y), "%s  %d" % [_labels[type], _counts[type]])
+			y += 28.0
+	if refuel_prompt:
+		_draw_banner(font, "E  REFUEL", size.y * 0.62, INK)
+	if _message_left > 0.0:
+		_draw_banner(font, _message, size.y * 0.55, CODE_GREEN)
 	if is_instance_valid(marker_target) and camera != null:
-		_draw_marker(font)
+		_draw_marker(font, panels)
 
 
-func _draw_marker(font: Font) -> void:
+func _draw_compass(font: Font, rect: Rect2) -> void:
+	draw_rect(rect, PANEL)
+	var cx := rect.get_center().x
+	var step := 5.0
+	for k in range(-14, 15):
+		var bearing := (floorf(heading_deg / step) + k) * step
+		var offset := bearing - heading_deg
+		if absf(offset) > COMPASS_SPAN_DEG:
+			continue
+		var x := cx + offset / COMPASS_SPAN_DEG * COMPASS_HALF_WIDTH
+		var wrapped := fposmod(bearing, 360.0)
+		var long := is_zero_approx(fposmod(wrapped, 15.0))
+		draw_line(Vector2(x, rect.position.y + 4.0), Vector2(x, rect.position.y + (16.0 if long else 10.0)), INK, 2.0)
+		if is_zero_approx(fposmod(wrapped, 90.0)):
+			var cardinal := "NESW"[int(wrapped / 90.0) % 4]
+			_text(font, Vector2(x - 12.0, rect.end.y - 6.0), cardinal, INK, HORIZONTAL_ALIGNMENT_CENTER, 24.0)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(cx - 7.0, rect.end.y + 10.0), Vector2(cx + 7.0, rect.end.y + 10.0), Vector2(cx, rect.end.y + 1.0)]), MARKER_COLOR)
+
+
+func _draw_needs(font: Font, rect: Rect2) -> void:
+	draw_rect(rect, PANEL)
+	var low := needs != null and needs.is_o2_low()
+	var values: Array[float] = [0.0, 0.0, 0.0]
+	if needs != null:
+		values = [needs.o2, needs.warmth, needs.hunger]
+	for i in 3:
+		var baseline := rect.position.y + 28.0 + i * ROW_HEIGHT
+		var x := rect.position.x + 14.0
+		var label := NORMAL_LABELS[i]
+		var color := INK
+		if low:
+			label = _glitch_text[i]
+			color = CODE_GREEN
+			x += _glitch_shift[i]
+		_text(font, Vector2(x, baseline), label, color)
+		var bar := Rect2(rect.position.x + 14.0 + LABEL_WIDTH, baseline - BAR_HEIGHT, BAR_WIDTH, BAR_HEIGHT)
+		draw_rect(bar, BAR_BACK)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * values[i] / Needs.MAX, bar.size.y)), BAR_COLORS[i])
+		draw_rect(bar, INK, false, 1.5)
+
+
+func _draw_terraform(font: Font, rect: Rect2) -> void:
+	draw_rect(rect, PANEL)
+	_text(font, rect.position + Vector2(14.0, 26.0), "TERRAFORM %d%%" % roundi(terraform_percent))
+	var bar := Rect2(rect.position + Vector2(14.0, 36.0), Vector2(rect.size.x - 28.0, 10.0))
+	draw_rect(bar, BAR_BACK)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(terraform_percent / 100.0, 0.0, 1.0), bar.size.y)), CODE_GREEN)
+	draw_rect(bar, INK, false, 1.5)
+
+
+func _draw_banner(font: Font, text: String, y: float, color: Color) -> void:
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+	draw_rect(Rect2(size.x * 0.5 - width * 0.5 - 14.0, y - 24.0, width + 28.0, 36.0), PANEL)
+	_text(font, Vector2(size.x * 0.5 - width * 0.5, y), text, color)
+
+
+func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
 	var world := marker_target.global_position + Vector3.UP * 5.0
 	var screen := camera.unproject_position(world)
 	var center := size * 0.5
 	if camera.is_position_behind(world):
 		screen = center - (screen - center)
-	screen = screen.clamp(Vector2(MARGIN, MARGIN), size - Vector2(MARGIN, MARGIN))
+	var limit_min := Vector2(MARGIN, MARGIN)
+	var limit_max := size - Vector2(MARGIN, MARGIN)
+	screen = screen.clamp(limit_min, limit_max)
+	# Slide the marker (diamond plus its caption) out of any panel it overlaps, by the shortest way.
+	for panel in panels:
+		var box := Rect2(screen + Vector2(-60.0, -MARKER_SIZE), Vector2(120.0, MARKER_SIZE * 2.0 + 22.0))
+		if not box.intersects(panel):
+			continue
+		var pushes: Array[Vector2] = [
+			Vector2(panel.position.x - box.end.x, 0.0), Vector2(panel.end.x - box.position.x, 0.0),
+			Vector2(0.0, panel.position.y - box.end.y), Vector2(0.0, panel.end.y - box.position.y)]
+		pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+		screen = (screen + pushes[0]).clamp(Vector2(60.0, MARKER_SIZE), size - Vector2(60.0, MARKER_SIZE + 22.0))
 	_draw_diamond(screen, MARKER_SIZE, MARKER_COLOR)
 	var meters := camera.global_position.distance_to(marker_target.global_position)
 	var text := "%s  %d m" % [marker_label, roundi(meters)]
-	var at := screen + Vector2(-60.0, MARKER_SIZE + 22.0)
-	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, TEXT_SIZE, 4, SHADOW)
-	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, TEXT_SIZE, INK)
+	_text(font, screen + Vector2(-60.0, MARKER_SIZE + 22.0), text, INK, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
+
+
+func _text(font: Font, at: Vector2, text: String, color: Color = INK,
+		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
+	draw_string_outline(font, at, text, align, width, TEXT_SIZE, 4, SHADOW)
+	draw_string(font, at, text, align, width, TEXT_SIZE, color)
 
 
 func _draw_diamond(at: Vector2, radius: float, color: Color) -> void:

@@ -44,7 +44,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 
 ## Features
 - [x] First-person movement and mining on a small hand-made Mars crater with a few deposit types
-- [ ] HUD needs on the visor: O₂, Warmth, Hunger ("Nutrient paste" refills it)
+- [x] HUD needs on the visor: O₂, Warmth, Hunger ("Nutrient paste" refills it)
 - [ ] Recipe list: what can be built now; greyed recipes name what's missing and where it's found
 - [ ] Snap-to-grid machine placement with ghost preview: O₂ generator, heater, ice melter, solar mirror, greenhouse, atmosphere processor, microbe seeder, tree nursery
 - [ ] Terraform meter with 4 stages changing sky colour, water, ground moss and fog

@@ -19,7 +19,7 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | # | Story | Type | Status | ADR |
 |---|-------|------|--------|-----|
 | 001 | Walk and mine on the crater | Integration | Complete | N/A |
-| 002 | Needs HUD on the visor | UI | Ready | N/A |
+| 002 | Needs HUD on the visor | UI | Complete | N/A |
 | 003 | Recipe list with missing-item hints | UI | Ready | N/A |
 | 004 | Machine placement with ghost preview | Integration | Ready | N/A |
 | 005 | Terraform meter and 4 stages | Visual/Feel | Ready | N/A |

@@ -10,9 +10,15 @@ extends Node3D
 signal unit_collected(type: String, count: int)
 
 const LOOK_SETTLE_FRAMES := 10
+const REFUEL_MESSAGE := "REFUEL COMPLETE – CELL 100%"
+## Cosine of the widest angle off the crosshair that still counts as aiming at the dispenser.
+const DISPENSER_AIM_DOT := 0.8
+const DISPENSER_CHEST := 1.0
 
 ## Carried units by deposit type.
 var carried: Dictionary = {}
+## Oxygen, warmth and hunger.
+var needs: Needs
 ## On-screen overlay (aim ticks, counts, marker).
 @onready var hud: PlayerHud = $Hud/PlayerHud
 
@@ -49,7 +55,9 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
 	var types: Dictionary = tuning["deposits"]["types"]
 	for type: String in types:
 		carried[type] = 0
+	needs = Needs.new(tuning["needs"])
 	hud.setup(types)
+	hud.needs = needs
 	hud.camera = _camera
 	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
@@ -86,6 +94,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if event.is_action_pressed(&"release_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event.is_action_pressed(&"interact") and captured and _dispenser_distance() <= needs.dispenser_range:
+		needs.refuel()
+		hud.show_message(REFUEL_MESSAGE)
 	elif event is InputEventMouseButton and event.pressed and not captured:
 		_capture_mouse()
 		_ignore_mine_until_release = true
@@ -115,6 +126,18 @@ func _physics_process(delta: float) -> void:
 	_move_horizontal(_velocity_xz * delta)
 	_move_vertical(delta)
 	_update_mining(delta, captured)
+	var indoors := _habitat.contains(Vector2(position.x, position.z))
+	needs.update(delta, indoors, captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
+	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
+	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
+	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
+		and to_dispenser.normalized().dot(-_camera.global_basis.z) >= DISPENSER_AIM_DOT
+
+
+## Horizontal distance to the nutrient dispenser.
+func _dispenser_distance() -> float:
+	var at := _habitat.dispenser_position()
+	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
 
 
 func _move_horizontal(step: Vector2) -> void:

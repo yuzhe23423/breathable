@@ -10,6 +10,8 @@ const REQUIRED_KEYS := {
 	"player": ["walk_speed", "sprint_multiplier", "jump_speed", "gravity", "ground_accel", "air_accel",
 		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
 		"mouse_sensitivity", "play_radius"],
+	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_hab", "hunger_drain",
+		"o2_low_threshold", "dispenser_range"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
 	"deposits": ["types", "min_spacing", "fixed", "areas"],
 	"world": ["terrain_seed", "extent", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
@@ -172,6 +174,7 @@ func _spawn_player() -> void:
 	add_child(player)
 	player.setup(_tuning, _terrain, _habitat)
 	_apply_start_arg(player)
+	_apply_needs_arg(player)
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
@@ -188,6 +191,24 @@ func _apply_start_arg(player: Player) -> void:
 			push_error("--start needs <x>,<z>,<yaw_deg>[,<pitch_deg>], got: " + arg)
 			return
 		player.place(Vector2(parts[0], parts[1]), parts[2], parts[3] if parts.size() > 3 else 0.0)
+
+
+## Evidence/debug aid: `-- --needs=<o2>,<warmth>,<hunger>` sets the starting needs (0..100);
+## a blank entry keeps its default.
+func _apply_needs_arg(player: Player) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--needs="):
+			continue
+		var parts := arg.trim_prefix("--needs=").split(",")
+		if parts.size() != 3:
+			push_error("--needs needs <o2>,<warmth>,<hunger>, got: " + arg)
+			return
+		if parts[0].is_valid_float():
+			player.needs.o2 = clampf(parts[0].to_float(), 0.0, Needs.MAX)
+		if parts[1].is_valid_float():
+			player.needs.warmth = clampf(parts[1].to_float(), 0.0, Needs.MAX)
+		if parts[2].is_valid_float():
+			player.needs.hunger = clampf(parts[2].to_float(), 0.0, Needs.MAX)
 
 
 func _add_marker_beacon(target: Deposit) -> void:

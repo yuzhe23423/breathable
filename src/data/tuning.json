@@ -22,6 +22,15 @@
     "piece_flight_time": 0.45,
     "spray_count": 14
   },
+  "needs": {
+    "o2_drain": 1.8,
+    "o2_sprint_mult": 1.5,
+    "o2_hungry_mult": 1.6,
+    "o2_refill_hab": 30.0,
+    "hunger_drain": 0.17,
+    "o2_low_threshold": 25.0,
+    "dispenser_range": 2.0
+  },
   "deposits": {
     "types": {
       "ice": { "label": "Ice", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#bfe3f2" },

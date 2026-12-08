@@ -12,6 +12,9 @@ const DOME_SHADE := Color("d6d1c6")
 const TRIM_ORANGE := Color("e0742a")
 const FLOOR_GREY := Color("8c857e")
 const CRADLE_DARK := Color("4b4a50")
+const DISPENSER_GREY := Color("5d5e66")
+const DISPENSER_ANGLE_DEG := 55.0
+const DISPENSER_RADIUS := 6.2
 
 var _radius: float
 var _door_gap: float = 0.0
@@ -36,6 +39,7 @@ func setup(cfg: Dictionary) -> void:
 	_add_floor()
 	_add_door_frame(door_height)
 	_add_cradle()
+	_add_dispenser()
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.0, _radius * 0.7, -1.0)
 	lamp.light_color = Color("ffe2b8")
@@ -47,6 +51,17 @@ func setup(cfg: Dictionary) -> void:
 ## Where the player wakes up: in the cradle, feet on the floor.
 func spawn_position() -> Vector3:
 	return Vector3(0.0, 0.0, _cradle_z)
+
+
+## True when the ground position `p` (x, z) is inside the dome.
+func contains(p: Vector2) -> bool:
+	return p.length() < _radius
+
+
+## World position of the nutrient dispenser's base, against the dome wall.
+func dispenser_position() -> Vector3:
+	var a := deg_to_rad(DISPENSER_ANGLE_DEG)
+	return to_global(Vector3(sin(a), 0.0, -cos(a)) * DISPENSER_RADIUS)
 
 
 ## Keeps a body (xz position `p`, previous position `prev`) out of the dome wall;
@@ -143,7 +158,38 @@ func _add_cradle() -> void:
 	add_child(strip_mesh)
 
 
-func _add_part(mesh: Mesh, at: Vector3, color: Color) -> void:
+func _add_dispenser() -> void:
+	var stand := Node3D.new()
+	var base := dispenser_position() - global_position
+	stand.position = base
+	stand.rotation.y = atan2(-base.x, -base.z)
+	add_child(stand)
+	var body := BoxMesh.new()
+	body.size = Vector3(0.9, 1.7, 0.6)
+	_add_part(FlatMesh.flatten(body), Vector3(0.0, 0.91, 0.0), DISPENSER_GREY, stand)
+	var cap := BoxMesh.new()
+	cap.size = Vector3(1.0, 0.12, 0.7)
+	_add_part(FlatMesh.flatten(cap), Vector3(0.0, 1.82, 0.0), TRIM_ORANGE, stand)
+	var slot := BoxMesh.new()
+	slot.size = Vector3(0.4, 0.14, 0.1)
+	_add_part(FlatMesh.flatten(slot), Vector3(0.0, 0.85, 0.3), CRADLE_DARK, stand)
+	var tray := BoxMesh.new()
+	tray.size = Vector3(0.5, 0.05, 0.28)
+	_add_part(FlatMesh.flatten(tray), Vector3(0.0, 0.66, 0.4), TRIM_ORANGE, stand)
+	var screen := BoxMesh.new()
+	screen.size = Vector3(0.55, 0.35, 0.03)
+	var screen_mesh := MeshInstance3D.new()
+	screen_mesh.mesh = FlatMesh.flatten(screen)
+	screen_mesh.position = Vector3(0.0, 1.35, 0.31)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color("7dff8f")
+	glow.emission_enabled = true
+	glow.emission = Color("7dff8f")
+	screen_mesh.material_override = glow
+	stand.add_child(screen_mesh)
+
+
+func _add_part(mesh: Mesh, at: Vector3, color: Color, parent: Node3D = self) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.position = at
@@ -151,4 +197,4 @@ func _add_part(mesh: Mesh, at: Vector3, color: Color) -> void:
 	mat.albedo_color = color
 	mat.roughness = 0.85
 	node.material_override = mat
-	add_child(node)
+	parent.add_child(node)
