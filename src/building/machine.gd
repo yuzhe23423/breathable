@@ -1,10 +1,12 @@
 class_name Machine
 extends Node3D
 ## A placed machine's scene node, built from its entry in `Machines`. Holds the model and, for
-## the oxygen generator, the vapour wisp and the distance-attenuated hiss. The machine's effect
-## on the player lives in `Needs` (read from the `Machines` data), not here.
+## the oxygen generator, the vapour wisp and the distance-attenuated hiss; for the nursery, the
+## saplings growing one after another; for the seeder, the puffs of green bits. The machine's
+## effect on the player lives in `Needs` (read from the `Machines` data), not here.
 ##
-## Implements: design/game-brief.md (First minute: it starts hissing, a faint wisp of vapour rises).
+## Implements: design/game-brief.md (First minute: it starts hissing, a faint wisp of vapour rises;
+## Features item 7), story 007.
 
 const HISS_RATE := 22050
 const HISS_SECONDS := 1.5
@@ -13,24 +15,89 @@ const HISS_MAX_DISTANCE := 30.0
 const HISS_UNIT_SIZE := 3.0
 const HISS_VOLUME_DB := -14.0
 const VAPOUR_COLOR := Color(1.0, 1.0, 1.0, 0.45)
+const SPRAY_DIRECTION := Vector3(1.0, 0.4, 0.0)
+const SPRAY_EXPLOSIVENESS := 0.9
+const SPRAY_BIT_SIZE := 0.08
+## Mars surface gravity, so the bits fall like everything else.
+const SPRAY_GRAVITY := Vector3(0.0, -3.71, 0.0)
+const SAPLING_MIN_SCALE := 0.01
 
 static var _hiss: AudioStreamWAV
 static var _vapour_material: StandardMaterial3D
 static var _vapour_mesh: SphereMesh
 static var _vapour_fade: Gradient
+static var _spray_mesh: BoxMesh
+static var _spray_material: StandardMaterial3D
 
 ## Machine id from the `recipes` list.
 var id: String
 
+var _saplings: Array[Node3D] = []
+var _age: float = 0.0
+var _sapling_interval: float
+var _sapling_grow: float
 
-## Builds the model for `entry` ({id, x, z}) standing at `ground_y`.
-func setup(entry: Dictionary, ground_y: float) -> void:
+
+## Builds the model for `entry` ({id, x, z}) standing at `ground_y`. `growth` is the `scenery`
+## tuning block; `age` is how many seconds old the machine starts (saplings already grown).
+func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -> void:
 	id = entry["id"]
 	position = Vector3(entry["x"], ground_y, entry["z"])
-	add_child(MachineModels.build(id))
+	var model := MachineModels.build(id)
+	add_child(model)
 	if id == "o2gen":
 		_add_vapour()
 		_add_hiss()
+	elif id == "seeder":
+		_add_spray(growth["seeder"])
+	elif id == "nursery":
+		for child: Node in model.get_children():
+			if child.has_meta(MachineModels.SAPLING_META):
+				_saplings.append(child)
+		_sapling_interval = growth["nursery"]["sapling_interval"]
+		_sapling_grow = growth["nursery"]["sapling_grow_seconds"]
+		_age = age
+		_grow_saplings()
+	set_process(not _saplings.is_empty())
+
+
+func _process(delta: float) -> void:
+	_age += delta
+	_grow_saplings()
+
+
+## Sapling i grows from 0 to full between i * interval and that plus the grow time.
+func _grow_saplings() -> void:
+	for i in _saplings.size():
+		var s := smoothstep(0.0, 1.0, clampf((_age - i * _sapling_interval) / _sapling_grow, 0.0, 1.0))
+		_saplings[i].visible = s > 0.0
+		_saplings[i].scale = Vector3.ONE * maxf(s, SAPLING_MIN_SCALE)
+	if _age >= (_saplings.size() - 1) * _sapling_interval + _sapling_grow:
+		set_process(false)
+
+
+## A burst of green bits from the spout every `puff_seconds` (one particle cycle per puff).
+func _add_spray(cfg: Dictionary) -> void:
+	if _spray_mesh == null:
+		_spray_mesh = BoxMesh.new()
+		_spray_mesh.size = Vector3.ONE * SPRAY_BIT_SIZE
+		_spray_material = StandardMaterial3D.new()
+		_spray_material.albedo_color = Color(cfg["color"])
+		_spray_material.roughness = 0.8
+	var spray := CPUParticles3D.new()
+	spray.position = MachineModels.SEEDER_SPOUT
+	spray.amount = cfg["amount"]
+	spray.lifetime = cfg["puff_seconds"]
+	spray.explosiveness = SPRAY_EXPLOSIVENESS
+	spray.direction = SPRAY_DIRECTION
+	spray.spread = cfg["spread"]
+	spray.initial_velocity_min = cfg["speed_min"]
+	spray.initial_velocity_max = cfg["speed_max"]
+	spray.gravity = SPRAY_GRAVITY
+	spray.mesh = _spray_mesh
+	spray.material_override = _spray_material
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(spray)
 
 
 func _add_vapour() -> void:

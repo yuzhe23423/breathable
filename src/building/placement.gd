@@ -15,6 +15,11 @@ const BISECT_STEPS := 6
 const SAMPLES := 3
 const PAD_HEIGHT := 0.05
 
+## The `scenery` tuning block, handed to every new machine (sapling and seeder settings).
+var growth: Dictionary
+## Age in seconds given to machines added while it is set (debug `--patch_age`).
+var start_age: float = 0.0
+
 var _player: Player
 var _terrain: Terrain
 var _habitat: Habitat
@@ -53,7 +58,7 @@ func setup(player: Player, terrain: Terrain, habitat: Habitat, terraform: Terraf
 func _on_machine_added(entry: Dictionary) -> void:
 	var machine := Machine.new()
 	add_child(machine)
-	machine.setup(entry, _terrain.height_at(entry["x"], entry["z"]))
+	machine.setup(entry, _terrain.height_at(entry["x"], entry["z"]), growth, start_age)
 
 
 func _unhandled_input(event: InputEvent) -> void:

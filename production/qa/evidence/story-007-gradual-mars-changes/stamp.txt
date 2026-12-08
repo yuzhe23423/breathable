@@ -1,0 +1,9 @@
+Reviewed-Content-Hash: src/terraform/growables.gd 2935fc4a5084a8a575a18a6b9129dad53c73894b
+Reviewed-Content-Hash: src/world/terrain_paint.gd 1485d925d44f5e0b1d2f42752971d27ed92b888e
+Reviewed-Content-Hash: src/terraform/ground.gdshader 610abaad3743aa7cd5d7a85544c6615dace58ee7
+Reviewed-Content-Hash: src/terraform/terraform.gd 7789a18bb010b7916fce4211a3ec5f79667febfd
+Reviewed-Content-Hash: src/building/machine_models.gd 0e8a269632055005733a5d07b85d858ec6663b40
+Reviewed-Content-Hash: src/building/machine.gd d10270ec14ddf648417198171bdf0c54175c7825
+Reviewed-Content-Hash: src/building/placement.gd bab2b3d2c6d7845af4928fc8d97d5473c12de93f
+Reviewed-Content-Hash: src/world/crater.gd aef540bee75f706aff97fb2883eee1d7d97cbd1c
+Reviewed-Content-Hash: src/data/tuning.json 608ad0e0a0a025a9b8cba68bc7cad4f2be0aead0

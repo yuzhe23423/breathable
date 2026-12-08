@@ -24,6 +24,10 @@ const SOIL := Color("4a3426")
 const STICK := Color("7a5230")
 ## Local position of the oxygen generator's vent stack top, where vapour rises.
 const O2GEN_VENT := Vector3(0.3, 3.55, 0.0)
+## Local position of the tip of the seeder's spout, where green bits spray out.
+const SEEDER_SPOUT := Vector3(0.38, 0.92, 0.0)
+## Meta key on the nursery's sapling pivots (one Node3D per sapling at its base, in growth order).
+const SAPLING_META := &"sapling"
 
 static var _parts: Dictionary = {}
 static var _materials: Dictionary = {}
@@ -35,6 +39,7 @@ static func build(id: String, override: Material = null) -> Node3D:
 	if not _parts.has(id):
 		_parts[id] = _make_parts(id)
 	var root := Node3D.new()
+	var pivots: Dictionary[int, Node3D] = {}
 	for part: Dictionary in _parts[id]:
 		var node := MeshInstance3D.new()
 		node.mesh = part["mesh"]
@@ -44,7 +49,17 @@ static func build(id: String, override: Material = null) -> Node3D:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
 			node.material_override = part["material"]
-		root.add_child(node)
+		if not part.has("sapling"):
+			root.add_child(node)
+			continue
+		var index: int = part["sapling"]
+		if not pivots.has(index):
+			pivots[index] = Node3D.new()
+			pivots[index].position = part["pivot"]
+			pivots[index].set_meta(SAPLING_META, true)
+			root.add_child(pivots[index])
+		node.transform = node.transform.translated(-part["pivot"])
+		pivots[index].add_child(node)
 	return root
 
 
@@ -126,6 +141,9 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 					var at := Vector3(-1.2 + 0.8 * i, 1.0, -0.5 + 1.0 * j)
 					_cyl(parts, 0.035, 0.035, height, at + Vector3(0.0, height * 0.5, 0.0), STICK, 4)
 					_cyl(parts, 0.0, 0.3, 0.45, at + Vector3(0.0, height + 0.15, 0.0), SPROUT, 5, 0.2)
+					for part: Dictionary in parts.slice(-2):
+						part["sapling"] = i * 2 + j
+						part["pivot"] = at
 	return parts
 
 

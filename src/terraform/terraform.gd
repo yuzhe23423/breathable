@@ -13,6 +13,9 @@ signal stage_changed(stage: int)
 signal milestone_reached(percent: int)
 ## Emitted once, the first time the meter reaches 100.
 signal completed
+## Emitted after the world look has been applied for `percent` (the meter moved past `look_epsilon`,
+## a stage changed or `jump_to`).
+signal look_applied(percent: float)
 
 ## Full meter.
 const MAX := 100.0
@@ -101,3 +104,4 @@ func _publish(force: bool) -> void:
 	if force:
 		_applied = percent
 		_look.apply(percent)
+		look_applied.emit(percent)

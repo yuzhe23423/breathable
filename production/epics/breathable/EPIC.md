@@ -24,7 +24,7 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 004 | Machine placement with ghost preview | Integration | Complete | N/A |
 | 005 | Terraform meter and 4 stages | Visual/Feel | Complete | N/A |
 | 006 | Slow climb and respawning deposits | Logic | Complete | N/A |
-| 007 | Mars changes bit by bit | Visual/Feel | Ready | N/A |
+| 007 | Mars changes bit by bit | Visual/Feel | Complete | N/A |
 | 008 | Day/night cycle and cold nights | Logic | Ready | N/A |
 | 009 | Death drops load, unit count | Logic | Ready | N/A |
 | 010 | Hidden-robot clues | Integration | Ready | N/A |
