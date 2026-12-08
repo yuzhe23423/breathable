@@ -26,7 +26,7 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 006 | Slow climb and respawning deposits | Logic | Complete | N/A |
 | 007 | Mars changes bit by bit | Visual/Feel | Complete | N/A |
 | 008 | Day/night cycle and cold nights | Logic | Complete | N/A |
-| 009 | Death drops load, unit count | Logic | Ready | N/A |
+| 009 | Death drops load, unit count | Logic | Complete | N/A |
 | 010 | Hidden-robot clues | Integration | Ready | N/A |
 | 011 | Ending: helmet off, decommission | Visual/Feel | Ready | N/A |
 | 012 | Dust storms, thin version | Visual/Feel | Ready | N/A |

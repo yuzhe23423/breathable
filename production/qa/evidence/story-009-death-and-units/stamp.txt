@@ -1,0 +1,8 @@
+Reviewed-Content-Hash: src/player/respawn.gd 5ac625b34ee688caf53fe8337c29223da50cf249
+Reviewed-Content-Hash: src/world/cache.gd 4bc9e33e65e892e926f6647be203a710632d4bfa
+Reviewed-Content-Hash: src/ui/signal_lost.gd 482f1ceed5f26bc23e3bd016f616b29803067b67
+Reviewed-Content-Hash: src/player/player.gd 55927b2dc6de26e3214bd24dbc5ce2deecb4f841
+Reviewed-Content-Hash: src/player/needs.gd 3967ce010db6169cec111db8378dc3bc62e54ab5
+Reviewed-Content-Hash: src/player/player_hud.gd f378cea3bc61127fef0ab5964a2927059f91a261
+Reviewed-Content-Hash: src/world/crater.gd 94d7f7901483fae3db314602efa1277f9187cf7f
+Reviewed-Content-Hash: src/data/tuning.json 09bb2183cc1d878fc6910419d2c3231ecc690176
