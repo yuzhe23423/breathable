@@ -11,7 +11,8 @@ const REQUIRED_KEYS := {
 		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
 		"mouse_sensitivity", "play_radius"],
 	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_hab", "hunger_drain",
-		"o2_low_threshold", "dispenser_range"],
+		"o2_low_threshold", "dispenser_range", "o2gen_refill", "o2gen_radius", "heater_refill", "heater_radius"],
+	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
 	"deposits": ["types", "min_spacing", "fixed", "areas"],
 	"world": ["terrain_seed", "extent", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
@@ -20,7 +21,7 @@ const REQUIRED_KEYS := {
 	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
 }
 const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color"]
-const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost"]
+const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost", "footprint"]
 const MARKER_COLOR := Color("ff9a3c")
 const MARKER_HEIGHT := 5.0
 const MARKER_SPIN_SECONDS := 3.0
@@ -188,9 +189,13 @@ func _spawn_player() -> void:
 	var player := PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.setup(_tuning, _terrain, _habitat)
+	var placement := Placement.new()
+	add_child(placement)
+	placement.setup(player, _terrain, _habitat, _tuning["placement"])
 	_apply_start_arg(player)
 	_apply_needs_arg(player)
 	_apply_build_args(player)
+	_apply_place_args(player)
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
@@ -249,6 +254,25 @@ func _apply_build_args(player: Player) -> void:
 					continue
 				for i in counts[id]:
 					player.recipes.add_built(id)
+
+
+## Evidence/debug aids for placement: `-- --place=o2gen:3:14,heater:9:14` adds machines at x:z with no
+## cost or checks, `-- --select=<id>` starts with that recipe selected so its ghost is active.
+func _apply_place_args(player: Player) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--place="):
+			for item in arg.trim_prefix("--place=").split(",", false):
+				var parts := item.split(":")
+				if parts.size() != 3 or not player.recipes.has(parts[0]) or not parts[1].is_valid_float() or not parts[2].is_valid_float():
+					push_error("--place needs id:x:z entries of known recipes, got: " + item)
+					continue
+				player.machines.add(parts[0], parts[1].to_float(), parts[2].to_float())
+		elif arg.begins_with("--select="):
+			var id := arg.trim_prefix("--select=")
+			if player.recipes.has(id):
+				player.build_menu.selected_recipe = id
+			else:
+				push_error("--select: unknown recipe '%s'" % id)
 
 
 ## Parses `name:count,name:count` after `prefix`; names in `known` (when not empty) must exist.

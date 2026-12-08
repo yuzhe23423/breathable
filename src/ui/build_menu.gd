@@ -3,11 +3,12 @@ extends Control
 ## The build menu: lists every recipe with its cost, lit when buildable and greyed with a
 ## missing-item hint otherwise. Opens with Tab or B, keys 1-8 pick a recipe. It also raises the
 ## "NEW RECIPE" objective hint when terraform progress unlocks a recipe, until the menu is opened.
-## It displays state only; placing machines is story 004.
+## It displays state only; `Placement` acts on the selected recipe.
 ##
 ## Implements: design/game-brief.md (Features item 3, First minute).
 
-## Emitted when a recipe row is picked with keys 1-8 (buildable or not).
+## Emitted when a recipe row is picked with keys 1-8 (buildable or not). Picking the
+## selected recipe again clears the selection.
 signal recipe_picked(id: String)
 
 const RECIPE_ACTIONS: Array[StringName] = [
@@ -77,8 +78,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif is_open:
 		for i in mini(_recipes.ids.size(), RECIPE_ACTIONS.size()):
 			if event.is_action_pressed(RECIPE_ACTIONS[i]):
-				selected_recipe = _recipes.ids[i]
-				recipe_picked.emit(selected_recipe)
+				selected_recipe = "" if selected_recipe == _recipes.ids[i] else _recipes.ids[i]
+				recipe_picked.emit(_recipes.ids[i])
 				get_viewport().set_input_as_handled()
 				return
 
@@ -118,7 +119,7 @@ func _draw() -> void:
 	var footer := Vector2(_rect.position.x + PAD, _rect.end.y - FOOTER_HEIGHT + 20.0)
 	var detail := "Press 1-8 to pick a recipe."
 	if selected_recipe != "":
-		var why := _reason(selected_recipe, -1.0)
+		var why := reason(selected_recipe, -1.0)
 		detail = "%s — %s" % [_recipes.label_of(selected_recipe), why if why != "" else "ready to build."]
 	draw_multiline_string(font, footer, detail, HORIZONTAL_ALIGNMENT_LEFT, WIDTH - 2.0 * PAD, SMALL_SIZE, 2, PlayerHud.INK)
 
@@ -145,16 +146,16 @@ func _draw_row(font: Font, id: String, index: int) -> void:
 	var line := "ready to build"
 	if not lit:
 		note = GREY
-		line = _reason(id, WIDTH - NAME_X - PAD - BUILT_WIDTH)
+		line = reason(id, WIDTH - NAME_X - PAD - BUILT_WIDTH)
 	PlayerHud.draw_label(self, font, Vector2(x + NAME_X, base + 15.0), line, note, SMALL_SIZE)
 	if _recipes.built_count(id) > 0:
 		PlayerHud.draw_label(self, font, Vector2(x + PAD, base + 15.0), "built %d" % _recipes.built_count(id),
 			PlayerHud.INK, SMALL_SIZE, HORIZONTAL_ALIGNMENT_RIGHT, WIDTH - 2.0 * PAD)
 
 
-## Why `id` cannot be built, or "" when it can. Missing materials are listed with where they are
+## Why `id` cannot be built (locked or missing materials), or "" when it can. Missing materials are listed with where they are
 ## found; when `max_width` is positive, as many as fit on one line are shown and the rest counted.
-func _reason(id: String, max_width: float) -> String:
+func reason(id: String, max_width: float) -> String:
 	if not _recipes.is_unlocked(id, _hud.terraform_percent):
 		return "unlocks at %d%% terraform" % roundi(_recipes.unlock_percent(id))
 	var short := _recipes.missing(id, _carried)

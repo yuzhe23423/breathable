@@ -29,7 +29,18 @@
     "o2_refill_hab": 30.0,
     "hunger_drain": 0.17,
     "o2_low_threshold": 25.0,
-    "dispenser_range": 2.0
+    "dispenser_range": 2.0,
+    "o2gen_refill": 9.0,
+    "o2gen_radius": 7.0,
+    "heater_refill": 15.0,
+    "heater_radius": 8.0
+  },
+  "placement": {
+    "grid": 2.0,
+    "reach": 12.0,
+    "ray_limit": 60.0,
+    "max_slope_spread": 0.6,
+    "terraform_boost": 0.5
   },
   "deposits": {
     "types": {
@@ -60,14 +71,14 @@
       "sulfur": "yellow vents on the mesa top"
     },
     "list": [
-      { "id": "o2gen", "label": "Oxygen generator", "unlock_percent": 0, "cost": { "ice": 3, "iron": 2 } },
-      { "id": "heater", "label": "Heater", "unlock_percent": 0, "cost": { "iron": 4, "rock": 3 } },
-      { "id": "melter", "label": "Ice melter", "unlock_percent": 5, "cost": { "ice": 4, "iron": 3, "rock": 3 } },
-      { "id": "mirror", "label": "Solar mirror", "unlock_percent": 12, "cost": { "iron": 3, "rock": 4 } },
-      { "id": "greenhouse", "label": "Greenhouse", "unlock_percent": 20, "cost": { "rock": 6, "ice": 4, "iron": 3 } },
-      { "id": "processor", "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "sulfur": 4, "iron": 6, "ice": 4, "rock": 3 } },
-      { "id": "seeder", "label": "Microbe seeder", "unlock_percent": 55, "cost": { "ice": 4, "rock": 3, "sulfur": 1 } },
-      { "id": "nursery", "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } }
+      { "id": "o2gen", "footprint": 1, "label": "Oxygen generator", "unlock_percent": 0, "cost": { "ice": 3, "iron": 2 } },
+      { "id": "heater", "footprint": 1, "label": "Heater", "unlock_percent": 0, "cost": { "iron": 4, "rock": 3 } },
+      { "id": "melter", "footprint": 2, "label": "Ice melter", "unlock_percent": 5, "cost": { "ice": 4, "iron": 3, "rock": 3 } },
+      { "id": "mirror", "footprint": 2, "label": "Solar mirror", "unlock_percent": 12, "cost": { "iron": 3, "rock": 4 } },
+      { "id": "greenhouse", "footprint": 3, "label": "Greenhouse", "unlock_percent": 20, "cost": { "rock": 6, "ice": 4, "iron": 3 } },
+      { "id": "processor", "footprint": 2, "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "sulfur": 4, "iron": 6, "ice": 4, "rock": 3 } },
+      { "id": "seeder", "footprint": 1, "label": "Microbe seeder", "unlock_percent": 55, "cost": { "ice": 4, "rock": 3, "sulfur": 1 } },
+      { "id": "nursery", "footprint": 2, "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } }
     ]
   },
   "world": {

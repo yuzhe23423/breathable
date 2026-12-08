@@ -21,6 +21,8 @@ var carried: Dictionary = {}
 var needs: Needs
 ## Build recipes with their built counts.
 var recipes: Recipes
+## Placed machines (plain data).
+var machines: Machines
 ## On-screen overlay (aim ticks, counts, marker).
 @onready var hud: PlayerHud = $Hud/PlayerHud
 ## The build menu; mining is ignored while it is open.
@@ -64,6 +66,7 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
 	hud.needs = needs
 	hud.camera = _camera
 	recipes = Recipes.new(tuning["recipes"])
+	machines = Machines.new(tuning["recipes"]["list"], tuning["placement"]["grid"])
 	build_menu.setup(recipes, carried, hud, types)
 	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
@@ -74,6 +77,16 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
 	_spray.material_override = _spray_material
 	_crunch.stream = _make_crunch()
 	_capture_mouse()
+
+
+## The first-person camera.
+func get_camera() -> Camera3D:
+	return _camera
+
+
+## True while a recipe is selected, which turns mining input into placing.
+func is_placing() -> bool:
+	return build_menu.selected_recipe != ""
 
 
 ## Moves the player to (x, z) on the ground, looking along `yaw_deg` (0 faces -z,
@@ -133,7 +146,9 @@ func _physics_process(delta: float) -> void:
 	_move_vertical(delta)
 	_update_mining(delta, captured)
 	var indoors := _habitat.contains(Vector2(position.x, position.z))
-	needs.update(delta, indoors, captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
+	var feet := Vector2(position.x, position.z)
+	needs.update(delta, indoors, captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
+		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
 	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
 	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
 	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
@@ -210,7 +225,7 @@ func _move_vertical(delta: float) -> void:
 
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	var held := captured and not build_menu.is_open and Input.is_action_pressed(&"mine")
+	var held := captured and not build_menu.is_open and not is_placing() and Input.is_action_pressed(&"mine")
 	if _ignore_mine_until_release:
 		_ignore_mine_until_release = held
 		return

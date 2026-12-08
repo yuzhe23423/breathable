@@ -16,6 +16,7 @@ const PANEL := Color(0.08, 0.05, 0.04, 0.6)
 const MARKER_COLOR := Color("ff9a3c")
 const MARKER_SIZE := 11.0
 const CODE_GREEN := Color("5dff7a")
+const REFUSE_RED := Color("ff6a5a")
 const BAR_BACK := Color(0.0, 0.0, 0.0, 0.6)
 const NORMAL_LABELS: Array[String] = ["OXYGEN", "WARMTH", "HUNGER"]
 const CODE_LABELS: Array[String] = ["PWR", "TEMP.CORE", "CELL"]
@@ -49,6 +50,10 @@ var terraform_percent: float = 0.0
 var refuel_prompt: bool = false
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
 var objective_hint: String = ""
+## Placement status line under the crosshair; blank hides it.
+var placement_note: String = ""
+## True when the placement note says the spot is valid (green), false for a reason (red).
+var placement_ok: bool = false
 ## Screen rectangle of the open build menu, so the world marker keeps out of it.
 var build_menu_rect: Rect2 = Rect2()
 
@@ -135,6 +140,8 @@ func _draw() -> void:
 		panels.append(_draw_banner(font, objective_hint, HINT_Y, MARKER_COLOR))
 	if refuel_prompt:
 		_draw_banner(font, "E  REFUEL", size.y * 0.62, INK)
+	if placement_note != "":
+		_draw_banner(font, placement_note, size.y * 0.68, CODE_GREEN if placement_ok else REFUSE_RED)
 	if _message_left > 0.0:
 		_draw_banner(font, _message, size.y * 0.55, CODE_GREEN)
 	if is_instance_valid(marker_target) and camera != null:
