@@ -22,6 +22,7 @@ var _cfg: Dictionary
 var _machines: Machines
 var _menu: BuildMenu
 var _hud: PlayerHud
+var _terraform: Terraform
 var _camera: Camera3D
 var _ghost := Node3D.new()
 var _ghost_material := StandardMaterial3D.new()
@@ -32,8 +33,9 @@ var _reason: String = ""
 
 
 ## Wires the placement to the player's data and the world. `cfg` is the `placement` tuning block.
-func setup(player: Player, terrain: Terrain, habitat: Habitat, cfg: Dictionary) -> void:
+func setup(player: Player, terrain: Terrain, habitat: Habitat, terraform: Terraform, cfg: Dictionary) -> void:
 	_player = player
+	_terraform = terraform
 	_terrain = terrain
 	_habitat = habitat
 	_cfg = cfg
@@ -55,7 +57,7 @@ func _on_machine_added(entry: Dictionary) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _menu.selected_recipe == "" or _menu.is_open or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if _menu.selected_recipe == "" or _menu.is_open or _player.terminal_panel.is_open or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	if event.is_action_pressed(&"cancel_place"):
 		_menu.selected_recipe = ""
@@ -67,7 +69,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	var id := _menu.selected_recipe
-	if id == "" or _menu.is_open:
+	if id == "" or _menu.is_open or _player.terminal_panel.is_open:
 		_ghost.visible = false
 		_hud.placement_note = ""
 		return
@@ -177,5 +179,5 @@ func _place(id: String) -> void:
 		_hud.set_count(material, _player.carried[material])
 	_player.recipes.add_built(id)
 	_machines.add(id, _spot.x, _spot.y)
-	_hud.terraform_percent = minf(_hud.terraform_percent + float(_cfg["terraform_boost"]), 100.0)
+	_terraform.add(float(_cfg["terraform_boost"]))
 	_hud.show_message("%s built" % _player.recipes.label_of(id))

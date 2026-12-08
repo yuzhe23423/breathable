@@ -15,6 +15,9 @@ const CRADLE_DARK := Color("4b4a50")
 const DISPENSER_GREY := Color("5d5e66")
 const DISPENSER_ANGLE_DEG := 55.0
 const DISPENSER_RADIUS := 6.2
+const TERMINAL_ANGLE_DEG := -55.0
+const TERMINAL_RADIUS := 6.0
+const TERMINAL_CYAN := Color("7fe8ff")
 
 var _radius: float
 var _door_gap: float = 0.0
@@ -40,6 +43,7 @@ func setup(cfg: Dictionary) -> void:
 	_add_door_frame(door_height)
 	_add_cradle()
 	_add_dispenser()
+	_add_terminal()
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.0, _radius * 0.7, -1.0)
 	lamp.light_color = Color("ffe2b8")
@@ -62,6 +66,12 @@ func contains(p: Vector2) -> bool:
 func dispenser_position() -> Vector3:
 	var a := deg_to_rad(DISPENSER_ANGLE_DEG)
 	return to_global(Vector3(sin(a), 0.0, -cos(a)) * DISPENSER_RADIUS)
+
+
+## World position of the log terminal's base, against the dome wall opposite the dispenser.
+func terminal_position() -> Vector3:
+	var a := deg_to_rad(TERMINAL_ANGLE_DEG)
+	return to_global(Vector3(sin(a), 0.0, -cos(a)) * TERMINAL_RADIUS)
 
 
 ## Keeps a body (xz position `p`, previous position `prev`) out of the dome wall;
@@ -187,6 +197,44 @@ func _add_dispenser() -> void:
 	glow.emission = Color("7dff8f")
 	screen_mesh.material_override = glow
 	stand.add_child(screen_mesh)
+
+
+func _add_terminal() -> void:
+	var stand := Node3D.new()
+	var base := terminal_position() - global_position
+	stand.position = base
+	stand.rotation.y = atan2(-base.x, -base.z)
+	add_child(stand)
+	var desk := BoxMesh.new()
+	desk.size = Vector3(1.3, 0.95, 0.7)
+	_add_part(FlatMesh.flatten(desk), Vector3(0.0, 0.475, 0.0), DISPENSER_GREY, stand)
+	var top := BoxMesh.new()
+	top.size = Vector3(1.4, 0.08, 0.8)
+	_add_part(FlatMesh.flatten(top), Vector3(0.0, 0.99, 0.0), TRIM_ORANGE, stand)
+	var keys := BoxMesh.new()
+	keys.size = Vector3(0.7, 0.04, 0.22)
+	_add_part(FlatMesh.flatten(keys), Vector3(0.0, 1.05, 0.2), CRADLE_DARK, stand)
+	var arm := BoxMesh.new()
+	arm.size = Vector3(0.12, 0.5, 0.12)
+	_add_part(FlatMesh.flatten(arm), Vector3(0.0, 1.28, -0.15), CRADLE_DARK, stand)
+	var frame := BoxMesh.new()
+	frame.size = Vector3(1.0, 0.65, 0.08)
+	var screen_pivot := Node3D.new()
+	screen_pivot.position = Vector3(0.0, 1.65, -0.1)
+	screen_pivot.rotation.x = deg_to_rad(-18.0)
+	stand.add_child(screen_pivot)
+	_add_part(FlatMesh.flatten(frame), Vector3.ZERO, CRADLE_DARK, screen_pivot)
+	var screen := BoxMesh.new()
+	screen.size = Vector3(0.88, 0.52, 0.03)
+	var screen_mesh := MeshInstance3D.new()
+	screen_mesh.mesh = FlatMesh.flatten(screen)
+	screen_mesh.position = Vector3(0.0, 0.0, 0.045)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = TERMINAL_CYAN
+	glow.emission_enabled = true
+	glow.emission = TERMINAL_CYAN
+	screen_mesh.material_override = glow
+	screen_pivot.add_child(screen_mesh)
 
 
 func _add_part(mesh: Mesh, at: Vector3, color: Color, parent: Node3D = self) -> void:

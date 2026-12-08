@@ -47,7 +47,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] HUD needs on the visor: O₂, Warmth, Hunger ("Nutrient paste" refills it)
 - [x] Recipe list: what can be built now; greyed recipes name what's missing and where it's found
 - [x] Snap-to-grid machine placement with ghost preview: O₂ generator, heater, ice melter, solar mirror, greenhouse, atmosphere processor, microbe seeder, tree nursery
-- [ ] Terraform meter with 4 stages changing sky colour, water, ground moss and fog
+- [x] Terraform meter with 4 stages changing sky colour, water, ground moss and fog
 - [ ] Slow climb that needs many machines (about 20–30 minutes to 100%); mined-out deposits come back elsewhere so building more is always possible
 - [ ] Mars changes bit by bit: a note every 5%, frost melting, mist, puddles, lichen, moss, grass, shrubs, and green ground spreading around greenhouses, seeders and nurseries
 - [ ] Day/night cycle with cold nights that drain you

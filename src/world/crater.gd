@@ -5,13 +5,17 @@ extends Node3D
 ## Implements: design/game-brief.md (First minute, Look and references).
 
 const TUNING_PATH := "res://src/data/tuning.json"
+const TOAST_NOTES_PATH := "res://src/data/toast_notes.json"
+const TERMINAL_LOGS_PATH := "res://src/data/terminal_logs.json"
+const GROUND_SHADER := preload("res://src/terraform/ground.gdshader")
 const PLAYER_SCENE := preload("res://src/player/player.tscn")
 const REQUIRED_KEYS := {
 	"player": ["walk_speed", "sprint_multiplier", "jump_speed", "gravity", "ground_accel", "air_accel",
 		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
 		"mouse_sensitivity", "play_radius"],
 	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_hab", "hunger_drain",
-		"o2_low_threshold", "dispenser_range", "o2gen_refill", "o2gen_radius", "heater_refill", "heater_radius"],
+		"o2_low_threshold", "dispenser_range", "o2gen_refill", "o2gen_radius", "heater_refill", "heater_radius",
+			"stage_relief"],
 	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
 	"deposits": ["types", "min_spacing", "fixed", "areas"],
@@ -19,7 +23,15 @@ const REQUIRED_KEYS := {
 		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog"],
 	"recipes": ["cost_growth", "where_found", "list"],
 	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
+	"terraform": ["rates", "resistance", "stage_thresholds", "stage_names", "milestone_step", "look_epsilon",
+		"toast_seconds", "terminal_range", "moss", "water", "keyframes"],
 }
+const MOSS_KEYS := ["start", "strength", "color_dark", "color_light"]
+const WATER_KEYS := ["visible_from", "color", "alpha", "radius_scale"]
+const STAGE_COUNT := 4
+const WATER_HEIGHT := 0.04
+const WATER_SEGMENTS := 28
+const WATER_ROUGHNESS := 0.15
 const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color"]
 const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost", "footprint"]
 const MARKER_COLOR := Color("ff9a3c")
@@ -37,6 +49,15 @@ var _rng := RandomNumberGenerator.new()
 var _visual_rng := RandomNumberGenerator.new()
 var _placed: Array[Vector2] = []
 var _first_ice: Deposit
+var _env: Environment
+var _sky_material: ProceduralSkyMaterial
+var _sun: DirectionalLight3D
+var _ground_material: ShaderMaterial
+var _water: MeshInstance3D
+var _toast_data: Dictionary
+var _terminal_logs: Dictionary
+var _terraform: Terraform
+var _player: Player
 
 
 func _ready() -> void:
@@ -48,6 +69,7 @@ func _ready() -> void:
 	_build_terrain()
 	_build_habitat()
 	_build_sky_and_light()
+	_build_water()
 	_place_deposits()
 	_spawn_player()
 
@@ -95,6 +117,57 @@ func _load_tuning() -> bool:
 			if not types.has(material):
 				push_error("tuning.json: recipe %s costs unknown material '%s'" % [entry["id"], material])
 				return false
+	return _validate_terraform() and _load_texts()
+
+
+func _validate_terraform() -> bool:
+	var cfg: Dictionary = _tuning["terraform"]
+	if cfg["stage_names"].size() != STAGE_COUNT or cfg["stage_thresholds"].size() != STAGE_COUNT - 1:
+		push_error("tuning.json: terraform needs %d stage_names and %d stage_thresholds" % [STAGE_COUNT, STAGE_COUNT - 1])
+		return false
+	for entry: Dictionary in _tuning["recipes"]["list"]:
+		if not cfg["rates"].has(entry["id"]):
+			push_error("tuning.json: missing 'terraform.rates.%s'" % entry["id"])
+			return false
+	for key: String in MOSS_KEYS:
+		if not cfg["moss"].has(key):
+			push_error("tuning.json: missing 'terraform.moss.%s'" % key)
+			return false
+	for key: String in WATER_KEYS:
+		if not cfg["water"].has(key):
+			push_error("tuning.json: missing 'terraform.water.%s'" % key)
+			return false
+	if cfg["keyframes"].size() < 2:
+		push_error("tuning.json: terraform.keyframes needs at least two entries")
+		return false
+	for frame: Dictionary in cfg["keyframes"]:
+		for key: String in WorldLook.KEYFRAME_KEYS:
+			if not frame.has(key):
+				push_error("tuning.json: terraform keyframe at %s missing '%s'" % [frame.get("at", "?"), key])
+				return false
+	return true
+
+
+func _load_texts() -> bool:
+	var notes: Variant = JSON.parse_string(FileAccess.get_file_as_string(TOAST_NOTES_PATH))
+	var logs: Variant = JSON.parse_string(FileAccess.get_file_as_string(TERMINAL_LOGS_PATH))
+	if not notes is Dictionary or not logs is Dictionary:
+		push_error("toast_notes.json / terminal_logs.json missing or not JSON objects")
+		return false
+	_toast_data = notes
+	_terminal_logs = logs
+	var step := int(_tuning["terraform"]["milestone_step"])
+	if _toast_data.get("milestones", []).size() != floori(100.0 / step) or _toast_data.get("stages", []).size() != STAGE_COUNT \
+			or not _toast_data.has("complete"):
+		push_error("toast_notes.json: needs %d milestones, %d stages and 'complete'" % [floori(100.0 / step), STAGE_COUNT])
+		return false
+	if not _terminal_logs.has("entries") or not _terminal_logs.has("title") or not _terminal_logs.has("locked_format"):
+		push_error("terminal_logs.json: needs title, locked_format and entries")
+		return false
+	for entry: Dictionary in _terminal_logs["entries"]:
+		if not (entry.has("percent") and entry.has("title") and entry.has("text")):
+			push_error("terminal_logs.json: entry missing percent, title or text: %s" % entry)
+			return false
 	return true
 
 
@@ -102,12 +175,11 @@ func _build_terrain() -> void:
 	_terrain = Terrain.new(_tuning["world"])
 	var ground := MeshInstance3D.new()
 	ground.mesh = _terrain.build_mesh()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	# Face colours are authored as sRGB hex; without this Godot reads them as linear and they wash out.
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 1.0
-	ground.material_override = mat
+	# Face colours are authored as sRGB hex; the shader converts them to linear itself (Godot does not for
+	# shaders) and mixes in the moss tint, so the 0% look matches the old StandardMaterial3D.
+	_ground_material = ShaderMaterial.new()
+	_ground_material.shader = GROUND_SHADER
+	ground.material_override = _ground_material
 	add_child(ground)
 
 
@@ -119,15 +191,16 @@ func _build_habitat() -> void:
 
 func _build_sky_and_light() -> void:
 	var light: Dictionary = _tuning["light"]
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("c9925c")
-	sky_material.sky_horizon_color = Color("ebbb7c")
-	sky_material.ground_horizon_color = Color("d9a56f")
-	sky_material.ground_bottom_color = Color("a5703f")
-	sky_material.sun_angle_max = 8.0
+	_sky_material = ProceduralSkyMaterial.new()
+	_sky_material.sky_top_color = Color("c9925c")
+	_sky_material.sky_horizon_color = Color("ebbb7c")
+	_sky_material.ground_horizon_color = Color("d9a56f")
+	_sky_material.ground_bottom_color = Color("a5703f")
+	_sky_material.sun_angle_max = 8.0
 	var sky := Sky.new()
-	sky.sky_material = sky_material
+	sky.sky_material = _sky_material
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -147,6 +220,7 @@ func _build_sky_and_light() -> void:
 	world_env.environment = env
 	add_child(world_env)
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.basis = Basis.looking_at(-SUN_DIRECTION.normalized())
 	sun.light_color = Color("fff0dc")
 	sun.light_energy = light["sun_energy"]
@@ -155,6 +229,29 @@ func _build_sky_and_light() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
+
+
+## The teal water disc in the crater basin; `WorldLook` raises it with the terraform meter.
+func _build_water() -> void:
+	var basin: Dictionary = _tuning["world"]["basin"]
+	var cfg: Dictionary = _tuning["terraform"]["water"]
+	var disc := CylinderMesh.new()
+	disc.top_radius = float(basin["radius"]) * float(cfg["radius_scale"])
+	disc.bottom_radius = disc.top_radius
+	disc.height = WATER_HEIGHT
+	disc.radial_segments = WATER_SEGMENTS
+	disc.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(Color(cfg["color"]), float(cfg["alpha"]))
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = WATER_ROUGHNESS
+	_water = MeshInstance3D.new()
+	_water.mesh = disc
+	_water.material_override = mat
+	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_water.position = Vector3(basin["x"], 0.0, basin["z"])
+	_water.visible = false
+	add_child(_water)
 
 
 func _place_deposits() -> void:
@@ -187,11 +284,13 @@ func _spawn_deposit(type: String, at: Vector2) -> Deposit:
 
 func _spawn_player() -> void:
 	var player := PLAYER_SCENE.instantiate() as Player
+	_player = player
 	add_child(player)
-	player.setup(_tuning, _terrain, _habitat)
+	player.setup(_tuning, _terrain, _habitat, _terminal_logs)
+	_build_terraform(player)
 	var placement := Placement.new()
 	add_child(placement)
-	placement.setup(player, _terrain, _habitat, _tuning["placement"])
+	placement.setup(player, _terrain, _habitat, _terraform, _tuning["placement"])
 	_apply_start_arg(player)
 	_apply_needs_arg(player)
 	_apply_build_args(player)
@@ -199,6 +298,32 @@ func _spawn_player() -> void:
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
+
+
+func _build_terraform(player: Player) -> void:
+	var look := WorldLook.new()
+	look.setup(_tuning["terraform"], _tuning["light"], _env, _sky_material, _sun, _ground_material, _water)
+	_terraform = Terraform.new()
+	add_child(_terraform)
+	_terraform.setup(_tuning["terraform"], player.machines, player.hud, look)
+	_terraform.stage_changed.connect(_on_stage_changed)
+	_terraform.milestone_reached.connect(_on_milestone_reached)
+	_terraform.completed.connect(_on_terraform_completed)
+
+
+func _on_stage_changed(stage: int) -> void:
+	_player.needs.stage = stage
+	_player.toasts.push("STAGE %d OF %d - %s" % [stage, STAGE_COUNT - 1, _terraform.stage_name(stage)],
+		_toast_data["stages"][stage])
+
+
+func _on_milestone_reached(percent: int) -> void:
+	var step := int(_tuning["terraform"]["milestone_step"])
+	_player.toasts.push("TERRAFORM %d%%" % percent, _toast_data["milestones"][floori(percent / float(step)) - 1])
+
+
+func _on_terraform_completed() -> void:
+	_player.toasts.push("", _toast_data["complete"])
 
 
 ## Evidence/debug aid: `-- --start=<x>,<z>,<yaw_deg>[,<pitch_deg>]` places the player
@@ -232,15 +357,18 @@ func _apply_needs_arg(player: Player) -> void:
 			player.needs.hunger = clampf(parts[2].to_float(), 0.0, Needs.MAX)
 
 
-## Evidence/debug aids for the build menu: `-- --menu` opens it, `-- --terraform=<pct>` sets the
-## terraform percent, `-- --carry=ice:3,iron:2` sets carried counts and `-- --built=o2gen:2` sets
-## built copies per recipe.
+## Evidence/debug aids for the build menu: `-- --menu` opens it, `-- --terminal` opens the habitat log,
+## `-- --terraform=<pct>` sets the terraform percent and applies the world look at once without toasts,
+## `-- --carry=ice:3,iron:2` sets carried counts and `-- --built=o2gen:2` sets built copies per recipe.
 func _apply_build_args(player: Player) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--menu":
 			player.build_menu.set_open(true)
+		elif arg == "--terminal":
+			player.terminal_panel.set_open(true)
 		elif arg.begins_with("--terraform="):
-			player.hud.terraform_percent = clampf(arg.trim_prefix("--terraform=").to_float(), 0.0, 100.0)
+			_terraform.jump_to(arg.trim_prefix("--terraform=").to_float())
+			player.needs.stage = _terraform.stage
 		elif arg.begins_with("--carry="):
 			var counts := _parse_counts(arg, "--carry=", player.carried)
 			for type: String in counts:

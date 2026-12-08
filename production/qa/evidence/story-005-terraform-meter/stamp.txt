@@ -1,0 +1,14 @@
+Reviewed-Content-Hash: src/terraform/terraform.gd f8d770f6479bb5aa0c9c3d672c6b1a2c09cc41ce
+Reviewed-Content-Hash: src/terraform/sky.gd 67e80fa056280808885ba8388d3e32f8e33d202e
+Reviewed-Content-Hash: src/terraform/ground.gdshader 2b9a06caea967d233f9472d3eabdff3f61fc6f4c
+Reviewed-Content-Hash: src/ui/toast_stack.gd 538cb088b44709bf594d8a5221fc65d13769e9e6
+Reviewed-Content-Hash: src/ui/terminal_panel.gd 398965e9d8bf3fc3a68df7152eee131058b4914e
+Reviewed-Content-Hash: src/data/toast_notes.json da3cdbd2139668eca6e53b4bcfcc07f955f9561e
+Reviewed-Content-Hash: src/data/terminal_logs.json db9f4dd54f2c6b31b7ef7250b0e8c2d9cc096508
+Reviewed-Content-Hash: src/data/tuning.json 52d1d85ebe801bb8a56c85cef9cab6b0f78c9cd2
+Reviewed-Content-Hash: src/world/crater.gd ee91e48c107c83752432c53b3cb1701ef3c9bbfc
+Reviewed-Content-Hash: src/world/habitat.gd 4183c31d234173904f26e4ed75e1f862aeed04fb
+Reviewed-Content-Hash: src/player/player.gd 99b77e89ea25cfdd5a7d75a2386871a99713010d
+Reviewed-Content-Hash: src/player/player_hud.gd f3bc6e857c2ddf684f68c7892b2f3d825ee92ae3
+Reviewed-Content-Hash: src/player/needs.gd 5b7fece925a577196994aff788c591b7548dd685
+Reviewed-Content-Hash: src/building/placement.gd 058410a344bc38a5d848231b4cb135248fef594f

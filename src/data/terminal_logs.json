@@ -1,0 +1,26 @@
+{
+  "title": "HABITAT TERMINAL - LOG",
+  "locked_format": "[LOCKED - requires %d%% terraform]",
+  "entries": [
+    {
+      "percent": 0,
+      "title": "LOG 001 - ARRIVAL",
+      "text": "Cradle opened on schedule. Crew manifest lists a crew of six; I found one bunk made up and five that never were slept in. Probably a clerical fault. Start with oxygen."
+    },
+    {
+      "percent": 25,
+      "title": "LOG 014 - THAW",
+      "text": "The ice outcrops weep at midday now. If the melters keep pace we may have standing water by spring. Someone has scratched tally marks into the console casing. I stopped counting at forty."
+    },
+    {
+      "percent": 50,
+      "title": "LOG 031 - GREEN",
+      "text": "The sky is the wrong colour in the right way. Moss on the basin rocks. The crew list still says six. I keep looking for the other names in the dust on the floor."
+    },
+    {
+      "percent": 75,
+      "title": "LOG 047 - THE LONG WAIT",
+      "text": "Whoever started this knew it would outlast them. There is a note under the keyboard: do not stop. Whatever you do, do not stop. I will not."
+    }
+  ]
+}

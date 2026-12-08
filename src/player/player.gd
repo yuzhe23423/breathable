@@ -27,6 +27,10 @@ var machines: Machines
 @onready var hud: PlayerHud = $Hud/PlayerHud
 ## The build menu; mining is ignored while it is open.
 @onready var build_menu: BuildMenu = $Hud/BuildMenu
+## The habitat terminal's log panel; mining is ignored while it is open.
+var terminal_panel: TerminalPanel
+## Terraform toast notes at top centre.
+var toasts: ToastStack
 
 @onready var _head: Node3D = $Head
 @onready var _camera: Camera3D = $Head/Camera3D
@@ -34,6 +38,7 @@ var machines: Machines
 @onready var _crunch: AudioStreamPlayer = $Crunch
 
 var _move: Dictionary
+var _terminal_range: float
 var _mining: Dictionary
 var _terrain: Terrain
 var _habitat: Habitat
@@ -48,8 +53,9 @@ var _look_ignored_until_frame: int = 0
 var _spray_material := StandardMaterial3D.new()
 
 
-## Places the player in the airlock cradle facing the door and applies tuning.
-func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
+## Places the player in the airlock cradle facing the door and applies tuning. `terminal_logs` is the
+## parsed terminal_logs.json.
+func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs: Dictionary) -> void:
 	_move = tuning["player"]
 	_mining = tuning["mining"]
 	_terrain = terrain
@@ -68,6 +74,15 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
 	recipes = Recipes.new(tuning["recipes"])
 	machines = Machines.new(tuning["recipes"]["list"], tuning["placement"]["grid"])
 	build_menu.setup(recipes, carried, hud, types)
+	terminal_panel = TerminalPanel.new()
+	toasts = ToastStack.new()
+	for overlay: Control in [terminal_panel, toasts]:
+		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		$Hud.add_child(overlay)
+	terminal_panel.setup(terminal_logs, hud)
+	toasts.setup(tuning["terraform"]["toast_seconds"])
+	_terminal_range = tuning["terraform"]["terminal_range"]
 	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
 	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
@@ -116,6 +131,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"interact") and captured and _dispenser_distance() <= needs.dispenser_range:
 		needs.refuel()
 		hud.show_message(REFUEL_MESSAGE)
+	elif event.is_action_pressed(&"interact") and captured and _terminal_distance() <= _terminal_range:
+		build_menu.set_open(false)
+		terminal_panel.set_open(true)
 	elif event is InputEventMouseButton and event.pressed and not captured:
 		_capture_mouse()
 		_ignore_mine_until_release = true
@@ -151,8 +169,15 @@ func _physics_process(delta: float) -> void:
 		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
 	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
 	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
+	hud.terminal_prompt = _terminal_distance() <= _terminal_range and not terminal_panel.is_open
 	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
 		and to_dispenser.normalized().dot(-_camera.global_basis.z) >= DISPENSER_AIM_DOT
+
+
+## Horizontal distance to the log terminal.
+func _terminal_distance() -> float:
+	var at := _habitat.terminal_position()
+	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
 
 
 ## Horizontal distance to the nutrient dispenser.
@@ -225,7 +250,7 @@ func _move_vertical(delta: float) -> void:
 
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	var held := captured and not build_menu.is_open and not is_placing() and Input.is_action_pressed(&"mine")
+	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not is_placing() and Input.is_action_pressed(&"mine")
 	if _ignore_mine_until_release:
 		_ignore_mine_until_release = held
 		return

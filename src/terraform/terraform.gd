@@ -1,0 +1,103 @@
+class_name Terraform
+extends Node
+## The terraform meter: the single source of truth for 0-100 progress. Every placed machine adds
+## its own per-second rate, shrunk as the meter nears 100. It owns the stage (0-3), announces
+## stages, every milestone step and completion, pushes the world look when the percent has moved,
+## and is the only writer of the HUD's terraform fields.
+##
+## Implements: design/game-brief.md (Features item 5, Look and references), story 005.
+
+## Emitted when the stage index (0-3) changes.
+signal stage_changed(stage: int)
+## Emitted for each milestone step (5, 10, ... 100) passed, in order.
+signal milestone_reached(percent: int)
+## Emitted once, the first time the meter reaches 100.
+signal completed
+
+## Full meter.
+const MAX := 100.0
+
+## Terraform progress, 0..100.
+var percent: float = 0.0
+## Stage index 0-3 for `percent`.
+var stage: int = 0
+
+var _cfg: Dictionary
+var _machines: Machines
+var _hud: PlayerHud
+var _look: WorldLook
+var _thresholds: Array
+var _step: int
+var _next_milestone: int
+var _applied: float = -1.0
+var _done: bool = false
+
+
+## `cfg` is the `terraform` tuning block. The meter reads `machines`, writes `hud` and drives `look`.
+func setup(cfg: Dictionary, machines: Machines, hud: PlayerHud, look: WorldLook) -> void:
+	_cfg = cfg
+	_machines = machines
+	_hud = hud
+	_look = look
+	_thresholds = cfg["stage_thresholds"]
+	_step = int(cfg["milestone_step"])
+	_next_milestone = _step
+	_publish(true)
+
+
+## Display name of stage `index`.
+func stage_name(index: int) -> String:
+	return _cfg["stage_names"][index]
+
+
+## Adds `amount` percent (clamped to 0..100) and fires any signals it passes.
+func add(amount: float) -> void:
+	_set_percent(percent + amount, true)
+
+
+## Sets the meter to `value` and applies the look at once, firing no signals (debug and evidence).
+func jump_to(value: float) -> void:
+	_set_percent(value, false)
+	_publish(true)
+
+
+func _process(delta: float) -> void:
+	var rates: Dictionary = _cfg["rates"]
+	var scale := 1.0 - float(_cfg["resistance"]) * percent / MAX
+	var gain := 0.0
+	for entry: Dictionary in _machines.list:
+		gain += float(rates[entry["id"]])
+	if gain > 0.0:
+		_set_percent(percent + gain * scale * delta, true)
+
+
+func _set_percent(value: float, announce: bool) -> void:
+	percent = clampf(value, 0.0, MAX)
+	var new_stage := 0
+	for threshold: float in _thresholds:
+		if percent >= threshold:
+			new_stage += 1
+	if announce:
+		var changed := new_stage != stage
+		stage = new_stage
+		_publish(changed or absf(percent - _applied) > float(_cfg["look_epsilon"]) or (percent >= MAX and _applied < MAX))
+		if changed:
+			stage_changed.emit(stage)
+		while _next_milestone <= int(MAX) and percent >= _next_milestone:
+			milestone_reached.emit(_next_milestone)
+			_next_milestone += _step
+		if percent >= MAX and not _done:
+			_done = true
+			completed.emit()
+	else:
+		stage = new_stage
+		_next_milestone = (floori(percent / _step) + 1) * _step
+		_done = percent >= MAX
+
+
+func _publish(force: bool) -> void:
+	_hud.terraform_percent = percent
+	_hud.terraform_stage_name = stage_name(stage)
+	if force:
+		_applied = percent
+		_look.apply(percent)

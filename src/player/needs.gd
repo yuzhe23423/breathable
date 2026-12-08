@@ -18,6 +18,8 @@ var dispenser_range: float
 var o2gen_radius: float
 ## Radius, in metres, around a heater inside which warmth refills.
 var heater_radius: float
+## Terraform stage (0-3); each stage shrinks the oxygen and warmth drains by `stage_relief`.
+var stage: int = 0
 
 var _o2_drain: float
 var _o2_sprint_mult: float
@@ -27,6 +29,7 @@ var _hunger_drain: float
 var _o2_low_threshold: float
 var _o2gen_refill: float
 var _heater_refill: float
+var _stage_relief: float
 
 
 ## Reads rates from the `needs` tuning block.
@@ -42,6 +45,7 @@ func _init(cfg: Dictionary) -> void:
 	o2gen_radius = cfg["o2gen_radius"]
 	_heater_refill = cfg["heater_refill"]
 	heater_radius = cfg["heater_radius"]
+	_stage_relief = cfg["stage_relief"]
 
 
 ## Advances the needs by `delta` seconds. Oxygen refills inside the habitat and drains
@@ -59,13 +63,19 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 			rate *= _o2_sprint_mult
 		if hunger <= 0.0:
 			rate *= _o2_hungry_mult
-		o2 -= rate * delta
+		o2 -= rate * drain_factor() * delta
 	if in_heat_field:
 		warmth += _heater_refill * delta
 	hunger -= _hunger_drain * delta
 	warmth = clampf(warmth, 0.0, MAX)
 	o2 = clampf(o2, 0.0, MAX)
 	hunger = clampf(hunger, 0.0, MAX)
+
+
+## Multiplier on the oxygen and warmth drains at the current terraform stage. Refills are not scaled.
+## The warmth drain (story 008) must multiply by this too.
+func drain_factor() -> float:
+	return 1.0 - _stage_relief * stage
 
 
 ## Refills hunger to full.

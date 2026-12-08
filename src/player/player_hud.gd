@@ -44,10 +44,14 @@ var camera: Camera3D
 var needs: Needs
 ## Compass bearing in degrees, clockwise from north (-z).
 var heading_deg: float = 0.0
-## Terraform progress shown as a percentage; story 005 drives it.
+## Terraform progress shown as a percentage; `Terraform` is its only writer.
 var terraform_percent: float = 0.0
+## Name of the current terraform stage, shown beside the percentage; `Terraform` writes it.
+var terraform_stage_name: String = ""
 ## Shows the "E  REFUEL" prompt while true.
 var refuel_prompt: bool = false
+## Shows the "E  TERMINAL LOG" prompt while true.
+var terminal_prompt: bool = false
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
 var objective_hint: String = ""
 ## Placement status line under the crosshair; blank hides it.
@@ -118,7 +122,7 @@ func _draw() -> void:
 	var panels: Array[Rect2] = [
 		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, 44.0, COMPASS_HALF_WIDTH * 2.0 + 20.0, 44.0),
 		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + BAR_WIDTH + 14.0, 3.0 * ROW_HEIGHT + 16.0),
-		Rect2(size.x - INSET - 240.0, MARGIN - 26.0, 240.0, 58.0),
+		Rect2(size.x - INSET - 310.0, MARGIN - 26.0, 310.0, 58.0),
 		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0)]
 	_draw_compass(font, panels[0])
 	_draw_needs(font, panels[1])
@@ -140,6 +144,8 @@ func _draw() -> void:
 		panels.append(_draw_banner(font, objective_hint, HINT_Y, MARKER_COLOR))
 	if refuel_prompt:
 		_draw_banner(font, "E  REFUEL", size.y * 0.62, INK)
+	if terminal_prompt:
+		_draw_banner(font, "E  TERMINAL LOG", size.y * 0.62, INK)
 	if placement_note != "":
 		_draw_banner(font, placement_note, size.y * 0.68, CODE_GREEN if placement_ok else REFUSE_RED)
 	if _message_left > 0.0:
@@ -193,6 +199,8 @@ func _draw_needs(font: Font, rect: Rect2) -> void:
 func _draw_terraform(font: Font, rect: Rect2) -> void:
 	draw_rect(rect, PANEL)
 	_text(font, rect.position + Vector2(14.0, 26.0), "TERRAFORM %d%%" % roundi(terraform_percent))
+	_text(font, rect.position + Vector2(14.0, 26.0), terraform_stage_name, MARKER_COLOR,
+		HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 28.0)
 	var bar := Rect2(rect.position + Vector2(14.0, 36.0), Vector2(rect.size.x - 28.0, 10.0))
 	draw_rect(bar, BAR_BACK)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(terraform_percent / 100.0, 0.0, 1.0), bar.size.y)), CODE_GREEN)

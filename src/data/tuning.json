@@ -33,7 +33,8 @@
     "o2gen_refill": 9.0,
     "o2gen_radius": 7.0,
     "heater_refill": 15.0,
-    "heater_radius": 8.0
+    "heater_radius": 8.0,
+    "stage_relief": 0.15
   },
   "placement": {
     "grid": 2.0,
@@ -101,5 +102,43 @@
     "fog_density": 0.005,
     "fog_sky_affect": 0.5,
     "volumetric_fog_density": 0.0015
+  },
+  "terraform": {
+    "rates": {
+      "o2gen": 0.008,
+      "heater": 0.005,
+      "melter": 0.012,
+      "mirror": 0.01,
+      "greenhouse": 0.016,
+      "processor": 0.035,
+      "seeder": 0.02,
+      "nursery": 0.025
+    },
+    "resistance": 0.6,
+    "stage_thresholds": [25, 50, 75],
+    "stage_names": ["BARREN", "THAW", "GREEN", "BLUE SKY"],
+    "milestone_step": 5,
+    "look_epsilon": 0.02,
+    "toast_seconds": 3.5,
+    "terminal_range": 2.0,
+    "moss": {
+      "start": 48.0,
+      "strength": 0.85,
+      "color_dark": "#4a7a32",
+      "color_light": "#86a84c"
+    },
+    "water": {
+      "visible_from": 25.0,
+      "color": "#2fa3a6",
+      "alpha": 0.72,
+      "radius_scale": 0.95
+    },
+    "keyframes": [
+      { "at": 0, "sky_top": "#c9925c", "sky_horizon": "#ebbb7c", "ground_horizon": "#d9a56f", "ground_bottom": "#a5703f", "fog_color": "#dcaa72", "fog_albedo": "#e8b985", "ambient": "#8a93ad", "sun": "#fff0dc", "fog_density_mult": 1.0, "water_level": -9.5 },
+      { "at": 25, "sky_top": "#b99c7a", "sky_horizon": "#e6c68e", "ground_horizon": "#d3ae82", "ground_bottom": "#a07a4d", "fog_color": "#d6b88a", "fog_albedo": "#e3c79c", "ambient": "#8c98b0", "sun": "#fff2e2", "fog_density_mult": 0.85, "water_level": -7.2 },
+      { "at": 50, "sky_top": "#8fa6b4", "sky_horizon": "#dccdb0", "ground_horizon": "#c9b896", "ground_bottom": "#8f7c5a", "fog_color": "#c9c4b0", "fog_albedo": "#d8cfb8", "ambient": "#94a6bd", "sun": "#fff6ec", "fog_density_mult": 0.6, "water_level": -5.6 },
+      { "at": 75, "sky_top": "#5f9acb", "sky_horizon": "#c0d8e2", "ground_horizon": "#b7cbc8", "ground_bottom": "#7d8a6a", "fog_color": "#c4d4dc", "fog_albedo": "#cfdde4", "ambient": "#9bb2cc", "sun": "#fffaf2", "fog_density_mult": 0.4, "water_level": -4.0 },
+      { "at": 100, "sky_top": "#3f86d0", "sky_horizon": "#a8d3ee", "ground_horizon": "#a8c9d4", "ground_bottom": "#6e8c6a", "fog_color": "#b9d6e8", "fog_albedo": "#c4dcea", "ambient": "#a2b8d4", "sun": "#ffffff", "fog_density_mult": 0.3, "water_level": -2.4 }
+    ]
   }
 }
