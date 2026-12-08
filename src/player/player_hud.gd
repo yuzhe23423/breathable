@@ -33,11 +33,19 @@ const COMPASS_HALF_WIDTH := 170.0
 const COMPASS_SPAN_DEG := 60.0
 const MESSAGE_SECONDS := 2.5
 const HINT_Y := 134.0
+const NIGHT_INK := Color("9fb7ff")
+const SUN_YELLOW := Color("ffd27a")
+const CLOCK_WIDTH := 180.0
+const GLYPH_RADIUS := 7.0
 
 ## World node the marker points at; no marker is drawn once it is freed.
 var marker_target: Node3D
 ## Text shown beside the marker distance.
 var marker_label: String = ""
+## The dropped cache; a second marker points at it while it is set and not freed.
+var cache_target: Node3D
+## Text shown beside the cache marker distance.
+var cache_label: String = ""
 ## Camera used to project the marker.
 var camera: Camera3D
 ## The needs shown on the bars.
@@ -48,8 +56,10 @@ var heading_deg: float = 0.0
 var terraform_percent: float = 0.0
 ## Name of the current terraform stage, shown beside the percentage; `Terraform` writes it.
 var terraform_stage_name: String = ""
-## Shows the "E  REFUEL" prompt while true.
+## Shows the dispenser prompt (`refuel_text`) while true.
 var refuel_prompt: bool = false
+## The dispenser prompt text, from clues.json.
+var refuel_text: String = ""
 ## Shows the "E  TERMINAL LOG" prompt while true.
 var terminal_prompt: bool = false
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
@@ -60,6 +70,12 @@ var placement_note: String = ""
 var placement_ok: bool = false
 ## Screen rectangle of the open build menu, so the world marker keeps out of it.
 var build_menu_rect: Rect2 = Rect2()
+## Time of day, 0..1 from midnight, shown as a 24 h clock; `DayNight` writes it and the two below.
+var time_of_day: float = 0.0
+## Sol number shown beside the clock.
+var sol: int = 1
+## True between sunset and sunrise (moon glyph and blue text).
+var is_night: bool = false
 
 var _order: Array[String] = []
 var _labels: Dictionary = {}
@@ -123,10 +139,12 @@ func _draw() -> void:
 		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, 44.0, COMPASS_HALF_WIDTH * 2.0 + 20.0, 44.0),
 		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + BAR_WIDTH + 14.0, 3.0 * ROW_HEIGHT + 16.0),
 		Rect2(size.x - INSET - 310.0, MARGIN - 26.0, 310.0, 58.0),
-		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0)]
+		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0),
+		Rect2(size.x - INSET - CLOCK_WIDTH, MARGIN + 40.0, CLOCK_WIDTH, 34.0)]
 	_draw_compass(font, panels[0])
 	_draw_needs(font, panels[1])
 	_draw_terraform(font, panels[2])
+	_draw_clock(font, panels[4])
 	draw_rect(panels[3], PANEL)
 	_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
 	if _build_menu_open:
@@ -143,15 +161,17 @@ func _draw() -> void:
 	if objective_hint != "" and not _build_menu_open:
 		panels.append(_draw_banner(font, objective_hint, HINT_Y, MARKER_COLOR))
 	if refuel_prompt:
-		_draw_banner(font, "E  REFUEL", size.y * 0.62, INK)
+		_draw_banner(font, refuel_text, size.y * 0.62, INK)
 	if terminal_prompt:
 		_draw_banner(font, "E  TERMINAL LOG", size.y * 0.62, INK)
 	if placement_note != "":
 		_draw_banner(font, placement_note, size.y * 0.68, CODE_GREEN if placement_ok else REFUSE_RED)
 	if _message_left > 0.0:
 		_draw_banner(font, _message, size.y * 0.55, CODE_GREEN)
-	if is_instance_valid(marker_target) and camera != null:
-		_draw_marker(font, panels)
+	if camera != null:
+		for marker: Array in [[marker_target, marker_label], [cache_target, cache_label]]:
+			if is_instance_valid(marker[0]):
+				_draw_marker(font, panels, marker[0], marker[1])
 
 
 func _draw_compass(font: Font, rect: Rect2) -> void:
@@ -207,6 +227,28 @@ func _draw_terraform(font: Font, rect: Rect2) -> void:
 	draw_rect(bar, INK, false, 1.5)
 
 
+func _draw_clock(font: Font, rect: Rect2) -> void:
+	draw_rect(rect, PANEL)
+	var at := rect.position + Vector2(14.0 + GLYPH_RADIUS, rect.size.y * 0.5)
+	if is_night:
+		var crescent := PackedVector2Array()
+		for i in 13:
+			var a := PI * 0.5 + PI * i / 12.0
+			crescent.append(at + Vector2(cos(a), sin(a)) * GLYPH_RADIUS)
+		for i in 13:
+			var a := PI * 1.5 - PI * i / 12.0
+			crescent.append(at + Vector2(cos(a) * GLYPH_RADIUS * 0.35, sin(a) * GLYPH_RADIUS))
+		draw_colored_polygon(crescent, NIGHT_INK)
+	else:
+		draw_circle(at, GLYPH_RADIUS * 0.6, SUN_YELLOW)
+		for i in 8:
+			var dir := Vector2.from_angle(TAU * i / 8.0)
+			draw_line(at + dir * GLYPH_RADIUS * 0.85, at + dir * GLYPH_RADIUS * 1.3, SUN_YELLOW, 2.0)
+	var minutes := floori(time_of_day * 24.0 * 60.0)
+	_text(font, rect.position + Vector2(24.0 + GLYPH_RADIUS * 2.0, 24.0),
+		"SOL %d  %02d:%02d" % [sol, minutes / 60, minutes % 60], NIGHT_INK if is_night else INK)
+
+
 func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
 	var rect := Rect2(size.x * 0.5 - width * 0.5 - 14.0, y - 24.0, width + 28.0, 36.0)
@@ -215,8 +257,8 @@ func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:
 	return rect
 
 
-func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
-	var world := marker_target.global_position + Vector3.UP * 5.0
+func _draw_marker(font: Font, panels: Array[Rect2], target: Node3D, label: String) -> void:
+	var world := target.global_position + Vector3.UP * 5.0
 	var screen := camera.unproject_position(world)
 	var center := size * 0.5
 	if camera.is_position_behind(world):
@@ -235,8 +277,8 @@ func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
 		pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
 		screen = (screen + pushes[0]).clamp(Vector2(60.0, MARKER_SIZE), size - Vector2(60.0, MARKER_SIZE + 22.0))
 	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
-	var meters := camera.global_position.distance_to(marker_target.global_position)
-	var text := "%s  %d m" % [marker_label, roundi(meters)]
+	var meters := camera.global_position.distance_to(target.global_position)
+	var text := "%s  %d m" % [label, roundi(meters)]
 	_text(font, screen + Vector2(-60.0, MARKER_SIZE + 22.0), text, INK, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 
 

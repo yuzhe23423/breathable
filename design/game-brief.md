@@ -50,7 +50,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] Terraform meter with 4 stages changing sky colour, water, ground moss and fog
 - [x] Slow climb that needs many machines (about 20–30 minutes to 100%); mined-out deposits come back elsewhere so building more is always possible
 - [x] Mars changes bit by bit: a note every 5%, frost melting, mist, puddles, lichen, moss, grass, shrubs, and green ground spreading around greenhouses, seeders and nurseries
-- [ ] Day/night cycle with cold nights that drain you
+- [x] Day/night cycle with cold nights that drain you
 - [ ] Death drops carried load; unit count goes up at the airlock
 - [ ] 5+ small clues: unit numbers, empty bunks, "refuel" not eat, visor code glitches, surviving a fall that should kill
 - [ ] Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out

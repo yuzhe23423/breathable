@@ -1,0 +1,7 @@
+Reviewed-Content-Hash: src/world/day_night.gd 28bb3e0e1213f2b538198b2844ed08a2ede04f78
+Reviewed-Content-Hash: src/terraform/sky.gd 6e752656214decdf0ceb6b0c7fcaf779ed49cb24
+Reviewed-Content-Hash: src/player/needs.gd 83d5db02d63d0a984493532b9db3ea2d019bc161
+Reviewed-Content-Hash: src/player/player.gd 1622a1915bc2f87edcbc21044536342ec6c84ac0
+Reviewed-Content-Hash: src/player/player_hud.gd 7fae001f2c2dbff602f46a420b51bb3a77eaff6a
+Reviewed-Content-Hash: src/world/crater.gd 4fa3547c08d1586093506d1e5d3766a1af653186
+Reviewed-Content-Hash: src/data/tuning.json 45f24d952dd9d8a7901c2391287d93c77b2b8766

@@ -8,9 +8,12 @@ extends Node3D
 
 ## Emitted when a flying piece reaches the player and a carried count rises.
 signal unit_collected(type: String, count: int)
+## Emitted after the player refuels at the dispenser.
+signal refuelled
+## Emitted when the player touches down after falling, with the downward speed in m/s.
+signal landed(speed: float)
 
 const LOOK_SETTLE_FRAMES := 10
-const REFUEL_MESSAGE := "REFUEL COMPLETE – CELL 100%"
 ## Cosine of the widest angle off the crosshair that still counts as aiming at the dispenser.
 const DISPENSER_AIM_DOT := 0.8
 const DISPENSER_CHEST := 1.0
@@ -67,7 +70,7 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	var types: Dictionary = tuning["deposits"]["types"]
 	for type: String in types:
 		carried[type] = 0
-	needs = Needs.new(tuning["needs"])
+	needs = Needs.new(tuning["needs"], tuning["day"])
 	hud.setup(types)
 	hud.needs = needs
 	hud.camera = _camera
@@ -91,7 +94,7 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	_spray.mesh = chunk
 	_spray.material_override = _spray_material
 	_crunch.stream = _make_crunch()
-	_capture_mouse()
+	capture_mouse()
 
 
 ## The first-person camera.
@@ -117,9 +120,37 @@ func place(at: Vector2, yaw_deg: float, pitch_deg: float) -> void:
 	_grounded = true
 
 
+## Locks or unlocks all player input (movement, look, mining, building, the habitat panels) while a
+## unit's signal is lost; locking also closes the menus and drops a selected recipe.
+func set_input_locked(locked: bool) -> void:
+	set_physics_process(not locked)
+	set_process_unhandled_input(not locked)
+	build_menu.set_process_unhandled_input(not locked)
+	if locked:
+		build_menu.set_open(false)
+		build_menu.selected_recipe = ""
+		terminal_panel.set_open(false)
+		hud.refuel_prompt = false
+		hud.terminal_prompt = false
+
+
+## A new unit: back in the airlock cradle facing the door with full needs and input unlocked.
+func wake() -> void:
+	position = _habitat.spawn_position()
+	_yaw = PI
+	_pitch = 0.0
+	rotation.y = _yaw
+	_head.rotation.x = _pitch
+	_velocity_xz = Vector2.ZERO
+	_velocity_y = 0.0
+	_grounded = true
+	needs.refill()
+	set_input_locked(false)
+
+
 ## Capturing warps the cursor to the window centre, and that warp can arrive as one large
 ## mouse-motion event that would spin the view; motion is ignored for a few frames.
-func _capture_mouse() -> void:
+func capture_mouse() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_look_ignored_until_frame = Engine.get_process_frames() + LOOK_SETTLE_FRAMES
 
@@ -130,12 +161,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed(&"interact") and captured and _dispenser_distance() <= needs.dispenser_range:
 		needs.refuel()
-		hud.show_message(REFUEL_MESSAGE)
+		refuelled.emit()
 	elif event.is_action_pressed(&"interact") and captured and _terminal_distance() <= _terminal_range:
 		build_menu.set_open(false)
 		terminal_panel.set_open(true)
 	elif event is InputEventMouseButton and event.pressed and not captured:
-		_capture_mouse()
+		capture_mouse()
 		_ignore_mine_until_release = true
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and captured and Engine.get_process_frames() >= _look_ignored_until_frame:
@@ -244,6 +275,7 @@ func _move_vertical(delta: float) -> void:
 	position.y += _velocity_y * delta
 	if position.y <= ground:
 		position.y = ground
+		landed.emit(-_velocity_y)
 		_velocity_y = 0.0
 		_grounded = true
 

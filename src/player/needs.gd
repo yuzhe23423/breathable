@@ -1,8 +1,8 @@
 class_name Needs
 extends RefCounted
 ## The player's three needs (shown as oxygen, warmth and hunger). Pure state and rates;
-## rates come from the `needs` block of tuning.json. Values clamp to 0..MAX and nothing
-## happens at zero yet (story 009); warmth does not drain yet (story 008).
+## rates come from the `needs` block of tuning.json and the night drains from the `day` block.
+## Values clamp to 0..MAX; `Respawn` ends the unit when oxygen or warmth reaches 0.
 ##
 ## Implements: design/game-brief.md (Features 2, Challenge).
 
@@ -20,6 +20,14 @@ var o2gen_radius: float
 var heater_radius: float
 ## Terraform stage (0-3); each stage shrinks the oxygen and warmth drains by `stage_relief`.
 var stage: int = 0
+## Night blend, 0 (day) to 1 (night), ramped over dusk and dawn; `DayNight` writes it. Warmth drains
+## between its day and night rates by it, and the oxygen drain rises toward `o2_night_mult`.
+var night: float = 0.0
+## Storm blend, 0 (clear) to 1 (full storm); `DustStorm` writes it. Outdoor warmth drains up to
+## `storm_warmth_mult` times faster by it.
+var storm: float = 0.0
+## Warmth drain multiplier at full storm (`storm.warmth_mult`, set by `DustStorm`).
+var storm_warmth_mult: float = 1.0
 
 var _o2_drain: float
 var _o2_sprint_mult: float
@@ -30,10 +38,14 @@ var _o2_low_threshold: float
 var _o2gen_refill: float
 var _heater_refill: float
 var _stage_relief: float
+var _warmth_refill_hab: float
+var _warmth_drain_day: float
+var _warmth_drain_night: float
+var _o2_night_mult: float
 
 
-## Reads rates from the `needs` tuning block.
-func _init(cfg: Dictionary) -> void:
+## Reads rates from the `needs` tuning block and the night drains from the `day` block.
+func _init(cfg: Dictionary, day: Dictionary) -> void:
 	_o2_drain = cfg["o2_drain"]
 	_o2_sprint_mult = cfg["o2_sprint_mult"]
 	_o2_hungry_mult = cfg["o2_hungry_mult"]
@@ -46,12 +58,16 @@ func _init(cfg: Dictionary) -> void:
 	_heater_refill = cfg["heater_refill"]
 	heater_radius = cfg["heater_radius"]
 	_stage_relief = cfg["stage_relief"]
+	_warmth_refill_hab = cfg["warmth_refill_hab"]
+	_warmth_drain_day = day["warmth_drain_day"]
+	_warmth_drain_night = day["warmth_drain_night"]
+	_o2_night_mult = day["o2_night_mult"]
 
 
 ## Advances the needs by `delta` seconds. Oxygen refills inside the habitat and drains
-## outdoors (faster when sprinting or when hunger is empty); hunger always drains.
-## Inside an oxygen generator's field oxygen refills instead of draining; inside a heater's
-## field warmth refills.
+## outdoors (faster when sprinting, at night or when hunger is empty); hunger always drains.
+## Inside an oxygen generator's field oxygen refills instead of draining. Warmth refills inside
+## the habitat or a heater's field and otherwise drains, much faster at night and in a storm.
 func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = false, in_heat_field: bool = false) -> void:
 	if indoors:
 		o2 += _o2_refill_hab * delta
@@ -63,9 +79,15 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 			rate *= _o2_sprint_mult
 		if hunger <= 0.0:
 			rate *= _o2_hungry_mult
+		rate *= lerpf(1.0, _o2_night_mult, night)
 		o2 -= rate * drain_factor() * delta
-	if in_heat_field:
+	if indoors:
+		warmth += _warmth_refill_hab * delta
+	elif in_heat_field:
 		warmth += _heater_refill * delta
+	else:
+		warmth -= lerpf(_warmth_drain_day, _warmth_drain_night, night) * lerpf(1.0, storm_warmth_mult, storm) \
+			* drain_factor() * delta
 	hunger -= _hunger_drain * delta
 	warmth = clampf(warmth, 0.0, MAX)
 	o2 = clampf(o2, 0.0, MAX)
@@ -73,13 +95,19 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 
 
 ## Multiplier on the oxygen and warmth drains at the current terraform stage. Refills are not scaled.
-## The warmth drain (story 008) must multiply by this too.
 func drain_factor() -> float:
 	return 1.0 - _stage_relief * stage
 
 
 ## Refills hunger to full.
 func refuel() -> void:
+	hunger = MAX
+
+
+## Refills every need to full (a fresh suit unit).
+func refill() -> void:
+	o2 = MAX
+	warmth = MAX
 	hunger = MAX
 
 
