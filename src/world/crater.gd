@@ -16,9 +16,11 @@ const REQUIRED_KEYS := {
 	"deposits": ["types", "min_spacing", "fixed", "areas"],
 	"world": ["terrain_seed", "extent", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
 		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog"],
+	"recipes": ["cost_growth", "where_found", "list"],
 	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
 }
 const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color"]
+const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost"]
 const MARKER_COLOR := Color("ff9a3c")
 const MARKER_HEIGHT := 5.0
 const MARKER_SPIN_SECONDS := 3.0
@@ -79,6 +81,19 @@ func _load_tuning() -> bool:
 	if not _tuning["deposits"]["fixed"].any(func(entry: Dictionary) -> bool: return entry["type"] == "ice"):
 		push_error("tuning.json: 'deposits.fixed' needs an ice entry (the first-minute marker target)")
 		return false
+	for type: String in types:
+		if not _tuning["recipes"]["where_found"].has(type):
+			push_error("tuning.json: missing 'recipes.where_found.%s'" % type)
+			return false
+	for entry: Dictionary in _tuning["recipes"]["list"]:
+		for key: String in RECIPE_KEYS:
+			if not entry.has(key):
+				push_error("tuning.json: recipe %s missing '%s'" % [entry.get("id", "?"), key])
+				return false
+		for material: String in entry["cost"]:
+			if not types.has(material):
+				push_error("tuning.json: recipe %s costs unknown material '%s'" % [entry["id"], material])
+				return false
 	return true
 
 
@@ -175,6 +190,7 @@ func _spawn_player() -> void:
 	player.setup(_tuning, _terrain, _habitat)
 	_apply_start_arg(player)
 	_apply_needs_arg(player)
+	_apply_build_args(player)
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
@@ -209,6 +225,42 @@ func _apply_needs_arg(player: Player) -> void:
 			player.needs.warmth = clampf(parts[1].to_float(), 0.0, Needs.MAX)
 		if parts[2].is_valid_float():
 			player.needs.hunger = clampf(parts[2].to_float(), 0.0, Needs.MAX)
+
+
+## Evidence/debug aids for the build menu: `-- --menu` opens it, `-- --terraform=<pct>` sets the
+## terraform percent, `-- --carry=ice:3,iron:2` sets carried counts and `-- --built=o2gen:2` sets
+## built copies per recipe.
+func _apply_build_args(player: Player) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--menu":
+			player.build_menu.set_open(true)
+		elif arg.begins_with("--terraform="):
+			player.hud.terraform_percent = clampf(arg.trim_prefix("--terraform=").to_float(), 0.0, 100.0)
+		elif arg.begins_with("--carry="):
+			var counts := _parse_counts(arg, "--carry=", player.carried)
+			for type: String in counts:
+				player.carried[type] = counts[type]
+				player.hud.set_count(type, counts[type])
+		elif arg.begins_with("--built="):
+			var counts := _parse_counts(arg, "--built=", {})
+			for id: String in counts:
+				if not player.recipes.has(id):
+					push_error("--built: unknown recipe '%s'" % id)
+					continue
+				for i in counts[id]:
+					player.recipes.add_built(id)
+
+
+## Parses `name:count,name:count` after `prefix`; names in `known` (when not empty) must exist.
+func _parse_counts(arg: String, prefix: String, known: Dictionary) -> Dictionary:
+	var counts := {}
+	for pair in arg.trim_prefix(prefix).split(",", false):
+		var parts := pair.split(":")
+		if parts.size() != 2 or not parts[1].is_valid_int() or (not known.is_empty() and not known.has(parts[0])):
+			push_error("%s needs name:count pairs of known names, got: %s" % [prefix.trim_suffix("="), arg])
+			return {}
+		counts[parts[0]] = parts[1].to_int()
+	return counts
 
 
 func _add_marker_beacon(target: Deposit) -> void:

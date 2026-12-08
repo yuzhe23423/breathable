@@ -19,8 +19,12 @@ const DISPENSER_CHEST := 1.0
 var carried: Dictionary = {}
 ## Oxygen, warmth and hunger.
 var needs: Needs
+## Build recipes with their built counts.
+var recipes: Recipes
 ## On-screen overlay (aim ticks, counts, marker).
 @onready var hud: PlayerHud = $Hud/PlayerHud
+## The build menu; mining is ignored while it is open.
+@onready var build_menu: BuildMenu = $Hud/BuildMenu
 
 @onready var _head: Node3D = $Head
 @onready var _camera: Camera3D = $Head/Camera3D
@@ -59,6 +63,8 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat) -> void:
 	hud.setup(types)
 	hud.needs = needs
 	hud.camera = _camera
+	recipes = Recipes.new(tuning["recipes"])
+	build_menu.setup(recipes, carried, hud, types)
 	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
 	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
@@ -204,7 +210,7 @@ func _move_vertical(delta: float) -> void:
 
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	var held := captured and Input.is_action_pressed(&"mine")
+	var held := captured and not build_menu.is_open and Input.is_action_pressed(&"mine")
 	if _ignore_mine_until_release:
 		_ignore_mine_until_release = held
 		return

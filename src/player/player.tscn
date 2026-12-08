@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://src/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://src/player/player_hud.gd" id="2_hud"]
 [ext_resource type="Script" path="res://src/player/visor_frame.gd" id="3_visor"]
+[ext_resource type="Script" path="res://src/ui/build_menu.gd" id="4_menu"]
 
 [node name="Player" type="Node3D"]
 script = ExtResource("1_player")
@@ -47,3 +48,13 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("2_hud")
+
+[node name="BuildMenu" type="Control" parent="Hud"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4_menu")

@@ -51,6 +51,25 @@
       { "name": "mesa top", "type": "sulfur", "x": 58.0, "z": -45.0, "radius": 9.0, "count": 5 }
     ]
   },
+  "recipes": {
+    "cost_growth": 1.25,
+    "where_found": {
+      "ice": "blue-white outcrops",
+      "iron": "rust-brown boulders",
+      "rock": "dark basalt flats",
+      "sulfur": "yellow vents on the mesa top"
+    },
+    "list": [
+      { "id": "o2gen", "label": "Oxygen generator", "unlock_percent": 0, "cost": { "ice": 3, "iron": 2 } },
+      { "id": "heater", "label": "Heater", "unlock_percent": 0, "cost": { "iron": 4, "rock": 3 } },
+      { "id": "melter", "label": "Ice melter", "unlock_percent": 5, "cost": { "ice": 4, "iron": 3, "rock": 3 } },
+      { "id": "mirror", "label": "Solar mirror", "unlock_percent": 12, "cost": { "iron": 3, "rock": 4 } },
+      { "id": "greenhouse", "label": "Greenhouse", "unlock_percent": 20, "cost": { "rock": 6, "ice": 4, "iron": 3 } },
+      { "id": "processor", "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "sulfur": 4, "iron": 6, "ice": 4, "rock": 3 } },
+      { "id": "seeder", "label": "Microbe seeder", "unlock_percent": 55, "cost": { "ice": 4, "rock": 3, "sulfur": 1 } },
+      { "id": "nursery", "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } }
+    ]
+  },
   "world": {
     "terrain_seed": 7,
     "extent": 160.0,

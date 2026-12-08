@@ -31,6 +31,7 @@ const BAR_HEIGHT := 14.0
 const COMPASS_HALF_WIDTH := 170.0
 const COMPASS_SPAN_DEG := 60.0
 const MESSAGE_SECONDS := 2.5
+const HINT_Y := 134.0
 
 ## World node the marker points at; no marker is drawn once it is freed.
 var marker_target: Node3D
@@ -46,6 +47,10 @@ var heading_deg: float = 0.0
 var terraform_percent: float = 0.0
 ## Shows the "E  REFUEL" prompt while true.
 var refuel_prompt: bool = false
+## Objective hint line under the compass; blank hides it. The build menu drives it.
+var objective_hint: String = ""
+## Screen rectangle of the open build menu, so the world marker keeps out of it.
+var build_menu_rect: Rect2 = Rect2()
 
 var _order: Array[String] = []
 var _labels: Dictionary = {}
@@ -115,15 +120,19 @@ func _draw() -> void:
 	_draw_terraform(font, panels[2])
 	draw_rect(panels[3], PANEL)
 	_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
-	if not _build_menu_open:
+	if _build_menu_open:
+		panels.append(build_menu_rect)
+	else:
 		var counts := Rect2(Vector2(MARGIN - 16.0, MARGIN - 26.0), Vector2(170.0, 28.0 * _order.size() + 14.0))
 		panels.append(counts)
 		draw_rect(counts, PANEL)
 		var y := MARGIN
 		for type in _order:
-			_draw_diamond(Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
+			draw_diamond(self, Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
 			_text(font, Vector2(MARGIN + 18.0, y), "%s  %d" % [_labels[type], _counts[type]])
 			y += 28.0
+	if objective_hint != "" and not _build_menu_open:
+		panels.append(_draw_banner(font, objective_hint, HINT_Y, MARKER_COLOR))
 	if refuel_prompt:
 		_draw_banner(font, "E  REFUEL", size.y * 0.62, INK)
 	if _message_left > 0.0:
@@ -183,10 +192,12 @@ func _draw_terraform(font: Font, rect: Rect2) -> void:
 	draw_rect(bar, INK, false, 1.5)
 
 
-func _draw_banner(font: Font, text: String, y: float, color: Color) -> void:
+func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
-	draw_rect(Rect2(size.x * 0.5 - width * 0.5 - 14.0, y - 24.0, width + 28.0, 36.0), PANEL)
+	var rect := Rect2(size.x * 0.5 - width * 0.5 - 14.0, y - 24.0, width + 28.0, 36.0)
+	draw_rect(rect, PANEL)
 	_text(font, Vector2(size.x * 0.5 - width * 0.5, y), text, color)
+	return rect
 
 
 func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
@@ -208,7 +219,7 @@ func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
 			Vector2(0.0, panel.position.y - box.end.y), Vector2(0.0, panel.end.y - box.position.y)]
 		pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
 		screen = (screen + pushes[0]).clamp(Vector2(60.0, MARKER_SIZE), size - Vector2(60.0, MARKER_SIZE + 22.0))
-	_draw_diamond(screen, MARKER_SIZE, MARKER_COLOR)
+	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
 	var meters := camera.global_position.distance_to(marker_target.global_position)
 	var text := "%s  %d m" % [marker_label, roundi(meters)]
 	_text(font, screen + Vector2(-60.0, MARKER_SIZE + 22.0), text, INK, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
@@ -216,13 +227,21 @@ func _draw_marker(font: Font, panels: Array[Rect2]) -> void:
 
 func _text(font: Font, at: Vector2, text: String, color: Color = INK,
 		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
-	draw_string_outline(font, at, text, align, width, TEXT_SIZE, 4, SHADOW)
-	draw_string(font, at, text, align, width, TEXT_SIZE, color)
+	draw_label(self, font, at, text, color, TEXT_SIZE, align, width)
 
 
-func _draw_diamond(at: Vector2, radius: float, color: Color) -> void:
+## Draws shadow-outlined text on `canvas`; call it only from that canvas item's draw.
+static func draw_label(canvas: CanvasItem, font: Font, at: Vector2, text: String, color: Color,
+		font_size: int, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
+	canvas.draw_string_outline(font, at, text, align, width, font_size, 4, SHADOW)
+	canvas.draw_string(font, at, text, align, width, font_size, color)
+
+
+## Draws the coloured diamond used for materials and the marker on `canvas`; call it only from that
+## canvas item's draw.
+static func draw_diamond(canvas: CanvasItem, at: Vector2, radius: float, color: Color) -> void:
 	var points := PackedVector2Array([
 		at + Vector2(0.0, -radius), at + Vector2(radius * 0.7, 0.0),
 		at + Vector2(0.0, radius), at + Vector2(-radius * 0.7, 0.0)])
-	draw_colored_polygon(points, color)
-	draw_polyline(points + PackedVector2Array([points[0]]), SHADOW, 2.0)
+	canvas.draw_colored_polygon(points, color)
+	canvas.draw_polyline(points + PackedVector2Array([points[0]]), SHADOW, 2.0)
