@@ -1,6 +1,6 @@
 class_name Terraform
 extends Node
-## The terraform meter: the single source of truth for 0-100 progress. Every placed machine adds
+## The terraform meter: the single source of truth for 0-100 progress. Every running placed machine adds
 ## its own per-second rate, shrunk as the meter nears 100. It owns the stage (0-3), announces
 ## stages, every milestone step and completion, pushes the world look when the percent has moved,
 ## and is the only writer of the HUD's terraform fields.
@@ -72,7 +72,8 @@ func _process(delta: float) -> void:
 	var scale := 1.0 - float(_cfg["resistance"]) * percent / MAX
 	var gain := 0.0
 	for entry: Dictionary in _machines.list:
-		gain += float(rates[entry["id"]])
+		if entry.get("running", true):
+			gain += float(rates[entry["id"]])
 	if gain > 0.0:
 		_set_percent(percent + gain * scale * machine_rate_mult * delta, true)
 

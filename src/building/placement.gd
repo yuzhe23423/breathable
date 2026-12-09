@@ -2,7 +2,10 @@ class_name Placement
 extends Node3D
 ## Machine placement: while a recipe is selected and the build menu is closed, a translucent
 ## ghost follows the aim point on the 2 m grid, green when the spot is valid and red when not,
-## with the reason on the HUD. Left click, F or Enter places it and takes the cost; right
+## with the reason on the HUD. A node-only machine (the Sabatier plant) snaps to the centre of the
+## free resource node under the aim and is red anywhere else; it stands over the dome on legs, so
+## the slope and deposit checks skip that node. An outside-the-rim machine (the outpost shelter) is red
+## anywhere its footprint reaches inside the crater rim. Left click, F or Enter places it and takes the cost; right
 ## mouse button or picking the recipe again cancels. Placed machines are plain data in
 ## `Machines`; this node builds a `Machine` node for every entry that is added.
 ##
@@ -35,6 +38,7 @@ var _ghost_models: Dictionary = {}
 var _shown_id: String = ""
 var _spot := Vector2.ZERO
 var _reason: String = ""
+var _node: ResourceNode = null
 
 
 ## Wires the placement to the player's data and the world. `cfg` is the `placement` tuning block.
@@ -56,9 +60,28 @@ func setup(player: Player, terrain: Terrain, habitat: Habitat, terraform: Terraf
 
 
 func _on_machine_added(entry: Dictionary) -> void:
+	claim_node(entry)
 	var machine := Machine.new()
 	add_child(machine)
 	machine.setup(entry, _terrain.height_at(entry["x"], entry["z"]), growth, start_age)
+
+
+## Marks the free resource node under a node-only machine's `entry` as occupied (none when the
+## entry is not node-only or no free node's dome covers its centre).
+func claim_node(entry: Dictionary) -> void:
+	if not _player.recipes.on_node(entry["id"]):
+		return
+	var node := _node_at(Vector2(entry["x"], entry["z"]))
+	if node != null:
+		node.occupied = true
+
+
+## The free node whose dome covers `at`, or null.
+func _node_at(at: Vector2) -> ResourceNode:
+	var node := ResourceNode.nearest(get_tree(), at, INF, true)
+	if node != null and Vector2(node.global_position.x, node.global_position.z).distance_to(at) <= node.dome_radius:
+		return node
+	return null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -89,6 +112,9 @@ func _process(_delta: float) -> void:
 		return
 	var grid: float = _cfg["grid"]
 	_spot = Vector2(roundf(hit.x / grid) * grid, roundf(hit.z / grid) * grid)
+	_node = _node_at(Vector2(hit.x, hit.z)) if _player.recipes.on_node(id) else null
+	if _node != null:
+		_spot = Vector2(_node.global_position.x, _node.global_position.z)
 	_reason = _check(id, origin.distance_to(hit))
 	_show_ghost(id)
 	_show_note(label)
@@ -150,7 +176,11 @@ func _aim_point(origin: Vector3, aim: Vector3) -> Vector3:
 func _check(id: String, distance: float) -> String:
 	if distance > float(_cfg["reach"]):
 		return "too far — step closer"
+	if _player.recipes.on_node(id) and _node == null:
+		return _cfg["off_node_reason"]
 	var half := _machines.size_of(id) * 0.5
+	if _player.recipes.outside_rim(id) and _terrain.inside_rim(_spot.limit_length(maxf(_spot.length() - half * sqrt(2.0), 0.0))):
+		return _cfg["inside_rim_reason"]
 	var low := INF
 	var high := -INF
 	for i in SAMPLES:
@@ -160,7 +190,7 @@ func _check(id: String, distance: float) -> String:
 			var h := _terrain.height_at(x, z)
 			low = minf(low, h)
 			high = maxf(high, h)
-	if high - low > float(_cfg["max_slope_spread"]):
+	if _node == null and high - low > float(_cfg["max_slope_spread"]):
 		return "too steep — find flatter ground"
 	if _habitat.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
 		return "inside the habitat — build outside"
@@ -168,6 +198,8 @@ func _check(id: String, distance: float) -> String:
 		return "overlaps another machine"
 	for node in get_tree().get_nodes_in_group(&"deposits"):
 		var deposit := node as Deposit
+		if deposit == _node:
+			continue
 		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
 		var nearest := Vector2(clampf(at.x, _spot.x - half, _spot.x + half), clampf(at.y, _spot.y - half, _spot.y + half))
 		if nearest.distance_to(at) < deposit.collide_radius:

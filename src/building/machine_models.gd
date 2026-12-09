@@ -1,6 +1,6 @@
 class_name MachineModels
 extends RefCounted
-## Low-poly, flat-shaded models of the 8 machines, centred on their footprint with the ground
+## Low-poly, flat-shaded models of the 11 machines, centred on their footprint with the ground
 ## at y = 0. Palette follows the habitat (white shell, orange trim) with one accent per machine.
 ## Meshes and materials are built once per machine id and shared by every instance.
 ##
@@ -28,6 +28,13 @@ const O2GEN_VENT := Vector3(0.3, 3.55, 0.0)
 const SEEDER_SPOUT := Vector3(0.38, 0.92, 0.0)
 ## Meta key on the nursery's sapling pivots (one Node3D per sapling at its base, in growth order).
 const SAPLING_META := &"sapling"
+## Outpost shelter dome: wall radius in metres and half-width of its doorway (facing +z, through the airlock).
+const SHELTER_RADIUS := 3.0
+const SHELTER_DOOR_HALF_WIDTH := 0.9
+const SHELTER_SEGMENTS := 10
+const SHELTER_RINGS := 4
+const SHELTER_DOOR_RINGS := 2
+const WINDOW_WARM := Color("ffd59a")
 
 static var _parts: Dictionary = {}
 static var _materials: Dictionary = {}
@@ -144,7 +151,88 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 					for part: Dictionary in parts.slice(-2):
 						part["sapling"] = i * 2 + j
 						part["pivot"] = at
+		"power":
+			_box(parts, Vector3(3.2, 0.5, 3.2), Vector3(0.0, -0.05, 0.0), ORANGE)
+			_cyl(parts, 1.1, 1.2, 1.5, Vector3(0.0, 0.95, 0.0), WHITE, 10)
+			_cyl(parts, 1.24, 1.24, 0.14, Vector3(0.0, 0.7, 0.0), ORANGE, 10)
+			_cyl(parts, 0.55, 1.1, 0.45, Vector3(0.0, 1.92, 0.0), SHADE, 10)
+			_cyl(parts, 0.3, 0.3, 0.35, Vector3(0.0, 2.3, 0.0), GREY, 6)
+			_cyl(parts, 0.36, 0.36, 0.08, Vector3(0.0, 2.5, 0.0), ORANGE, 6)
+			for k in 8:
+				var a := float(k) / 8.0 * TAU
+				_box(parts, Vector3(0.7, 1.1, 0.06), Vector3(cos(a) * 1.5, 0.95, -sin(a) * 1.5), DARK, 0.0,
+					Vector3(0.0, rad_to_deg(a), 0.0))
+				_box(parts, Vector3(0.7, 0.06, 0.1), Vector3(cos(a) * 1.5, 1.53, -sin(a) * 1.5), ORANGE, 0.0,
+					Vector3(0.0, rad_to_deg(a), 0.0))
+			for k in 4:
+				var a := (float(k) + 0.5) / 4.0 * TAU
+				_box(parts, Vector3(0.06, 0.12, 0.4), Vector3(cos(a) * 1.13, 1.2, -sin(a) * 1.13), CYAN, 1.5,
+					Vector3(0.0, rad_to_deg(a), 0.0))
+		"sabatier":
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					_box(parts, Vector3(0.7, 0.3, 0.7), Vector3(sx * 3.5, 0.05, sz * 3.5), ORANGE)
+					_cyl(parts, 0.14, 0.14, 2.9, Vector3(sx * 3.5, 1.5, sz * 3.5), GREY, 6)
+			for side in [-1.0, 1.0]:
+				_box(parts, Vector3(7.4, 0.3, 0.5), Vector3(0.0, 3.05, side * 3.5), WHITE)
+				_box(parts, Vector3(0.5, 0.3, 7.4), Vector3(side * 3.5, 3.05, 0.0), WHITE)
+				_cyl(parts, 0.7, 0.7, 4.6, Vector3(0.0, 3.9, side * 3.5), WHITE, 8, 0.0, Vector3(90.0, 0.0, 90.0))
+				_cyl(parts, 0.4, 0.7, 0.3, Vector3(2.45, 3.9, side * 3.5), SHADE, 8, 0.0, Vector3(0.0, 0.0, -90.0))
+				_cyl(parts, 0.4, 0.7, 0.3, Vector3(-2.45, 3.9, side * 3.5), SHADE, 8, 0.0, Vector3(0.0, 0.0, 90.0))
+				for x in [-1.4, 1.4]:
+					_cyl(parts, 0.74, 0.74, 0.14, Vector3(x, 3.9, side * 3.5), ORANGE, 8, 0.0, Vector3(0.0, 0.0, 90.0))
+				_box(parts, Vector3(0.9, 0.1, 0.05), Vector3(0.0, 3.9, side * 4.21), ICE_BLUE, 1.2)
+			_cyl(parts, 0.55, 0.55, 2.2, Vector3(3.5, 4.3, 0.0), WHITE, 8)
+			_cyl(parts, 0.2, 0.55, 0.3, Vector3(3.5, 5.55, 0.0), ORANGE, 8)
+			_cyl(parts, 0.1, 0.1, 1.0, Vector3(3.5, 6.1, 0.0), GREY, 5)
+			_cyl(parts, 0.12, 0.12, 1.9, Vector3(0.0, 2.75, 0.0), GREY, 6)
+			_cyl(parts, 0.3, 0.3, 0.3, Vector3(0.0, 1.8, 0.0), ORANGE, 6)
+			_cyl(parts, 0.09, 0.09, 7.0, Vector3(0.0, 3.6, 0.0), GREY, 5, 0.0, Vector3(90.0, 0.0, 0.0))
+			_cyl(parts, 0.09, 0.09, 3.5, Vector3(1.75, 3.6, 0.0), GREY, 5, 0.0, Vector3(0.0, 0.0, 90.0))
+			_box(parts, Vector3(0.36, 0.36, 0.36), Vector3(0.0, 3.6, 0.0), ORANGE)
+		"shelter":
+			var r := SHELTER_RADIUS
+			_add(parts, _shelter_dome(), Vector3.ZERO, WHITE, 0.0, Vector3.ZERO, true)
+			_cyl(parts, r - 0.1, r - 0.1, 0.08, Vector3(0.0, 0.04, 0.0), GREY, SHELTER_SEGMENTS)
+			var trim_e := float(SHELTER_DOOR_RINGS) / SHELTER_RINGS * PI * 0.5
+			_torus(parts, r * cos(trim_e) - 0.08, r * cos(trim_e) + 0.08, Vector3(0.0, r * sin(trim_e), 0.0), ORANGE)
+			_cyl(parts, 0.06, 0.06, 0.9, Vector3(0.0, r + 0.4, 0.0), GREY, 5)
+			_box(parts, Vector3(0.14, 0.14, 0.14), Vector3(0.0, r + 0.88, 0.0), ORANGE, 1.5)
+			var door_z := r * cos(PI / SHELTER_SEGMENTS)
+			for side in [-1.0, 1.0]:
+				_box(parts, Vector3(0.12, 2.2, 1.5), Vector3(side * (SHELTER_DOOR_HALF_WIDTH + 0.06), 1.1, door_z + 0.65), SHADE)
+				_box(parts, Vector3(0.2, 2.3, 0.2), Vector3(side * (SHELTER_DOOR_HALF_WIDTH + 0.1), 1.15, door_z + 1.4), ORANGE)
+				var a: float = side * deg_to_rad(90.0)
+				_box(parts, Vector3(0.9, 0.5, 0.08), Vector3(sin(a) * 2.66, 1.45, cos(a) * 2.66), WINDOW_WARM, 2.2,
+					Vector3(0.0, rad_to_deg(a), 0.0))
+			_box(parts, Vector3(2.2, 0.14, 1.6), Vector3(0.0, 2.25, door_z + 0.65), WHITE)
+			_box(parts, Vector3(2.2, 0.2, 0.2), Vector3(0.0, 2.35, door_z + 1.4), ORANGE)
+			_box(parts, Vector3(1.6, 0.1, 0.06), Vector3(0.0, 2.0, door_z + 1.45), WINDOW_WARM, 2.2)
 	return parts
+
+
+## The shelter's low-poly hemisphere, flat shaded, open for the doorway on +z: the segment centred
+## on +z is left out of the lowest `SHELTER_DOOR_RINGS` rings.
+static func _shelter_dome() -> ArrayMesh:
+	var r := SHELTER_RADIUS
+	var seg := TAU / SHELTER_SEGMENTS
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in SHELTER_RINGS:
+		var e0 := float(k) / SHELTER_RINGS * PI * 0.5
+		var e1 := float(k + 1) / SHELTER_RINGS * PI * 0.5
+		for i in SHELTER_SEGMENTS:
+			if i == 0 and k < SHELTER_DOOR_RINGS:
+				continue
+			var a0 := (i - 0.5) * seg
+			var a1 := (i + 0.5) * seg
+			var p00 := Vector3(sin(a0) * cos(e0), sin(e0), cos(a0) * cos(e0)) * r
+			var p10 := Vector3(sin(a1) * cos(e0), sin(e0), cos(a1) * cos(e0)) * r
+			var p01 := Vector3(sin(a0) * cos(e1), sin(e1), cos(a0) * cos(e1)) * r
+			var p11 := Vector3(sin(a1) * cos(e1), sin(e1), cos(a1) * cos(e1)) * r
+			for v in [p00, p01, p10, p10, p01, p11]:
+				st.add_vertex(v)
+	return st.commit()
 
 
 static func _box(parts: Array[Dictionary], size: Vector3, at: Vector3, color: Color,
@@ -176,12 +264,14 @@ static func _torus(parts: Array[Dictionary], inner: float, outer: float, at: Vec
 
 
 static func _add(parts: Array[Dictionary], mesh: Mesh, at: Vector3, color: Color, glow: float,
-		rot_deg: Vector3) -> void:
-	var key := "%s/%s" % [color.to_html(true), glow]
+		rot_deg: Vector3, double_sided: bool = false) -> void:
+	var key := "%s/%s/%s" % [color.to_html(true), glow, double_sided]
 	if not _materials.has(key):
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = 0.85
+		if double_sided:
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		if color.a < 1.0:
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.cull_mode = BaseMaterial3D.CULL_BACK

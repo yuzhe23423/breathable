@@ -3,6 +3,8 @@ extends RefCounted
 ## The placed machines as plain data: a list of {id, x, z} dictionaries on the ground plane.
 ## Machine nodes are built from these entries, and the overlap and field checks read them.
 ## Footprints are square, in grid cells; yaw is not stored because machines are never rotated.
+## An entry may also carry `running` (false while the machine is idle); `PowerGrid` writes it for
+## Sabatier plants and `Terraform` adds no rate for an entry whose `running` is false.
 ##
 ## Implements: design/game-brief.md (Features item 4).
 

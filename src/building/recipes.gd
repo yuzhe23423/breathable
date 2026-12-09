@@ -37,6 +37,16 @@ func label_of(id: String) -> String:
 	return _entries[id]["label"]
 
 
+## True when the recipe's machine may only stand on a free resource node (`on_node` in its entry).
+func on_node(id: String) -> bool:
+	return _entries[id].get("on_node", false)
+
+
+## True when the recipe's machine may only stand outside the crater rim (`outside_rim` in its entry).
+func outside_rim(id: String) -> bool:
+	return _entries[id].get("outside_rim", false)
+
+
 ## Terraform percent at which a recipe unlocks.
 func unlock_percent(id: String) -> float:
 	return _entries[id]["unlock_percent"]
