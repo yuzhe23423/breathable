@@ -1,0 +1,12 @@
+Reviewed-Content-Hash: src/building/recipes.gd 27e60f9f572919b413ecd6e563c9edcab00dd579
+Reviewed-Content-Hash: src/building/placement.gd 22d80a00da177adb198269940f31bcc3c577a76b
+Reviewed-Content-Hash: src/building/machine_models.gd 6aac0dd299b2cee04492308867af3711e52e0178
+Reviewed-Content-Hash: src/building/machine.gd 571e180065ee493f4860ee600eaef0600ff88edd
+Reviewed-Content-Hash: src/player/player.gd 846359f6fd142857d4af444258f2a7cbecbf37a5
+Reviewed-Content-Hash: src/player/respawn.gd bf07592de31be681212a7278d13544e117613d93
+Reviewed-Content-Hash: src/ui/build_menu.gd 7fca4ffe38f6666471f590b151d8950c91de48ee
+Reviewed-Content-Hash: src/world/terrain.gd 739324d0bbace52711a791da5826974240d9a5fe
+Reviewed-Content-Hash: src/world/dust_storm.gd 18b75155a3393634f124780da15ee139ddd49ef2
+Reviewed-Content-Hash: src/world/crater.gd b7e87b423c832b12718fc7d584ef609514ec9b0b
+Reviewed-Content-Hash: src/data/tuning.json 42affe67f0dce1cc9a694b12826cdab26d5129b1
+Reviewed-Content-Hash: project.godot cd330eb16044a1a5d68ba01a84f24e81d1089f09

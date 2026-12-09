@@ -70,6 +70,8 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 		_add_hiss()
 	elif id == "seeder":
 		_add_spray(growth["seeder"])
+	elif id == "shelter":
+		_add_lamp()
 	elif id == "nursery":
 		for child: Node in model.get_children():
 			if child.has_meta(MachineModels.SAPLING_META):
@@ -79,6 +81,16 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 		_age = age
 		_grow_saplings()
 	set_process(not _saplings.is_empty())
+
+
+## Warm light under the shelter dome, so the inside reads lit through the windows and the doorway.
+func _add_lamp() -> void:
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0.0, MachineModels.SHELTER_RADIUS * 0.7, 0.0)
+	lamp.light_color = MachineModels.WINDOW_WARM
+	lamp.light_energy = 0.9
+	lamp.omni_range = MachineModels.SHELTER_RADIUS * 1.6
+	add_child(lamp)
 
 
 ## Every mesh of `node` draws the shared dust layer over its own material.

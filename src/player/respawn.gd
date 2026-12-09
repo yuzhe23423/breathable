@@ -2,7 +2,8 @@ class_name Respawn
 extends Node
 ## Death and the next suit unit. When oxygen or warmth reaches 0 the player's input locks, the
 ## visor shows "signal lost", the carried load drops as a cache where the player fell, and after
-## the delay a new unit wakes in the airlock cradle with full needs. Walking back to the cache picks
+## the delay a new unit wakes with full needs and its equipment at the shelter nearest where the last
+## one fell: the habitat's airlock cradle, or the centre of a built outpost shelter. Walking back to the cache picks
 ## the load up again. Nothing else in the run changes. Owns the unit number and the cache as plain
 ## data; the cache prop and its HUD marker only show it.
 ##
@@ -10,7 +11,7 @@ extends Node
 
 ## Emitted when the player's oxygen or warmth reaches 0.
 signal unit_died(unit: int)
-## Emitted when the next unit wakes in the cradle.
+## Emitted when the next unit wakes.
 signal unit_respawned(unit: int)
 ## Emitted when the player walks into the cache and takes its load back.
 signal cache_recovered(counts: Dictionary)
@@ -27,12 +28,15 @@ var is_dead: bool = false
 var cache_position: Vector3 = Vector3.ZERO
 ## Material counts in the cache by deposit type; empty when there is no cache.
 var cache_counts: Dictionary = {}
+## Recipe id of the outpost shelter; built ones are wake points alongside the habitat.
+var shelter_id: String = ""
 
 var _player: Player
 var _signal_lost: SignalLost
 var _delay: float
 var _pickup_radius: float
 var _cache: Cache
+var _fell_at := Vector2.ZERO
 
 
 ## Reads the `death` tuning block and adds the signal-lost overlay to the player's HUD layer.
@@ -73,6 +77,7 @@ func _process(_delta: float) -> void:
 
 func _die() -> void:
 	is_dead = true
+	_fell_at = Vector2(_player.position.x, _player.position.z)
 	_player.set_input_locked(true)
 	var dropped := {}
 	for type: String in _player.carried:
@@ -89,10 +94,23 @@ func _die() -> void:
 
 func _wake() -> void:
 	unit_number += 1
-	_player.wake()
+	_player.wake(nearest_shelter(_fell_at))
 	is_dead = false
 	_player.hud.show_message(ONLINE_FORMAT % unit_number)
 	unit_respawned.emit(unit_number)
+
+
+## Ground position (x, z) of the built outpost shelter nearest `at`, or Vector2.INF when the habitat
+## (at the origin) is at least as near.
+func nearest_shelter(at: Vector2) -> Vector2:
+	var best := Vector2.INF
+	var best_distance := at.length()
+	for entry: Dictionary in _player.machines.list:
+		var centre := Vector2(entry["x"], entry["z"])
+		if entry["id"] == shelter_id and centre.distance_to(at) < best_distance:
+			best = centre
+			best_distance = centre.distance_to(at)
+	return best
 
 
 func _recover() -> void:
