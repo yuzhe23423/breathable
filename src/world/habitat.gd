@@ -1,9 +1,10 @@
 class_name Habitat
 extends Node3D
 ## White habitat dome with orange trim and a door facing +z, plus the airlock cradle
-## the player wakes in. Built from code so its size comes from tuning.json.
+## the player wakes in and the crew bunks along the wall. Built from code so its size
+## comes from tuning.json.
 ##
-## Implements: design/game-brief.md (First minute: wake in the habitat airlock).
+## Implements: design/game-brief.md (First minute: wake in the habitat airlock; Features 10: empty bunks).
 
 const SEGMENTS := 48
 const RINGS := 10
@@ -18,14 +19,25 @@ const DISPENSER_RADIUS := 6.2
 const TERMINAL_ANGLE_DEG := -55.0
 const TERMINAL_RADIUS := 6.0
 const TERMINAL_CYAN := Color("7fe8ff")
+## Bunk centres around the wall (0 is -z, the door is at 180), clear of the cradle, dispenser,
+## terminal and the door path; one bunk per nameplate.
+const BUNK_ANGLES_DEG: Array[float] = [-90.0, -116.0, -142.0, 92.0, 118.0]
+const BUNK_RADIUS := 5.9
+const MATTRESS_BLUE := Color("6f7d8c")
+const PLATE_INK := Color("fff1dc")
+const PLATE_HEIGHT := 1.05
+const PLATE_FONT_SIZE := 32
+const PLATE_PIXEL_SIZE := 0.004
 
 var _radius: float
 var _door_gap: float = 0.0
 var _cradle_z: float
+var _plates: Array[Vector3] = []
 
 
-## Builds the dome, floor, door frame and cradle from the `world.habitat` config.
-func setup(cfg: Dictionary) -> void:
+## Builds the dome, floor, door frame, cradle, dispenser, terminal and one bunk per entry of
+## `nameplates` (the bunk's name label) from the `world.habitat` config.
+func setup(cfg: Dictionary, nameplates: Array) -> void:
 	_radius = cfg["radius"]
 	_cradle_z = cfg["cradle_z"]
 	var door_half_width: float = cfg["door_half_width"]
@@ -44,6 +56,8 @@ func setup(cfg: Dictionary) -> void:
 	_add_cradle()
 	_add_dispenser()
 	_add_terminal()
+	for i in nameplates.size():
+		_add_bunk(BUNK_ANGLES_DEG[i], nameplates[i])
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.0, _radius * 0.7, -1.0)
 	lamp.light_color = Color("ffe2b8")
@@ -72,6 +86,11 @@ func dispenser_position() -> Vector3:
 func terminal_position() -> Vector3:
 	var a := deg_to_rad(TERMINAL_ANGLE_DEG)
 	return to_global(Vector3(sin(a), 0.0, -cos(a)) * TERMINAL_RADIUS)
+
+
+## World positions of the bunk nameplates.
+func nameplate_positions() -> Array[Vector3]:
+	return _plates
 
 
 ## Keeps a body (xz position `p`, previous position `prev`) out of the dome wall;
@@ -235,6 +254,38 @@ func _add_terminal() -> void:
 	glow.emission = TERMINAL_CYAN
 	screen_mesh.material_override = glow
 	screen_pivot.add_child(screen_mesh)
+
+
+## A low-poly bunk along the wall at `angle_deg` with a headboard nameplate facing the room.
+func _add_bunk(angle_deg: float, nameplate: String) -> void:
+	var a := deg_to_rad(angle_deg)
+	var stand := Node3D.new()
+	stand.position = Vector3(sin(a), 0.0, -cos(a)) * BUNK_RADIUS
+	stand.rotation.y = atan2(-stand.position.x, -stand.position.z)
+	add_child(stand)
+	var frame := BoxMesh.new()
+	frame.size = Vector3(2.0, 0.35, 0.9)
+	_add_part(FlatMesh.flatten(frame), Vector3(0.0, 0.2, 0.0), DISPENSER_GREY, stand)
+	var mattress := BoxMesh.new()
+	mattress.size = Vector3(1.9, 0.14, 0.8)
+	_add_part(FlatMesh.flatten(mattress), Vector3(0.0, 0.44, 0.02), MATTRESS_BLUE, stand)
+	var pillow := BoxMesh.new()
+	pillow.size = Vector3(0.4, 0.1, 0.6)
+	_add_part(FlatMesh.flatten(pillow), Vector3(-0.7, 0.56, 0.02), DOME_WHITE, stand)
+	var headboard := BoxMesh.new()
+	headboard.size = Vector3(2.0, 1.3, 0.08)
+	_add_part(FlatMesh.flatten(headboard), Vector3(0.0, 0.65, -0.49), TRIM_ORANGE, stand)
+	var plate := BoxMesh.new()
+	plate.size = Vector3(0.9, 0.2, 0.03)
+	_add_part(FlatMesh.flatten(plate), Vector3(0.0, PLATE_HEIGHT, -0.435), CRADLE_DARK, stand)
+	var label := Label3D.new()
+	label.text = nameplate
+	label.font_size = PLATE_FONT_SIZE
+	label.pixel_size = PLATE_PIXEL_SIZE
+	label.modulate = PLATE_INK
+	label.position = Vector3(0.0, PLATE_HEIGHT, -0.415)
+	stand.add_child(label)
+	_plates.append(label.global_position)
 
 
 func _add_part(mesh: Mesh, at: Vector3, color: Color, parent: Node3D = self) -> void:

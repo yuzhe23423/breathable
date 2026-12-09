@@ -1,0 +1,6 @@
+{
+  "nameplates": ["VOSS", "OKAFOR", "LINDQVIST", "UNOCCUPIED", "RESERVED"],
+  "refuel_prompt": "E  REFUEL",
+  "refuel_message": "REFUEL COMPLETE – CELL 100%",
+  "fall_format": "IMPACT %.1f m/s · NO DAMAGE"
+}

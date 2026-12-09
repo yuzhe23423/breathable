@@ -1,0 +1,7 @@
+Reviewed-Content-Hash: src/story/clues.gd 021ac3dd0a473a0802ee068e2ea19091f5fa3ed3
+Reviewed-Content-Hash: src/data/clues.json 73fa91587ec6cff9628c048b47b13355f883c31c
+Reviewed-Content-Hash: src/data/tuning.json 08ae9d7af0c87c624bb09f0f0aaae8facf569ee4
+Reviewed-Content-Hash: src/player/player.gd 69e7826d9f1a9e57de8bc726a6c162db4fbb4b6d
+Reviewed-Content-Hash: src/player/player_hud.gd 97725bd343208d720e070dd00e1abd1e1c353e0d
+Reviewed-Content-Hash: src/world/habitat.gd 06ff09f44f25605f982ff6d4f927d751e2178b87
+Reviewed-Content-Hash: src/world/crater.gd f7080ab2488a78cd07d3791b070cc93009c0b116
