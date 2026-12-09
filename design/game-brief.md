@@ -53,7 +53,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] Day/night cycle with cold nights that drain you
 - [x] Death drops carried load; unit count goes up at the airlock
 - [x] 5+ small clues: unit numbers, empty bunks, "refuel" not eat, visor code glitches, surviving a fall that should kill
-- [ ] Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out
+- [x] Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out
 
 ## Your systems
 - terraforming progression · in the slice
