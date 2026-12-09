@@ -57,6 +57,9 @@ var until_next: float
 ## The habitat. While the camera is inside its dome the storm's fog, dust and grit fade out and the
 ## wind is muffled; Warmth and machines are unaffected (the habitat's refill is the shelter).
 var habitat: Habitat
+## Optional `func(p: Vector2) -> bool`, true under any shelter (the habitat or an outpost shelter); when set it
+## replaces the habitat check for the indoor fade.
+var sheltered: Callable
 
 var _cfg: Dictionary
 var _texts: Dictionary
@@ -132,7 +135,7 @@ func setup(cfg: Dictionary, texts: Dictionary, rng: RandomNumberGenerator, visua
 	add_child(_dust)
 
 	add_child(_wall)
-	_wall.setup(cfg["wall"], dust["wind_deg"], camera, visual_rng)
+	_wall.setup(cfg["wall"], dust["wind_deg"], visual_rng)
 	add_child(_wind)
 	_wind.setup(cfg["wind"], visual_rng)
 
@@ -176,7 +179,8 @@ func stop() -> void:
 
 func _process(delta: float) -> void:
 	var cam := _camera.global_position
-	var inside := habitat != null and habitat.contains(Vector2(cam.x, cam.z))
+	var at := Vector2(cam.x, cam.z)
+	var inside: bool = sheltered.call(at) if sheltered.is_valid() else habitat != null and habitat.contains(at)
 	_indoor = move_toward(_indoor, 1.0 if inside else 0.0, delta / float(_cfg["indoor_fade_seconds"]))
 	match _state:
 		State.CALM:

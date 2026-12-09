@@ -1,9 +1,10 @@
 class_name DustWall
 extends Node3D
 ## The storm front on the horizon: a few layers of low-poly, see-through ochre planes curved into an
-## arc upwind of the player, each with a ragged top and a soft fade. The whole wall rises from the
-## ground as the forecast runs out and thins away as the storm's own fog takes over. It follows the
-## camera's position on the ground so it always stands at the horizon. Layout uses the look-only
+## arc upwind of the habitat, each with a ragged top and a soft fade. The whole wall rises from the
+## ground as the forecast runs out and thins away as the storm's own fog takes over. It stands round
+## the map's centre just past the outer boundary (`world.boundary`), at the edge of the walkable
+## land. Layout uses the look-only
 ## generator; the wall ignores scene fog so its colour stays readable at that distance.
 ##
 ## Implements: design/gdd/dust-storms.md (Visual/Audio: Forecast), story 013.
@@ -16,13 +17,10 @@ var _day_color: Color
 var _night_color: Color
 var _material := StandardMaterial3D.new()
 var _alpha: float
-var _camera: Camera3D
 
 
-## `cfg` is the `storm.wall` block; `wind_deg` the storm's wind (the wall stands where it blows from);
-## `camera` is followed on the ground plane.
-func setup(cfg: Dictionary, wind_deg: float, camera: Camera3D, visual_rng: RandomNumberGenerator) -> void:
-	_camera = camera
+## `cfg` is the `storm.wall` block; `wind_deg` the storm's wind (the wall stands where it blows from).
+func setup(cfg: Dictionary, wind_deg: float, visual_rng: RandomNumberGenerator) -> void:
 	_day_color = Color(cfg["color"])
 	_night_color = Color(cfg["night_color"])
 	_alpha = cfg["alpha"]
@@ -69,11 +67,6 @@ func set_state(rise: float, fade: float, daylight: float) -> void:
 	scale.y = maxf(rise, 0.001)
 	_material.albedo_color = _night_color.lerp(_day_color, daylight)
 	_material.albedo_color.a = _alpha * rise * fade
-
-
-func _process(_delta: float) -> void:
-	if visible:
-		global_position = Vector3(_camera.global_position.x, 0.0, _camera.global_position.z)
 
 
 func _mesh_instance(mesh: Mesh) -> void:
