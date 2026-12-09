@@ -29,5 +29,5 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 009 | Death drops load, unit count | Logic | Complete | N/A |
 | 010 | Hidden-robot clues | Integration | Complete | N/A |
 | 011 | Ending: helmet off, decommission | Visual/Feel | Complete | N/A |
-| 012 | Dust storms, thin version | Visual/Feel | Ready | N/A |
+| 012 | Dust storms, thin version | Visual/Feel | Complete | N/A |
 | 013 | Dust storms, built out | Visual/Feel | Ready | N/A |

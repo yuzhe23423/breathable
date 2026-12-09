@@ -27,5 +27,6 @@
     "GREEN: something is growing out here.",
     "BLUE SKY: the sky is not butterscotch any more."
   ],
-  "complete": "TERRAFORM COMPLETE"
+  "complete": "TERRAFORM COMPLETE",
+  "storm": {"header": "STORM FRONT", "body": "Dust coming over the rim. Stay close and stay warm."}
 }
