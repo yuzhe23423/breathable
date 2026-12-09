@@ -47,6 +47,13 @@ var marker_label: String = ""
 var cache_target: Node3D
 ## Text shown beside the cache marker distance.
 var cache_label: String = ""
+## Resource nodes, one marker each while not freed.
+var node_targets: Array[Node3D] = []
+## Text shown beside each node marker distance.
+var node_label: String = ""
+## How many of the nearest resource nodes get a caption (label and distance); the rest show only the
+## diamond, as does a node whose caption would overlap one already drawn.
+var node_captions: int = 2
 ## Camera used to project the marker.
 var camera: Camera3D
 ## The needs shown on the bars.
@@ -63,6 +70,8 @@ var refuel_prompt: bool = false
 var refuel_text: String = ""
 ## Shows the "E  TERMINAL LOG" prompt while true.
 var terminal_prompt: bool = false
+## Prompt to collect a machine's store ("E  COLLECT 3 METHALOX"); blank hides it. `PowerGrid` writes it.
+var collect_prompt: String = ""
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
 var objective_hint: String = ""
 ## Placement status line under the crosshair; blank hides it.
@@ -95,7 +104,7 @@ var _glitch_text: Array[String] = ["", "", ""]
 var _glitch_shift: Array[float] = [0.0, 0.0, 0.0]
 
 
-## Takes the deposit type table so counts show each material's name and colour.
+## Takes the material table (deposit types and made items) so counts show each one's name and colour.
 func setup(types: Dictionary) -> void:
 	for type: String in types:
 		_order.append(type)
@@ -114,10 +123,10 @@ func set_build_menu_open(open: bool) -> void:
 	_build_menu_open = open
 
 
-## Shows `text` on screen for a short time.
-func show_message(text: String) -> void:
+## Shows `text` on screen for `seconds`.
+func show_message(text: String, seconds: float = MESSAGE_SECONDS) -> void:
 	_message = text
-	_message_left = MESSAGE_SECONDS
+	_message_left = seconds
 
 
 func _process(delta: float) -> void:
@@ -142,7 +151,7 @@ func _draw() -> void:
 		draw_line(center + dir * 6.0, center + dir * 12.0, INK, 2.0)
 	var panels: Array[Rect2] = [
 		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, 44.0, COMPASS_HALF_WIDTH * 2.0 + 20.0, 44.0),
-		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + BAR_WIDTH + 14.0, 3.0 * ROW_HEIGHT + 16.0),
+		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + _o2_bar_width() + 14.0, 3.0 * ROW_HEIGHT + 16.0),
 		Rect2(size.x - INSET - 310.0, MARGIN - 26.0, 310.0, 58.0),
 		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0),
 		Rect2(size.x - INSET - CLOCK_WIDTH, MARGIN + 40.0, CLOCK_WIDTH, 34.0)]
@@ -171,14 +180,24 @@ func _draw() -> void:
 		_draw_banner(font, refuel_text, size.y * 0.62, INK)
 	if terminal_prompt:
 		_draw_banner(font, "E  TERMINAL LOG", size.y * 0.62, INK)
+	elif collect_prompt != "":
+		_draw_banner(font, collect_prompt, size.y * 0.62, INK)
 	if placement_note != "":
 		_draw_banner(font, placement_note, size.y * 0.68, CODE_GREEN if placement_ok else REFUSE_RED)
 	if _message_left > 0.0:
 		_draw_banner(font, _message, size.y * 0.55, CODE_GREEN)
 	if camera != null:
-		for marker: Array in [[marker_target, marker_label], [cache_target, cache_label]]:
+		var markers: Array = [[marker_target, marker_label, false], [cache_target, cache_label, false]]
+		var nodes := node_targets.filter(func(node: Node3D) -> bool: return is_instance_valid(node))
+		var from := camera.global_position
+		nodes.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+			return from.distance_squared_to(a.global_position) < from.distance_squared_to(b.global_position))
+		for i in nodes.size():
+			markers.append([nodes[i], node_label if i < node_captions else "", true])
+		var captions: Array[Rect2] = []
+		for marker: Array in markers:
 			if is_instance_valid(marker[0]):
-				_draw_marker(font, panels, marker[0], marker[1])
+				_draw_marker(font, panels, marker[0], marker[1], captions, marker[2])
 
 
 func _draw_compass(font: Font, rect: Rect2) -> void:
@@ -205,8 +224,10 @@ func _draw_needs(font: Font, rect: Rect2) -> void:
 	draw_rect(rect, PANEL)
 	var low := needs != null and needs.is_o2_low()
 	var values: Array[float] = [0.0, 0.0, 0.0]
+	var full: Array[float] = [Needs.MAX, Needs.MAX, Needs.MAX]
 	if needs != null:
 		values = [needs.o2, needs.warmth, needs.hunger]
+		full[0] = needs.o2_max
 	for i in 3:
 		var baseline := rect.position.y + 28.0 + i * ROW_HEIGHT
 		var x := rect.position.x + 14.0
@@ -217,10 +238,16 @@ func _draw_needs(font: Font, rect: Rect2) -> void:
 			color = CODE_GREEN
 			x += _glitch_shift[i]
 		_text(font, Vector2(x, baseline), label, color)
-		var bar := Rect2(rect.position.x + 14.0 + LABEL_WIDTH, baseline - BAR_HEIGHT, BAR_WIDTH, BAR_HEIGHT)
+		var width := _o2_bar_width() if i == 0 else BAR_WIDTH
+		var bar := Rect2(rect.position.x + 14.0 + LABEL_WIDTH, baseline - BAR_HEIGHT, width, BAR_HEIGHT)
 		draw_rect(bar, BAR_BACK)
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * values[i] / Needs.MAX, bar.size.y)), BAR_COLORS[i])
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * values[i] / full[i], bar.size.y)), BAR_COLORS[i])
 		draw_rect(bar, INK, false, 1.5)
+
+
+## Width of the oxygen bar: `BAR_WIDTH` per `Needs.MAX` of capacity, so a bigger tank draws a longer bar.
+func _o2_bar_width() -> float:
+	return BAR_WIDTH * (needs.o2_max if needs != null else Needs.MAX) / Needs.MAX
 
 
 func _draw_terraform(font: Font, rect: Rect2) -> void:
@@ -273,7 +300,9 @@ func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:
 	return rect
 
 
-func _draw_marker(font: Font, panels: Array[Rect2], target: Node3D, label: String) -> void:
+# `captions` collects the caption boxes drawn so far; with `yields` the caption is dropped where it
+# would overlap one of them.
+func _draw_marker(font: Font, panels: Array[Rect2], target: Node3D, label: String, captions: Array[Rect2], yields: bool) -> void:
 	var world := target.global_position + Vector3.UP * 5.0
 	var screen := camera.unproject_position(world)
 	var center := size * 0.5
@@ -282,20 +311,28 @@ func _draw_marker(font: Font, panels: Array[Rect2], target: Node3D, label: Strin
 	var limit_min := Vector2(MARGIN, MARGIN)
 	var limit_max := size - Vector2(MARGIN, MARGIN)
 	screen = screen.clamp(limit_min, limit_max)
+	var meters := camera.global_position.distance_to(target.global_position)
+	# An empty label draws the diamond alone.
+	var text := "" if label == "" else "%s  %d m" % [label, roundi(meters)]
+	var caption := 0.0 if text == "" else 22.0
+	var half := MARKER_SIZE if text == "" else maxf(60.0, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x * 0.5 + 4.0)
 	# Slide the marker (diamond plus its caption) out of any panel it overlaps, by the shortest way.
 	for panel in panels:
-		var box := Rect2(screen + Vector2(-60.0, -MARKER_SIZE), Vector2(120.0, MARKER_SIZE * 2.0 + 22.0))
+		var box := Rect2(screen + Vector2(-half, -MARKER_SIZE), Vector2(half * 2.0, MARKER_SIZE * 2.0 + caption))
 		if not box.intersects(panel):
 			continue
 		var pushes: Array[Vector2] = [
 			Vector2(panel.position.x - box.end.x, 0.0), Vector2(panel.end.x - box.position.x, 0.0),
 			Vector2(0.0, panel.position.y - box.end.y), Vector2(0.0, panel.end.y - box.position.y)]
 		pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
-		screen = (screen + pushes[0]).clamp(Vector2(60.0, MARKER_SIZE), size - Vector2(60.0, MARKER_SIZE + 22.0))
+		screen = (screen + pushes[0]).clamp(Vector2(half, MARKER_SIZE), size - Vector2(half, MARKER_SIZE + caption))
 	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
-	var meters := camera.global_position.distance_to(target.global_position)
-	var text := "%s  %d m" % [label, roundi(meters)]
-	_text(font, screen + Vector2(-60.0, MARKER_SIZE + 22.0), text, INK, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
+	var box := Rect2(screen + Vector2(-half, MARKER_SIZE), Vector2(half * 2.0, caption))
+	if yields and captions.any(func(other: Rect2) -> bool: return other.intersects(box)):
+		text = ""
+	if text != "":
+		captions.append(box)
+		_text(font, screen + Vector2(-half, MARKER_SIZE + caption), text, INK, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0)
 
 
 func _text(font: Font, at: Vector2, text: String, color: Color = INK,
