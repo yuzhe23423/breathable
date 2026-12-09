@@ -1,0 +1,8 @@
+Reviewed-Content-Hash: src/player/equipment.gd 41208a11bbb25b99eb55f03f61de1a89fc4821b3
+Reviewed-Content-Hash: src/player/player.gd 419cd2f7061ff5b2bdb82087885b4a152446ff43
+Reviewed-Content-Hash: src/player/needs.gd 774fd0991a3308a1b5c2a1e8cae4b3898b94c2b2
+Reviewed-Content-Hash: src/player/player_hud.gd 533b2c5bfc73bfb18a8411066d6912b71acfe16a
+Reviewed-Content-Hash: src/ui/build_menu.gd b776a867435d87a393b075aedd3e62a88f8f4c87
+Reviewed-Content-Hash: src/world/crater.gd 8d1b3c65ae1656776db4b0dabeec31c6c22a3989
+Reviewed-Content-Hash: src/data/tuning.json 9d31f6d6d22962dc8a546e732b8e185e82399d05
+Reviewed-Content-Hash: src/data/toast_notes.json 95af4b679d9d7865709eb09cee35b15967ef353c
