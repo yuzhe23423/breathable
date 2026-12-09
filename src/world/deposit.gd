@@ -1,6 +1,6 @@
 class_name Deposit
 extends Node3D
-## A minable deposit (ice, iron, rock or sulfur). Each chip removes one unit and
+## A minable deposit (ice, iron, rock, sulfur or glacier ice). Each chip removes one unit and
 ## shrinks it; when the last unit goes it announces `mined_out` and is removed
 ## (`DepositRespawn` brings a new one back elsewhere in its area).
 ##
@@ -13,7 +13,7 @@ const MIN_SCALE := 0.55
 const PUNCH_SCALE := 1.15
 const PUNCH_TIME := 0.15
 
-## Deposit kind: "ice", "iron", "rock" or "sulfur".
+## Deposit kind: "ice", "iron", "rock", "sulfur" or "deep_ice".
 var type: String
 ## Units still inside.
 var units: int
@@ -50,6 +50,8 @@ func setup(deposit_type: String, cfg: Dictionary, visual_rng: RandomNumberGenera
 			_build_blobs(visual_rng, 2, 0.5, 1.0)
 		"sulfur":
 			_build_sulfur(visual_rng)
+		"deep_ice":
+			_build_deep_ice(visual_rng)
 	rotation.y = visual_rng.randf() * TAU
 
 
@@ -68,6 +70,13 @@ func ray_distance(origin: Vector3, direction: Vector3) -> float:
 	if off_sq > pick_radius * pick_radius:
 		return -1.0
 	return along - sqrt(pick_radius * pick_radius - off_sq)
+
+
+## One mining stroke of `seconds` (the mining interval). Returns true when it frees a unit for the
+## player; a normal deposit gives one unit per stroke.
+func strike(_seconds: float) -> bool:
+	chip()
+	return true
 
 
 ## Removes one unit. Returns true when that emptied the deposit (it then frees itself).
@@ -117,6 +126,25 @@ func _build_ice(rng: RandomNumberGenerator) -> void:
 		var tilt := Vector3(rng.randf_range(-0.25, 0.25), 0.0, rng.randf_range(-0.25, 0.25))
 		var tint := color.lerp(Color.WHITE, rng.randf_range(0.0, 0.5))
 		_add_mesh(cone, tint, 0.15, offset + Vector3.UP * (cone.height * 0.5 - 0.1), tilt)
+
+
+## Broken slabs of clean white-blue glacier ice on a dark base, like the scarp band it is dug from.
+func _build_deep_ice(rng: RandomNumberGenerator) -> void:
+	var base := CylinderMesh.new()
+	base.bottom_radius = 0.85
+	base.top_radius = 0.6
+	base.height = 0.35
+	base.radial_segments = 6
+	base.rings = 1
+	_add_mesh(base, color.darkened(0.55), 0.0, Vector3.UP * 0.1)
+	for i in 4:
+		var slab := BoxMesh.new()
+		slab.size = Vector3(rng.randf_range(0.4, 0.6), rng.randf_range(0.8, 1.5), rng.randf_range(0.28, 0.42))
+		var angle := i * TAU / 4.0 + rng.randf() * 0.5
+		var offset := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.15, 0.4)
+		var tilt := Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+		var tint := color.lerp(Color.WHITE, rng.randf_range(0.25, 0.7))
+		_add_mesh(slab, tint, 0.4, offset + Vector3.UP * (slab.size.y * 0.5 + 0.05), tilt)
 
 
 func _build_blobs(rng: RandomNumberGenerator, count: int, size: float, spread: float) -> void:

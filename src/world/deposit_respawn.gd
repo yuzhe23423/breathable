@@ -9,8 +9,11 @@ extends Node
 
 const PLACE_TRIES := 400
 
-## Seconds from a deposit running out to its replacement appearing.
+## Seconds from a deposit running out to its replacement appearing, for areas without their own
+## `respawn_seconds`.
 var delay: float
+## When >= 0, replaces every area's delay (debug arg); -1.0 leaves the tuning values in force.
+var delay_override: float = -1.0
 ## Placed machines a new deposit must keep clear of; null until the player exists.
 var machines: Machines
 
@@ -38,13 +41,15 @@ func fill(area: Dictionary) -> void:
 			track(_spawn.call(area["type"], spot), area)
 
 
-## Makes `deposit` come back in `area` (x, z, radius, optional inner_radius, type) once mined out.
+## Makes `deposit` come back in `area` (x, z, radius, optional inner_radius and respawn_seconds,
+## type) once mined out.
 func track(deposit: Deposit, area: Dictionary) -> void:
 	deposit.mined_out.connect(_on_mined_out.bind(area))
 
 
 func _on_mined_out(area: Dictionary) -> void:
-	get_tree().create_timer(delay, false).timeout.connect(_respawn.bind(area))
+	var wait := delay_override if delay_override >= 0.0 else float(area.get("respawn_seconds", delay))
+	get_tree().create_timer(wait, false).timeout.connect(_respawn.bind(area))
 
 
 ## With no free spot right now (the area is crowded with machines), it tries again after another delay.
