@@ -40,5 +40,26 @@
     "sizes": {"light": "LIGHT", "normal": "NORMAL", "heavy": "HEAVY"},
     "line_forecast": "STORM IN %s \u00b7 %s",
     "line_active": "STORM \u00b7 %s"
+  },
+  "equipment": {
+    "boots": "ACTUATOR PACKAGE INSTALLED",
+    "tank": "COOLANT RESERVOIR EXPANDED",
+    "jetpack": "THRUSTER MODULE INSTALLED"
+  },
+  "north_cap": {
+    "header": "EREBUS MONTES",
+    "body": "Glacier ice under the dust. The wind bites up here."
+  },
+  "amazonis_planitia": {
+    "header": "AMAZONIS PLANITIA",
+    "body": "Smooth young lava plains, iron-rich basalt. Olympus Mons on the horizon."
+  },
+  "phlegra_montes": {
+    "header": "PHLEGRA MONTES",
+    "body": "Dark, rust-stained massifs. Buried glaciers fill the aprons, ice a metre down."
+  },
+  "home": {
+    "header": "ARCADIA PLANITIA",
+    "body": "Home crater. Shallow ice under the plains."
   }
 }

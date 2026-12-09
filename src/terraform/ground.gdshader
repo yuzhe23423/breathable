@@ -2,6 +2,8 @@ shader_type spatial;
 // Crater ground: baked vertex colours (authored as sRGB hex) with a moss tint mixed in by a
 // uniform, so the mesh is never rebuilt. Faces turn green one by one as `moss` rises 0..1, and
 // faces inside a growing patch around a greening machine (`patches`: x, z, radius) turn green too.
+// Frosted cap faces carry 1 - frost in the vertex alpha: as `cap_thaw` rises 0..1 their frost thins
+// face by face to `thaw_color`, and moss takes them more slowly (`cap_moss_scale`).
 
 uniform float moss : hint_range(0.0, 1.0) = 0.0;
 uniform float moss_strength : hint_range(0.0, 1.0) = 0.85;
@@ -11,10 +13,18 @@ uniform vec3 moss_light : source_color = vec3(0.53, 0.66, 0.3);
 uniform vec4 patches[32];
 uniform int patch_count = 0;
 uniform float patch_strength : hint_range(0.0, 1.0) = 0.9;
+uniform float cap_thaw : hint_range(0.0, 1.0) = 0.0;
+uniform float thaw_strength : hint_range(0.0, 1.0) = 0.75;
+uniform vec3 thaw_color : source_color = vec3(0.16, 0.24, 0.29);
+uniform float cap_moss_scale : hint_range(0.0, 1.0) = 0.5;
+// Plains lava-flow hollows carry their depth (0..1) in UV.x: they wet with `cap_thaw` like frost and
+// take moss early as `hollow_moss` rises 0..1.
+uniform float hollow_moss : hint_range(0.0, 1.0) = 0.0;
 
 varying flat float v_patch;
 varying flat vec2 v_cell;
 varying float v_up;
+varying float v_hollow;
 
 // Same transfer curve StandardMaterial3D.vertex_color_is_srgb applies.
 vec3 srgb_to_linear(vec3 c) {
@@ -28,11 +38,16 @@ void vertex() {
 	v_patch = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 	v_cell = p;
 	v_up = NORMAL.y;
+	v_hollow = UV.x;
 }
 
 void fragment() {
 	vec3 base = srgb_to_linear(COLOR.rgb);
-	float covered = clamp((moss - v_patch * 0.6) / 0.4, 0.0, 1.0);
+	float frost = 1.0 - COLOR.a;
+	float thawed = clamp((cap_thaw - v_patch * 0.6) / 0.4, 0.0, 1.0);
+	base = mix(base, thaw_color, max(frost, v_hollow) * thawed * thaw_strength);
+	float covered = clamp((moss - v_patch * 0.6) / 0.4, 0.0, 1.0) * mix(1.0, cap_moss_scale, frost);
+	covered = max(covered, v_hollow * clamp((hollow_moss - v_patch * 0.6) / 0.4, 0.0, 1.0));
 	// Per-face position and jitter keep the patch edge ragged and low-poly.
 	float patched = 0.0;
 	for (int i = 0; i < patch_count; i++) {

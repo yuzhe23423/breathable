@@ -2,16 +2,18 @@ class_name Needs
 extends RefCounted
 ## The player's three needs (shown as oxygen, warmth and hunger). Pure state and rates;
 ## rates come from the `needs` block of tuning.json and the night drains from the `day` block.
-## Values clamp to 0..MAX; `Respawn` ends the unit when oxygen or warmth reaches 0.
+## Values clamp to 0..MAX (oxygen to 0..`o2_max`); `Respawn` ends the unit when oxygen or warmth reaches 0.
 ##
 ## Implements: design/game-brief.md (Features 2, Challenge).
 
-## Full value of every need.
+## Full value of every need, and the oxygen capacity before the bigger tank.
 const MAX := 100.0
 
 var o2: float = MAX
 var warmth: float = MAX
 var hunger: float = MAX
+## Oxygen capacity; the bigger tank raises it. Warmth and hunger stay at `MAX`.
+var o2_max: float = MAX
 ## Reach, in metres, of the nutrient dispenser.
 var dispenser_range: float
 ## Radius, in metres, around an oxygen generator inside which oxygen refills.
@@ -28,6 +30,9 @@ var night: float = 0.0
 var storm: float = 0.0
 ## Warmth drain multiplier at full storm (the storm size's `warmth_mult`, set by `DustStorm`).
 var storm_warmth_mult: float = 1.0
+## Warmth drain multiplier of the region the player stands in (a mountain region's wind-swept cold);
+## each region's `NorthCap` writes it on the way in and out. Stacks with night and storm.
+var region_warmth_mult: float = 1.0
 
 var _o2_drain: float
 var _o2_sprint_mult: float
@@ -67,7 +72,7 @@ func _init(cfg: Dictionary, day: Dictionary) -> void:
 ## Advances the needs by `delta` seconds. Oxygen refills inside the habitat and drains
 ## outdoors (faster when sprinting, at night or when hunger is empty); hunger always drains.
 ## Inside an oxygen generator's field oxygen refills instead of draining. Warmth refills inside
-## the habitat or a heater's field and otherwise drains, much faster at night and in a storm.
+## the habitat or a heater's field and otherwise drains, much faster at night and in a storm, and faster on the cap.
 func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = false, in_heat_field: bool = false) -> void:
 	if indoors:
 		o2 += _o2_refill_hab * delta
@@ -86,11 +91,11 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 	elif in_heat_field:
 		warmth += _heater_refill * delta
 	else:
-		warmth -= lerpf(_warmth_drain_day, _warmth_drain_night, night) * lerpf(1.0, storm_warmth_mult, storm) \
+		warmth -= lerpf(_warmth_drain_day, _warmth_drain_night, night) * lerpf(1.0, storm_warmth_mult, storm) * region_warmth_mult \
 			* drain_factor() * delta
 	hunger -= _hunger_drain * delta
 	warmth = clampf(warmth, 0.0, MAX)
-	o2 = clampf(o2, 0.0, MAX)
+	o2 = clampf(o2, 0.0, o2_max)
 	hunger = clampf(hunger, 0.0, MAX)
 
 
@@ -106,7 +111,7 @@ func refuel() -> void:
 
 ## Refills every need to full (a fresh suit unit).
 func refill() -> void:
-	o2 = MAX
+	o2 = o2_max
 	warmth = MAX
 	hunger = MAX
 
