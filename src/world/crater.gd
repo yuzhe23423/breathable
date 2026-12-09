@@ -20,7 +20,7 @@ const SCREENS_LAYER := 10
 const REQUIRED_KEYS := {
 	"player": ["walk_speed", "sprint_multiplier", "jump_speed", "gravity", "ground_accel", "air_accel",
 		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
-		"mouse_sensitivity", "play_radius"],
+		"mouse_sensitivity"],
 	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_hab", "hunger_drain",
 		"o2_low_threshold", "dispenser_range", "o2gen_refill", "o2gen_radius", "heater_refill", "heater_radius",
 			"stage_relief", "warmth_refill_hab"],
@@ -28,12 +28,15 @@ const REQUIRED_KEYS := {
 		"drain_ramp", "sky_fade", "sun_fade", "look_epsilon", "night", "dusk_sun", "dusk_mix", "stars", "moon_distance",
 		"moons", "lamp"],
 	"death": ["signal_lost_seconds", "first_respawn_unit", "pickup_radius"],
+	"shelter": ["recipe", "radius"],
 	"clues": ["fall_speed", "look_range", "look_angle_deg"],
-	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost"],
+	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost", "off_node_reason",
+		"inside_rim_reason"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
-	"deposits": ["types", "min_spacing", "fixed", "areas", "ring", "respawn_seconds"],
-	"world": ["terrain_seed", "extent", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
-		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog"],
+	"deposits": ["types", "min_spacing", "fixed", "areas", "ring", "respawn_seconds", "nodes"],
+	"world": ["terrain_seed", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
+		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog", "regions",
+		"rim_shape", "highlands", "boundary"],
 	"recipes": ["cost_growth", "where_found", "list"],
 	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
 	"terraform": ["rates", "resistance", "stage_thresholds", "stage_names", "milestone_step", "look_epsilon",
@@ -43,10 +46,34 @@ const REQUIRED_KEYS := {
 		"camera", "head_hidden_below", "texts", "type_speed", "text_fade", "landers", "lander_height", "glow_fade",
 		"dust_height", "dust_fade", "dust_spread", "eyes_dim", "eye_energy", "slump", "hold_arm_deg", "slump_arm_deg",
 		"slump_head_deg", "slump_roll_deg", "slump_lean_deg", "helmet_turn_deg", "fade"],
+	"north_cap": NorthCap.KEYS,
+	"items": [],
+	"power": PowerGrid.KEYS,
+	"equipment": Equipment.KEYS,
 	"title": ["orbit_radius", "orbit_height", "orbit_seconds", "look_height"],
 	"storm": ["first_after", "interval", "forecast_seconds", "clearing_seconds", "ramp_seconds", "forecast_fog",
 		"machine_rate_mult", "indoor_fade_seconds", "indoor_wind", "fog_color", "sky_affect", "sizes", "dust", "wall", "machine_tint", "grit", "wind"],
 }
+const REGION_KEYS := ["id", "kind", "toast", "warmth_mult", "cap_x", "cap_z", "cap_radius", "cap_blend",
+	"cap_height", "cap_relief", "pass_start", "pass_end", "pass_half_width", "pass_wall", "cap_blend_in", "cap_warp", "cap_swell",
+	"cap_dither"]
+## Keys of `world.rim_shape` (the rim crest's wander, gaps and outcrops), each of its `gaps`,
+## `world.highlands` (the ground outside the rim) and `world.boundary` (the map's edge and ground pieces).
+const RIM_KEYS := ["radius_wobble", "height_wobble", "frequency", "region_clear", "gap_shoulder_deg", "gap_jitter_deg",
+	"gaps", "outcrop_height", "outcrop_frequency", "outcrop_threshold", "outcrop_sharpness", "outcrop_reach"]
+const GAP_KEYS := ["deg", "half_width_deg", "depth"]
+const HIGHLAND_KEYS := ["height", "amplitude", "fall", "frequency", "octaves", "warp", "warp_frequency"]
+const BOUNDARY_KEYS := ["radius", "rise_start", "rise_height", "mesh_half", "fine_half", "coarse_cell"]
+const ICE_KEYS := ["apron_reach", "apron_height", "apron_warp", "flow_count", "flow_height", "scarp_height",
+	"scarp_width", "ice_band", "knob_frequency", "knob_height", "colors", "cliffs", "outline_noise", "outline_frequency",
+	"apron_sprawl", "band_gaps"]
+const ICE_COLOR_KEYS := ["dust", "furrow", "rock", "rock_light", "ice", "ice_blue"]
+## Keys of a plains region's `plains` look block, its colours and its `moss` range.
+const PLAINS_KEYS := ["lobe_frequency", "lobe_warp", "lobe_overlap", "flow_layers", "front_height", "front_width", "hollow_width",
+	"hollow_depth", "dust_frequency", "dust_stretch", "dust_threshold", "dust_amount", "hollow_dust", "colors", "moss",
+	"puddles", "olympus"]
+const PLAINS_COLOR_KEYS := ["basalt", "basalt_light", "basalt_blue", "front", "dust"]
+const CLIFF_KEYS := ["x", "z", "length", "width", "height", "shape", "angle", "roundness", "skew"]
 const MOSS_KEYS := ["start", "strength", "color_dark", "color_light"]
 const WATER_KEYS := ["visible_from", "color", "alpha", "radius_scale"]
 const SCENERY_KEYS := {
@@ -84,6 +111,7 @@ var _terminal_logs: Dictionary
 var _terraform: Terraform
 var _paint: TerrainPaint
 var _placement: Placement
+var _power_grid: PowerGrid
 var _player: Player
 var _look: WorldLook
 var _day_night: DayNight
@@ -118,6 +146,9 @@ func _ready() -> void:
 	_build_water()
 	_place_deposits()
 	_spawn_player()
+	_place_resource_nodes()
+	for entry: Dictionary in _player.machines.list:
+		_placement.claim_node(entry)
 	_build_screens(load_as == Title.Load.TITLE or (load_as == Title.Load.LAUNCH and (_args.is_empty() or _args.has("--title"))))
 
 
@@ -156,7 +187,14 @@ func _load_tuning() -> bool:
 	if not _tuning["deposits"]["fixed"].any(func(entry: Dictionary) -> bool: return entry["type"] == "ice"):
 		push_error("tuning.json: 'deposits.fixed' needs an ice entry (the first-minute marker target)")
 		return false
-	for type: String in types:
+	if not _validate_resource_nodes():
+		return false
+	if not _validate_deposit_regions():
+		return false
+	if not _validate_items():
+		return false
+	var items: Dictionary = _tuning["items"]
+	for type: String in types.keys() + items.keys():
 		if not _tuning["recipes"]["where_found"].has(type):
 			push_error("tuning.json: missing 'recipes.where_found.%s'" % type)
 			return false
@@ -166,13 +204,423 @@ func _load_tuning() -> bool:
 				push_error("tuning.json: recipe %s missing '%s'" % [entry.get("id", "?"), key])
 				return false
 		for material: String in entry["cost"]:
-			if not types.has(material):
+			if not types.has(material) and not items.has(material):
 				push_error("tuning.json: recipe %s costs unknown material '%s'" % [entry["id"], material])
 				return false
 	if float(_tuning["death"]["signal_lost_seconds"]) <= 0.0 or float(_tuning["death"]["pickup_radius"]) <= 0.0:
 		push_error("tuning.json: death.signal_lost_seconds and death.pickup_radius must be > 0")
 		return false
-	return _validate_terraform() and _validate_scenery() and _validate_day() and _validate_storm() and _load_texts()
+	return _validate_power() and _validate_equipment() and _validate_world() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_storm() and _validate_shelter() and _load_texts()
+
+
+## The shelter's recipe must be a listed outside-the-rim recipe, and its refill radius must be positive and
+## inside the dome wall.
+func _validate_shelter() -> bool:
+	var cfg: Dictionary = _tuning["shelter"]
+	var found := false
+	for entry: Dictionary in _tuning["recipes"]["list"]:
+		if entry["id"] == cfg["recipe"]:
+			found = entry.get("outside_rim", false)
+	if not found:
+		push_error("tuning.json: shelter.recipe '%s' must be a recipe with \"outside_rim\": true" % cfg["recipe"])
+		return false
+	if float(cfg["radius"]) <= 0.0 or float(cfg["radius"]) >= MachineModels.SHELTER_RADIUS:
+		push_error("tuning.json: shelter.radius must be > 0 and < the dome wall (%.1f m)" % MachineModels.SHELTER_RADIUS)
+		return false
+	return true
+
+
+## Equipment needs one entry per `Equipment.IDS` id with a known-material cost, positive effect values, a
+## tank at least the base capacity and a jetpack fuel that is a made item.
+func _validate_equipment() -> bool:
+	var cfg: Dictionary = _tuning["equipment"]
+	var errors: Array[String] = []
+	var ids: Array[String] = []
+	for entry: Dictionary in cfg["list"]:
+		for key: String in Equipment.ENTRY_KEYS:
+			if not entry.has(key):
+				errors.append("entry %s missing '%s'" % [entry.get("id", "?"), key])
+		if not entry.has("id") or not entry.get("cost") is Dictionary:
+			continue
+		ids.append(entry["id"])
+		for material: String in entry["cost"]:
+			if not _tuning["deposits"]["types"].has(material) and not _tuning["items"].has(material):
+				errors.append("%s costs unknown material '%s'" % [entry["id"], material])
+	if ids != Equipment.IDS:
+		errors.append("list must hold exactly %s in that order" % [Equipment.IDS])
+	if not cfg["jetpack"] is Dictionary:
+		errors.append("missing 'jetpack' block")
+	else:
+		for key: String in Equipment.JETPACK_KEYS:
+			if not cfg["jetpack"].has(key):
+				errors.append("missing 'jetpack.%s'" % key)
+		if errors.is_empty():
+			for key: String in ["thrust", "max_seconds", "seconds_per_fuel"]:
+				if float(cfg["jetpack"][key]) <= 0.0:
+					errors.append("jetpack.%s must be > 0" % key)
+			if not _tuning["items"].has(cfg["jetpack"]["fuel"]):
+				errors.append("jetpack.fuel '%s' is not in 'items'" % cfg["jetpack"]["fuel"])
+	if float(cfg["boots_walk_speed"]) <= 0.0 or float(cfg["install_seconds"]) <= 0.0:
+		errors.append("boots_walk_speed and install_seconds must be > 0")
+	if float(cfg["tank_o2_max"]) < Needs.MAX:
+		errors.append("tank_o2_max must be at least %d" % Needs.MAX)
+	if not errors.is_empty():
+		push_error("tuning.json: equipment: " + "; ".join(errors))
+		return false
+	return true
+
+
+## Made items (methalox) need a label and colour and must not share a name with a deposit type.
+func _validate_items() -> bool:
+	for item: String in _tuning["items"]:
+		if _tuning["deposits"]["types"].has(item):
+			push_error("tuning.json: item '%s' is also a deposit type" % item)
+			return false
+		for key: String in ["label", "color"]:
+			if not _tuning["items"][item] is Dictionary or not _tuning["items"][item].has(key):
+				push_error("tuning.json: missing 'items.%s.%s'" % [item, key])
+				return false
+	return true
+
+
+## The power block names a power unit recipe, a node-only plant recipe and a made item, with positive
+## range, slots, interval, store and collect range.
+func _validate_power() -> bool:
+	var cfg: Dictionary = _tuning["power"]
+	var ids: Array = _tuning["recipes"]["list"].map(func(entry: Dictionary) -> String: return entry["id"])
+	if not ids.has(cfg["power_id"]) or not ids.has(cfg["plant_id"]):
+		push_error("tuning.json: power.power_id and power.plant_id must be recipe ids")
+		return false
+	var plant: Dictionary = _tuning["recipes"]["list"][ids.find(cfg["plant_id"])]
+	if not plant.get("on_node", false):
+		push_error("tuning.json: recipe '%s' (power.plant_id) needs \"on_node\": true" % cfg["plant_id"])
+		return false
+	if not _tuning["items"].has(cfg["item"]):
+		push_error("tuning.json: power.item '%s' is not in 'items'" % cfg["item"])
+		return false
+	for key: String in ["radius", "plants_per_unit", "seconds_per_unit", "store_max", "collect_range", "label_font_size"]:
+		if float(cfg[key]) <= 0.0:
+			push_error("tuning.json: power.%s must be > 0" % key)
+			return false
+	return true
+
+
+## Per-area `respawn_seconds` must be > 0, and a type marked `cap_only` (deep ice) may appear
+## only in areas lying wholly inside one region's disc (`world.regions`), never among the fixed
+## deposits (those respawn in the habitat ring).
+func _validate_deposit_regions() -> bool:
+	var deposits: Dictionary = _tuning["deposits"]
+	var errors: Array[String] = []
+	if float(deposits["respawn_seconds"]) <= 0.0:
+		errors.append("deposits.respawn_seconds must be > 0")
+	for type: String in deposits["types"]:
+		if int(deposits["types"][type]["units"]) < 1:
+			errors.append("deposits.types.%s.units must be >= 1" % type)
+	for entry: Dictionary in deposits["fixed"]:
+		if deposits["types"][entry["type"]].get("cap_only", false):
+			errors.append("deposits.fixed: '%s' is cap_only and cannot be a fixed deposit" % entry["type"])
+	for area: Dictionary in deposits["areas"]:
+		var area_name: String = area.get("name", "?")
+		if area.has("respawn_seconds") and float(area["respawn_seconds"]) <= 0.0:
+			errors.append("deposits.areas '%s': respawn_seconds must be > 0" % area_name)
+		if int(area["count"]) < 1 or float(area["radius"]) <= 0.0:
+			errors.append("deposits.areas '%s': count must be >= 1 and radius > 0" % area_name)
+		if deposits["types"][area["type"]].get("cap_only", false) and _region_of(area, true) < 0:
+			errors.append("deposits.areas '%s': '%s' is cap_only, so the area must lie wholly inside a region's disc" % [area_name, area["type"]])
+	for error in errors:
+		push_error("tuning.json: " + error)
+	return errors.is_empty()
+
+
+## Index in `world.regions` of the region whose disc holds `area`'s centre (with `whole`, the whole
+## area), or -1 for none (the crater).
+func _region_of(area: Dictionary, whole: bool = false) -> int:
+	var regions: Array = _tuning["world"]["regions"]
+	var centre := Vector2(area["x"], area["z"])
+	for i in regions.size():
+		var reach := centre.distance_to(Vector2(regions[i]["cap_x"], regions[i]["cap_z"])) + (float(area["radius"]) if whole else 0.0)
+		if reach <= float(regions[i]["cap_radius"]):
+			return i
+	return -1
+
+
+## Missing keys of a plains region's `plains` block and its colours, moss, puddles and olympus blocks.
+func _missing_plains_keys(region: Dictionary) -> Array[String]:
+	var prefix := "world.regions '%s'.plains" % region["id"]
+	var missing: Array[String] = []
+	if not region.get("plains") is Dictionary:
+		return [prefix]
+	var plains: Dictionary = region["plains"]
+	for key: String in PLAINS_KEYS:
+		if not plains.has(key):
+			missing.append(prefix + "." + key)
+	if not missing.is_empty():
+		return missing
+	var blocks := {"colors": PLAINS_COLOR_KEYS, "moss": ["from", "to"], "puddles": NorthCap.PUDDLE_KEYS, "olympus": Olympus.KEYS}
+	for block: String in blocks:
+		for key: String in blocks[block]:
+			if not plains[block].has(key):
+				missing.append("%s.%s.%s" % [prefix, block, key])
+	return missing
+
+
+## Range errors in a plains region's `plains` block: walkable flow fronts and hollows, sane noise and
+## dust numbers, puddle and moss ranges, and Olympus Mons wholly outside the region and its blend
+## (so never reachable) yet inside `camera_far`, with flanks gentle enough to read as a shield.
+func _plains_errors(region: Dictionary) -> Array[String]:
+	var plains: Dictionary = region["plains"]
+	var prefix := "world.regions '%s'.plains" % region["id"]
+	var step: float = _tuning["player"]["step_height"]
+	var errors: Array[String] = []
+	if float(plains["front_height"]) <= 0.0 or float(plains["hollow_depth"]) < 0.0 \
+			or float(plains["front_height"]) + float(plains["hollow_depth"]) >= step:
+		errors.append("%s: front_height must be > 0, hollow_depth >= 0 and together under player.step_height" % prefix)
+	if not (float(plains["lobe_overlap"]) >= 0.0 and float(plains["lobe_overlap"]) <= 1.0):
+		errors.append("%s: lobe_overlap must be in [0, 1]" % prefix)
+	if float(plains["lobe_frequency"]) <= 0.0 or int(plains["flow_layers"]) < 1 or float(plains["lobe_warp"]) < 0.0 \
+			or not (float(plains["front_width"]) > 0.0 and float(plains["hollow_width"]) > 0.0
+				and float(plains["front_width"]) + float(plains["hollow_width"]) < 1.0):
+		errors.append("%s: lobe_frequency > 0, flow_layers >= 1, lobe_warp >= 0, front_width and hollow_width > 0 and together under 1" % prefix)
+	if float(plains["dust_frequency"]) <= 0.0 or float(plains["dust_stretch"]) <= 0.0 \
+			or not (float(plains["dust_amount"]) >= 0.0 and float(plains["dust_amount"]) <= 1.0):
+		errors.append("%s: dust_frequency and dust_stretch must be > 0, dust_amount in 0..1" % prefix)
+	if float(plains["moss"]["to"]) <= float(plains["moss"]["from"]):
+		errors.append("%s.moss: from must be < to" % prefix)
+	var puddles: Dictionary = plains["puddles"]
+	if int(puddles["count"]) < 0 or int(puddles["tries"]) < 1 or float(puddles["grow"]) <= 0.0 \
+			or float(puddles["to"]) - float(puddles["from"]) < float(puddles["grow"]) or puddles["colors"].is_empty() \
+			or not (float(puddles["min_hollow"]) > 0.0 and float(puddles["min_hollow"]) <= 1.0):
+		errors.append("%s.puddles: count >= 0, tries >= 1, colors, min_hollow in (0, 1] and a from..to range at least 'grow' (> 0) wide" % prefix)
+	var mons: Dictionary = plains["olympus"]
+	var cap := Vector2(region["cap_x"], region["cap_z"])
+	var summit := Vector2(mons["x"], mons["z"])
+	var radius: float = mons["radius"]
+	var slope_deg := rad_to_deg(atan(float(mons["height"]) / radius))
+	if cap.distance_to(summit) - radius <= float(region["cap_radius"]) + float(region["cap_blend"]) + float(region["cap_warp"]):
+		errors.append("%s.olympus must lie wholly beyond the region and its blend" % prefix)
+	if float(mons["camera_far"]) <= cap.distance_to(summit) + float(region["cap_radius"]):
+		errors.append("%s.olympus.camera_far must reach the summit from anywhere in the region" % prefix)
+	if slope_deg <= 0.0 or slope_deg > 15.0 or float(mons["caldera_radius"]) <= 0.0 or float(mons["caldera_radius"]) >= radius \
+			or int(mons["segments"]) < 3 or int(mons["rings"]) < 1:
+		errors.append("%s.olympus: height / radius must give a mean slope in (0, 15] degrees, caldera_radius in (0, radius), segments >= 3, rings >= 1" % prefix)
+	if not (float(mons["alpha"]) > 0.0 and float(mons["alpha"]) <= 1.0 and float(mons["haze"]) >= 0.0 and float(mons["haze"]) <= 1.0) \
+			or float(mons["fade_power"]) < 0.0:
+		errors.append("%s.olympus: alpha in (0, 1], haze in 0..1, fade_power >= 0" % prefix)
+	return errors
+
+
+## The `deposits.nodes` block: every key present, a known deposit type, a count (>= 0) for every
+## region and no other, sane sizes, and the placement disc inside every region's play bounds so a
+## dome never sits past the edge.
+func _validate_resource_nodes() -> bool:
+	var cfg: Dictionary = _tuning["deposits"]["nodes"]
+	for key: String in ResourceNode.KEYS:
+		if not cfg.has(key):
+			push_error("tuning.json: missing 'deposits.nodes.%s'" % key)
+			return false
+	var errors: Array[String] = []
+	if not _tuning["deposits"]["types"].has(cfg["type"]):
+		errors.append("type '%s' is not in deposits.types" % cfg["type"])
+	if int(cfg["tries"]) < 1 or int(cfg["shards"]) < 0:
+		errors.append("tries must be >= 1, shards >= 0")
+	var counts: Dictionary = cfg["counts"]
+	var ids: Array = _tuning["world"]["regions"].map(func(region: Dictionary) -> String: return region["id"])
+	for id: String in ids:
+		if int(counts.get(id, -1)) < 0:
+			errors.append("counts needs a count >= 0 for region '%s'" % id)
+	for id: String in counts:
+		if not ids.has(id):
+			errors.append("counts names unknown region '%s'" % id)
+	var bounds := INF
+	for region: Dictionary in _tuning["world"]["regions"]:
+		bounds = minf(bounds, float(region["cap_radius"]))
+	if float(cfg["seconds_per_unit"]) <= 0.0:
+		errors.append("seconds_per_unit must be > 0")
+	if float(cfg["dome_radius"]) <= 0.0 or float(cfg["dome_height"]) <= 0.0 or float(cfg["sink"]) < 0.0:
+		errors.append("dome_radius and dome_height must be > 0, sink >= 0")
+	if float(cfg["pick_radius"]) <= 0.0 or float(cfg["collide_radius"]) <= 0.0 \
+			or float(cfg["collide_radius"]) > float(cfg["dome_radius"]):
+		errors.append("pick_radius must be > 0 and collide_radius in (0, dome_radius]")
+	if float(cfg["min_spacing"]) < 2.0 * float(cfg["dome_radius"]) or float(cfg["clearance"]) < 0.0:
+		errors.append("min_spacing must be >= 2 * dome_radius and clearance >= 0")
+	if float(cfg["place_radius"]) <= 0.0 \
+			or float(cfg["place_radius"]) + float(cfg["dome_radius"]) > bounds:
+		errors.append("place_radius must be > 0 and place_radius + dome_radius <= every region's cap_radius")
+	if int(cfg["captions"]) < 0:
+		errors.append("captions must be >= 0")
+	if float(cfg["glow"]) < 0.0 or float(cfg["light_energy"]) < 0.0 or float(cfg["light_range"]) <= 0.0:
+		errors.append("glow and light_energy must be >= 0, light_range > 0")
+	if not errors.is_empty():
+		push_error("tuning.json: deposits.nodes: " + "; ".join(errors))
+		return false
+	return true
+
+
+## The rim, the highlands, the outer boundary and the `world.regions` blocks: every key present, the
+## rim low and opened by gaps (one across each region's pass direction), the boundary's rise outside
+## the crater and inside the hold radius, the ground pieces on lattices that meet without cracks,
+## unique region ids, each region outside the rim and inside the boundary, regions (with their lobed
+## blends) apart, and every resource node and deposit area short of the boundary's rise.
+func _validate_world() -> bool:
+	var world: Dictionary = _tuning["world"]
+	var regions: Array = world["regions"]
+	var cell: float = world["cell"]
+	var errors: Array[String] = []
+	var ids: Array[String] = []
+	for block: String in ["rim_shape", "highlands", "boundary"]:
+		var keys: Array = RIM_KEYS if block == "rim_shape" else HIGHLAND_KEYS if block == "highlands" else BOUNDARY_KEYS
+		for key: String in keys:
+			if not world[block].has(key):
+				push_error("tuning.json: missing 'world.%s.%s'" % [block, key])
+				return false
+	var rim: Dictionary = world["rim_shape"]
+	var land: Dictionary = world["highlands"]
+	var bound: Dictionary = world["boundary"]
+	if float(rim["radius_wobble"]) < 0.0 or not (float(rim["height_wobble"]) >= 0.0 and float(rim["height_wobble"]) < 1.0) \
+			or float(rim["frequency"]) <= 0.0 or float(rim["region_clear"]) <= 0.0:
+		errors.append("rim_shape: radius_wobble >= 0, height_wobble in [0, 1), frequency and region_clear > 0")
+	if float(world["rim_height"]) <= 0.0 or float(world["rim_end"]) <= float(world["rim_start"]):
+		errors.append("rim_height must be > 0 and rim_end past rim_start")
+	if float(rim["gap_shoulder_deg"]) <= 0.0 or float(rim["gap_jitter_deg"]) < 0.0:
+		errors.append("rim_shape: gap_shoulder_deg > 0, gap_jitter_deg >= 0")
+	if float(rim["outcrop_height"]) < 0.0 or float(rim["outcrop_frequency"]) <= 0.0 or float(rim["outcrop_sharpness"]) <= 0.0 \
+			or float(rim["outcrop_reach"]) <= 0.0 or absf(float(rim["outcrop_threshold"])) >= 1.0:
+		errors.append("rim_shape: outcrop_height >= 0, outcrop_frequency, outcrop_sharpness and outcrop_reach > 0, outcrop_threshold in (-1, 1)")
+	for gap in rim["gaps"]:
+		if not (gap is Dictionary and GAP_KEYS.all(func(key: String) -> bool: return gap.has(key))):
+			push_error("tuning.json: each 'world.rim_shape.gaps' entry needs %s" % [GAP_KEYS])
+			return false
+		if absf(float(gap["deg"])) > 180.0 or float(gap["half_width_deg"]) <= 0.0 or not (float(gap["depth"]) > 0.0 and float(gap["depth"]) <= 1.0):
+			errors.append("rim_shape.gaps: deg in [-180, 180], half_width_deg > 0, depth in (0, 1]")
+	if float(land["amplitude"]) < 0.0 or float(land["fall"]) <= 0.0 or float(land["frequency"]) <= 0.0 or int(land["octaves"]) < 1 \
+			or float(land["warp"]) < 0.0 or float(land["warp_frequency"]) <= 0.0:
+		errors.append("highlands: amplitude and warp >= 0, fall, frequency and warp_frequency > 0, octaves >= 1")
+	var crest := float(world["rim_end"]) + float(rim["radius_wobble"])
+	if not (crest < float(bound["rise_start"]) and float(bound["rise_start"]) < float(bound["radius"]) and float(bound["radius"]) < float(bound["mesh_half"])):
+		errors.append("boundary: the rim crest (rim_end + radius_wobble) < rise_start < radius < mesh_half")
+	if float(bound["rise_height"]) < 0.0:
+		errors.append("boundary: rise_height must be >= 0")
+	var coarse: float = bound["coarse_cell"]
+	var on_lattice := func(value: float, step: float) -> bool: return step > 0.0 and absf(value / step - roundf(value / step)) < 0.001
+	if not (on_lattice.call(coarse, cell) and on_lattice.call(float(bound["fine_half"]), coarse) and on_lattice.call(float(bound["mesh_half"]), coarse)):
+		errors.append("boundary: coarse_cell must be a whole number of cells, fine_half and mesh_half whole numbers of coarse_cell")
+	if not (float(bound["fine_half"]) >= crest and float(bound["fine_half"]) < float(bound["mesh_half"])):
+		errors.append("boundary: fine_half must cover the rim crest and stay inside mesh_half")
+	var nodes: Dictionary = _tuning["deposits"]["nodes"]
+	for region: Dictionary in regions:
+		for key: String in REGION_KEYS:
+			if not region.has(key):
+				push_error("tuning.json: missing 'world.regions[].%s'" % key)
+				return false
+	for region: Dictionary in regions:
+		var id: String = region["id"]
+		if ids.has(id):
+			errors.append("region id '%s' is used twice" % id)
+		ids.append(id)
+		var cap := Vector2(region["cap_x"], region["cap_z"])
+		var reach := float(region["cap_radius"]) + float(region["cap_blend"]) + float(region["cap_warp"])
+		if cap.length() <= float(world["rim_end"]) + float(region["cap_radius"]):
+			errors.append("'%s': the region area (cap_x, cap_z, cap_radius) must lie outside the rim (rim_end)" % id)
+		if cap.length() + float(region["cap_radius"]) > float(bound["radius"]):
+			errors.append("'%s': the region area must lie inside boundary.radius" % id)
+		if cap.length() + float(nodes["place_radius"]) + float(nodes["dome_radius"]) > float(bound["rise_start"]):
+			errors.append("'%s': its resource nodes (deposits.nodes.place_radius) must stay short of boundary.rise_start" % id)
+		if not (float(region["pass_start"]) < float(world["rim_start"]) and float(region["pass_end"]) > float(world["rim_end"])):
+			errors.append("'%s': pass_start must be inside rim_start and pass_end past rim_end" % id)
+		var heading := rad_to_deg(cap.angle())
+		if not rim["gaps"].any(func(gap: Dictionary) -> bool: return absf(wrapf(heading - float(gap["deg"]), -180.0, 180.0)) <= float(gap["half_width_deg"])):
+			errors.append("'%s': its pass direction (%.0f deg) must fall inside one of rim_shape.gaps" % [id, heading])
+		if float(region["pass_wall"]) <= 0.0 or float(region["cap_blend"]) <= 0.0:
+			errors.append("'%s': pass_wall and cap_blend must be > 0" % id)
+		if float(region["cap_blend_in"]) < 0.0 or float(region["cap_blend_in"]) >= float(region["cap_radius"]) or float(region["cap_warp"]) < 0.0 \
+				or float(region["cap_swell"]) < 0.0 or not (float(region["cap_dither"]) >= 0.0 and float(region["cap_dither"]) <= 1.0):
+			errors.append("'%s': cap_blend_in must be in [0, cap_radius), cap_warp and cap_swell >= 0, cap_dither in [0, 1]" % id)
+		if not region["kind"] in ["mountains", "plains"]:
+			errors.append("'%s': kind must be 'mountains' or 'plains'" % id)
+		if float(region["warmth_mult"]) <= 0.0 or (region["kind"] == "mountains" and region.get("shard_colors", []).is_empty()):
+			errors.append("'%s': warmth_mult must be > 0 and a mountains region needs shard_colors" % id)
+		for other: Dictionary in regions:
+			if other != region and cap.distance_to(Vector2(other["cap_x"], other["cap_z"])) < reach + float(other["cap_radius"]) + float(other["cap_blend"]) + float(other["cap_warp"]):
+				errors.append("'%s' and '%s': regions (with their blends) must not overlap" % [id, other["id"]])
+	for area: Dictionary in _tuning["deposits"]["areas"]:
+		if Vector2(area["x"], area["z"]).length() + float(area["radius"]) > float(bound["rise_start"]):
+			errors.append("deposits.areas '%s' must stay short of boundary.rise_start" % area.get("name", "?"))
+	for error in errors:
+		push_error("tuning.json: world: " + error)
+	return errors.is_empty()
+
+
+## Each region's look block (`world.regions[].ice`) and the shared `north_cap` block: every key
+## present, sane ranges, and every massif in its own region, clear of the deposit areas in that region
+## so no deposit spawns inside one.
+func _validate_north_cap() -> bool:
+	var cfg: Dictionary = _tuning["north_cap"]
+	var missing: Array[String] = []
+	for region: Dictionary in _tuning["world"]["regions"]:
+		if region["kind"] == "plains":
+			missing.append_array(_missing_plains_keys(region))
+			continue
+		var prefix := "world.regions '%s'.ice" % region["id"]
+		if not region.get("ice") is Dictionary:
+			missing.append(prefix)
+			continue
+		for key: String in ICE_KEYS:
+			if not region["ice"].has(key):
+				missing.append(prefix + "." + key)
+		for key: String in ICE_COLOR_KEYS:
+			if not region["ice"].get("colors", {}).has(key):
+				missing.append(prefix + ".colors." + key)
+		for cliff: Dictionary in region["ice"].get("cliffs", []):
+			for key: String in CLIFF_KEYS:
+				if not cliff.has(key):
+					missing.append(prefix + ".cliffs[].%s" % key)
+	for block: String in ["thaw", "channels", "shards"]:
+		var keys: Array[String] = {"thaw": NorthCap.THAW_KEYS, "channels": NorthCap.CHANNEL_KEYS, "shards": NorthCap.SHARD_KEYS}[block]
+		for key: String in keys:
+			if not cfg[block].has(key):
+				missing.append("north_cap.%s.%s" % [block, key])
+	if not missing.is_empty():
+		push_error("tuning.json: missing '%s'" % "', '".join(missing))
+		return false
+	var errors: Array[String] = []
+	var regions: Array = _tuning["world"]["regions"]
+	for index in regions.size():
+		var region: Dictionary = regions[index]
+		if region["kind"] == "plains":
+			errors.append_array(_plains_errors(region))
+			continue
+		var ice: Dictionary = region["ice"]
+		var prefix := "world.regions '%s'.ice" % region["id"]
+		if float(ice["apron_reach"]) <= 0.0 or float(ice["scarp_width"]) <= 0.0 or int(ice["flow_count"]) < 1 \
+				or float(ice["apron_height"]) < float(ice["scarp_height"]) or not (float(ice["ice_band"]) > 0.0 and float(ice["ice_band"]) < 1.0):
+			errors.append("%s: apron_reach and scarp_width must be > 0, flow_count >= 1, apron_height >= scarp_height, ice_band in (0, 1)" % prefix)
+		if float(ice["scarp_height"]) >= float(_tuning["player"]["step_height"]) or float(ice["flow_height"]) >= float(_tuning["player"]["step_height"]):
+			errors.append("%s: scarp_height and flow_height must stay under player.step_height so the aprons can be climbed" % prefix)
+		if float(ice["outline_noise"]) < 0.0 or float(ice["outline_frequency"]) <= 0.0 or float(ice["apron_sprawl"]) < 0.0 \
+				or not (float(ice["band_gaps"]) >= 0.0 and float(ice["band_gaps"]) < 1.0):
+			errors.append("%s: outline_noise and apron_sprawl must be >= 0, outline_frequency > 0, band_gaps in [0, 1)" % prefix)
+		var cap := Vector2(region["cap_x"], region["cap_z"])
+		for cliff: Dictionary in ice["cliffs"]:
+			var at := Vector2(cliff["x"], cliff["z"])
+			if not String(cliff["shape"]) in ["knob", "ridge", "mesa"] or float(cliff["width"]) > float(cliff["length"]) \
+					or not (float(cliff["roundness"]) >= 0.0 and float(cliff["roundness"]) <= 1.0) or absf(float(cliff["skew"])) > 1.0:
+				errors.append("%s cliff at %s: shape must be knob, ridge or mesa, width <= length, roundness in [0, 1], skew in [-1, 1]" % [prefix, at])
+			if at.distance_to(cap) + float(cliff["length"]) * 0.5 > float(region["cap_radius"]) or at.is_equal_approx(cap):
+				errors.append("%s cliff at %s must lie in the region, off its centre" % [prefix, at])
+			for area: Dictionary in _tuning["deposits"]["areas"]:
+				if _region_of(area) == index \
+						and at.distance_to(Vector2(area["x"], area["z"])) < float(area["radius"]) + float(cliff["length"]) * 0.5:
+					errors.append("%s cliff at %s overlaps deposit area '%s'" % [prefix, at, area.get("name", "?")])
+	var thaw: Dictionary = cfg["thaw"]
+	var channels: Dictionary = cfg["channels"]
+	if float(cfg["exit_margin"]) < 0.0 or float(thaw["to"]) <= float(thaw["from"]):
+		errors.append("north_cap: exit_margin must be >= 0 and thaw.from < thaw.to")
+	if int(channels["segments"]) < 1 or float(channels["grow"]) <= 0.0 \
+			or float(channels["to"]) - float(channels["from"]) < float(channels["grow"]) or channels["colors"].is_empty():
+		errors.append("north_cap.channels needs segments >= 1, colors and a from..to range at least 'grow' (> 0) wide")
+	for error in errors:
+		push_error("tuning.json: " + error)
+	return errors.is_empty()
 
 
 func _validate_terraform() -> bool:
@@ -323,8 +771,9 @@ func _load_texts() -> bool:
 		return false
 	var step := int(_tuning["terraform"]["milestone_step"])
 	if _toast_data.get("milestones", []).size() != floori(100.0 / step) or _toast_data.get("stages", []).size() != STAGE_COUNT \
-			or not _toast_data.has("complete") or not _toast_data.get("storm") is Dictionary:
-		push_error("toast_notes.json: needs %d milestones, %d stages, 'complete' and 'storm'" % [floori(100.0 / step), STAGE_COUNT])
+			or not _toast_data.has("complete") or not _toast_data.get("storm") is Dictionary \
+			or not _toast_data.get("home") is Dictionary:
+		push_error("toast_notes.json: needs %d milestones, %d stages, 'complete', 'storm' and 'home'" % [floori(100.0 / step), STAGE_COUNT])
 		return false
 	for key: String in DustStorm.TEXT_KEYS:
 		if not _toast_data["storm"].has(key):
@@ -333,6 +782,15 @@ func _load_texts() -> bool:
 	for id: String in _tuning["storm"]["sizes"]:
 		if not _toast_data["storm"]["bodies"].has(id) or not _toast_data["storm"]["sizes"].has(id):
 			push_error("toast_notes.json: storm.bodies and storm.sizes need an entry for size '%s'" % id)
+			return false
+	var toast_keys: Array = ["home"] + _tuning["world"]["regions"].map(func(region: Dictionary) -> String: return region["toast"])
+	for toast: String in toast_keys:
+		if not (_toast_data.get(toast) is Dictionary and _toast_data[toast].has("header") and _toast_data[toast].has("body")):
+			push_error("toast_notes.json: '%s' needs 'header' and 'body'" % toast)
+			return false
+	for id: String in Equipment.IDS:
+		if not _toast_data.get("equipment", {}).get(id) is String:
+			push_error("toast_notes.json: missing 'equipment.%s' (the install line)" % id)
 			return false
 	if not _terminal_logs.has("entries") or not _terminal_logs.has("title") or not _terminal_logs.has("locked_format"):
 		push_error("terminal_logs.json: needs title, locked_format and entries")
@@ -346,14 +804,15 @@ func _load_texts() -> bool:
 
 func _build_terrain() -> void:
 	_terrain = Terrain.new(_tuning["world"])
-	var ground := MeshInstance3D.new()
-	ground.mesh = _terrain.build_mesh()
 	# Face colours are authored as sRGB hex; the shader converts them to linear itself (Godot does not for
 	# shaders) and mixes in the moss tint, so the 0% look matches the old StandardMaterial3D.
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = GROUND_SHADER
-	ground.material_override = _ground_material
-	add_child(ground)
+	for piece in _terrain.mesh_pieces():
+		var ground := MeshInstance3D.new()
+		ground.mesh = _terrain.build_mesh(piece)
+		ground.material_override = _ground_material
+		add_child(ground)
 
 
 func _build_habitat() -> void:
@@ -428,6 +887,8 @@ func _build_water() -> void:
 
 
 ## Fixed deposits come back in the `deposits.ring` around the habitat; area deposits in their own area.
+## Areas in the crater and the first region are drawn here; later regions' areas are drawn with
+## their nodes (`_place_resource_nodes`), so appending a region never moves an earlier layout.
 func _place_deposits() -> void:
 	var cfg: Dictionary = _tuning["deposits"]
 	_respawn = DepositRespawn.new()
@@ -441,7 +902,37 @@ func _place_deposits() -> void:
 		if _first_ice == null and entry["type"] == "ice":
 			_first_ice = deposit
 	for area: Dictionary in cfg["areas"]:
-		_respawn.fill(area)
+		if _region_of(area) <= 0:
+			_respawn.fill(area)
+
+
+## Each region's resource nodes (`deposits.nodes.counts`), region by region in `world.regions` order
+## after every other setup draw from the gameplay generator, each with a HUD marker. A region after
+## the first draws its deposit areas just before its nodes.
+func _place_resource_nodes() -> void:
+	var cfg: Dictionary = _tuning["deposits"]["nodes"]
+	var type_cfg: Dictionary = _tuning["deposits"]["types"][cfg["type"]]
+	var regions: Array = _tuning["world"]["regions"]
+	for index in regions.size():
+		var region: Dictionary = regions[index]
+		if index > 0:
+			for area: Dictionary in _tuning["deposits"]["areas"]:
+				if _region_of(area) == index:
+					_respawn.fill(area)
+		var count := int(cfg["counts"][region["id"]])
+		if count == 0:
+			continue
+		var spots := ResourceNode.pick_spots(cfg, region, count, _tuning["deposits"]["areas"], _rng)
+		if spots.size() < count:
+			push_warning("deposits.nodes: placed only %d of %d nodes in '%s'; loosen spacing or clearance" % [spots.size(), count, region["id"]])
+		for at in spots:
+			var node := ResourceNode.new()
+			node.position = Vector3(at.x, ResourceNode.ground_height(_terrain, at, float(cfg["dome_radius"])), at.y)
+			add_child(node)
+			node.setup_node(cfg, type_cfg, _visual_rng)
+			_player.hud.node_targets.append(node)
+	_player.hud.node_label = cfg["label"]
+	_player.hud.node_captions = int(cfg["captions"])
 
 
 func _spawn_deposit(type: String, at: Vector2) -> Deposit:
@@ -457,6 +948,7 @@ func _spawn_player() -> void:
 	_player = player
 	add_child(player)
 	player.setup(_tuning, _terrain, _habitat, _terminal_logs)
+	player.install_lines = _toast_data["equipment"]
 	_build_terraform(player)
 	_day_night = DayNight.new()
 	add_child(_day_night)
@@ -467,6 +959,7 @@ func _spawn_player() -> void:
 	_storm.setup(_tuning["storm"], _toast_data["storm"], _rng, _visual_rng, _look, player.needs, _terraform,
 		player.get_camera())
 	_storm.habitat = _habitat
+	_storm.sheltered = player.is_sheltered_at
 	var grit := VisorGrit.new()
 	grit.set_anchors_preset(Control.PRESET_FULL_RECT)
 	grit.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -483,6 +976,7 @@ func _spawn_player() -> void:
 	_unit_respawn = Respawn.new()
 	add_child(_unit_respawn)
 	_unit_respawn.setup(_tuning["death"], player)
+	_unit_respawn.shelter_id = _tuning["shelter"]["recipe"]
 	_clues = Clues.new()
 	add_child(_clues)
 	_clues.setup(_tuning["clues"], _clue_texts, player, _habitat, _unit_respawn)
@@ -490,7 +984,11 @@ func _spawn_player() -> void:
 	add_child(_placement)
 	_placement.setup(player, _terrain, _habitat, _terraform, _tuning["placement"])
 	_placement.growth = _tuning["scenery"]
+	_power_grid = PowerGrid.new()
+	add_child(_power_grid)
+	_power_grid.setup(_tuning["power"], _tuning["items"], player, _terraform, _terrain)
 	_apply_start_arg(player)
+	_apply_equip_args(player)
 	_apply_needs_arg(player)
 	_apply_build_args(player)
 	_apply_place_args(player)
@@ -498,6 +996,16 @@ func _spawn_player() -> void:
 	_apply_storm_args()
 	_apply_death_args(player)
 	_apply_clue_args(player)
+	for region: Dictionary in _tuning["world"]["regions"]:
+		var cap := NorthCap.new()
+		add_child(cap)
+		cap.setup(_tuning["north_cap"], region, _toast_data[region["toast"]], _toast_data["home"], _terrain, _visual_rng,
+			_terraform, player, _ground_material)
+		if region["kind"] == "plains":
+			var mons := Olympus.new()
+			add_child(mons)
+			mons.setup(region["plains"]["olympus"], _env, _tuning["light"]["fog_density"])
+			player.get_camera().far = maxf(player.get_camera().far, float(region["plains"]["olympus"]["camera_far"]))
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
@@ -588,6 +1096,7 @@ func _start_ending(from: float) -> void:
 			part.visible = false
 	_player.hud.marker_target = null
 	_player.hud.cache_target = null
+	_player.hud.node_targets.clear()
 	var ending := ENDING_SCENE.instantiate() as Ending
 	add_child(ending)
 	ending.setup(_tuning["ending"], _ending_texts, _player, _terrain, _day_night, _unit_respawn.unit_number)
@@ -643,17 +1152,42 @@ func _apply_needs_arg(player: Player) -> void:
 			push_error("--needs needs <o2>,<warmth>,<hunger>, got: " + arg)
 			return
 		if parts[0].is_valid_float():
-			player.needs.o2 = clampf(parts[0].to_float(), 0.0, Needs.MAX)
+			player.needs.o2 = clampf(parts[0].to_float(), 0.0, player.needs.o2_max)
 		if parts[1].is_valid_float():
 			player.needs.warmth = clampf(parts[1].to_float(), 0.0, Needs.MAX)
 		if parts[2].is_valid_float():
 			player.needs.hunger = clampf(parts[2].to_float(), 0.0, Needs.MAX)
 
 
+## Evidence/debug aids for the equipment: `-- --equip=boots,tank,jetpack` starts with those pieces owned
+## (no cost, no install line; the tank starts full), `-- --craft=<id>` crafts that piece at start with
+## its cost and install line, as if picked in the Equipment list, and `-- --hold_jump=<seconds>` presses
+## and holds jump after that many seconds (a jump, then jetpack thrust while airborne).
+func _apply_equip_args(player: Player) -> void:
+	for arg in _args:
+		if arg.begins_with("--equip="):
+			for id: String in arg.trim_prefix("--equip=").split(",", false):
+				if player.equipment.has(id):
+					player.grant_equipment(id)
+				else:
+					push_error("--equip: unknown equipment '%s'" % id)
+			player.needs.refill()
+		elif arg.begins_with("--hold_jump="):
+			get_tree().create_timer(arg.trim_prefix("--hold_jump=").to_float(), false).timeout.connect(
+				func() -> void: Input.action_press(&"jump"))
+	for arg in _args:
+		if arg.begins_with("--craft="):
+			var id := arg.trim_prefix("--craft=")
+			if not player.equipment.has(id):
+				push_error("--craft: unknown equipment '%s'" % id)
+			else:
+				get_tree().process_frame.connect(func() -> void: player.craft_equipment(id), CONNECT_ONE_SHOT)
+
+
 ## Evidence/debug aids for the build menu: `-- --menu` opens it, `-- --terminal` opens the habitat log,
 ## `-- --terraform=<pct>` sets the terraform percent and applies the world look at once without toasts,
 ## `-- --carry=ice:3,iron:2` sets carried counts, `-- --built=o2gen:2` sets built copies per recipe and
-## `-- --respawn=<seconds>` overrides the mined-out deposit respawn delay.
+## `-- --respawn=<seconds>` overrides the mined-out deposit respawn delay in every area.
 func _apply_build_args(player: Player) -> void:
 	for arg in _args:
 		if arg == "--menu":
@@ -669,7 +1203,7 @@ func _apply_build_args(player: Player) -> void:
 				player.carried[type] = counts[type]
 				player.hud.set_count(type, counts[type])
 		elif arg.begins_with("--respawn="):
-			_respawn.delay = arg.trim_prefix("--respawn=").to_float()
+			_respawn.delay_override = arg.trim_prefix("--respawn=").to_float()
 		elif arg.begins_with("--built="):
 			var counts := _parse_counts(arg, "--built=", {})
 			for id: String in counts:
@@ -683,7 +1217,7 @@ func _apply_build_args(player: Player) -> void:
 ## Evidence/debug aids for placement: `-- --place=o2gen:3:14,heater:9:14` adds machines at x:z with no
 ## cost or checks, `-- --select=<id>` starts with that recipe selected so its ghost is active and
 ## `-- --patch_age=<seconds>` makes the `--place` machines start that old (green patches and
-## nursery saplings already grown).
+## nursery saplings already grown) and `-- --plant_store=<n>` starts every placed Sabatier plant with n in store.
 func _apply_place_args(player: Player) -> void:
 	for arg in _args:
 		if arg.begins_with("--patch_age="):
@@ -703,6 +1237,10 @@ func _apply_place_args(player: Player) -> void:
 				player.build_menu.selected_recipe = id
 			else:
 				push_error("--select: unknown recipe '%s'" % id)
+	for arg in _args:
+		if arg.begins_with("--plant_store="):
+			for i in _power_grid.plants.size():
+				_power_grid.set_store(i, arg.trim_prefix("--plant_store=").to_int())
 	_paint.start_age = 0.0
 	_placement.start_age = 0.0
 

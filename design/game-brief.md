@@ -54,6 +54,17 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] Death drops carried load; unit count goes up at the airlock
 - [x] 5+ small clues: unit numbers, empty bunks, "refuel" not eat, visor code glitches, surviving a fall that should kill
 - [x] Ending at 100%: remove helmet, camera pulls back to show the robot, decommission message, landers arrive, fade out
+- [x] Design from the current SpaceX Mars plan: water-ice mining, CO₂ and the surface power problem shape the rules for the items below (`/design-system expansion`)
+- [x] Bigger map: the crater stays home, with a far region reachable on foot; O₂ and Warmth limit how far you get
+- [x] Resource region: one specific region (polar ice cap or canyon) with its own look and richer deposits
+- [x] Rare resource found only in the new region, gating the late recipes
+- [x] Resource nodes: large nodes that never run out and are too slow to mine by hand
+- [x] Advanced extractor: a late machine placed on a node that produces the rare resource over time, at a power cost
+- [x] Suit equipment crafted at the habitat: faster walk, bigger O₂ tank, and a late-game jetpack unlocked by the rare resource
+- [x] Phlegra Montes to the west: a second real mountain region with buried glacier ice and two more nodes, reached on foot through a west pass
+- [x] Amazonis Planitia to the south: real smooth lava plains with iron-rich basalt and Olympus Mons on the horizon, reached on foot through a south pass
+- [x] Open map: one connected landscape with no hidden walls; the crater rim is low and broken so you leave it in most directions, and every region connects to its neighbours across the highlands
+- [x] Outpost shelter: a small pressurised dome built anywhere outside the crater that refills O₂ and Warmth, and where the next unit wakes if it is the nearest
 
 ## Your systems
 - terraforming progression · in the slice
@@ -71,13 +82,12 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 
 ## Out of scope
 - Weather that soaks, chills and spoils gear (dust storms): add it as a feature
-- Machines that take over chores (auto-miners): add it as a feature
-- Tool tiers that open new regions: grow it
 - An inventory that is a grid puzzle: change it after play
 - Surviving together with friends: needs a server: not built yet
 
 ## Build order
 1. The slice: a 20–30 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
+2. The expansion: design from the SpaceX Mars plan, then the bigger map, the resource region, the rare resource, nodes, the advanced extractor and suit equipment; then the neighbouring real regions, Phlegra Montes and Amazonis Planitia; then the open map and outpost shelters.
 
 ---
 **Kill condition:** if trips outside feel like busywork before the meter's second stage, or the reveal lands flat after two tuning rounds *(guessed)*

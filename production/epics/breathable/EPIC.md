@@ -31,3 +31,13 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 011 | Ending: helmet off, decommission | Visual/Feel | Complete | N/A |
 | 012 | Dust storms, thin version | Visual/Feel | Complete | N/A |
 | 013 | Dust storms, built out | Visual/Feel | Complete | N/A |
+| 014 | Bigger map | Integration | Complete | N/A |
+| 015 | Resource region | Visual/Feel | Complete | N/A |
+| 016 | Rare resource | Integration | Complete | N/A |
+| 017 | Resource nodes | Logic | Complete | N/A |
+| 018 | Advanced extractor | Integration | Complete | N/A |
+| 019 | Suit equipment | Integration | Complete | N/A |
+| 020 | Phlegra Montes | Visual/Feel | Complete | N/A |
+| 021 | Amazonis Planitia | Visual/Feel | Complete | N/A |
+| 022 | Open map | Integration | Complete | N/A |
+| 023 | Outpost shelter | Integration | Complete | N/A |

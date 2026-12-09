@@ -13,8 +13,7 @@
     "eye_height": 1.65,
     "fov": 75.0,
     "max_pitch_deg": 85.0,
-    "mouse_sensitivity": 0.0022,
-    "play_radius": 118.0
+    "mouse_sensitivity": 0.0022
   },
   "mining": {
     "interval": 0.42,
@@ -64,6 +63,10 @@
     "first_respawn_unit": 7,
     "pickup_radius": 2.0
   },
+  "shelter": {
+    "recipe": "shelter",
+    "radius": 2.6
+  },
   "clues": {
     "fall_speed": 9.0,
     "look_range": 2.5,
@@ -74,17 +77,27 @@
     "reach": 12.0,
     "ray_limit": 60.0,
     "max_slope_spread": 0.6,
-    "terraform_boost": 0.5
+    "terraform_boost": 0.5,
+    "off_node_reason": "only on a free resource node",
+    "inside_rim_reason": "inside the crater — build it outside the rim"
   },
   "deposits": {
     "types": {
       "ice": { "label": "Ice", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#bfe3f2" },
       "iron": { "label": "Iron", "units": 3, "radius": 1.1, "collide_radius": 0.9, "height": 0.7, "color": "#b5502c" },
       "rock": { "label": "Rock", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.6, "color": "#7d736c" },
-      "sulfur": { "label": "Sulfur", "units": 3, "radius": 0.9, "collide_radius": 0.6, "height": 0.6, "color": "#ecd13c" }
+      "sulfur": { "label": "Sulfur", "units": 3, "radius": 0.9, "collide_radius": 0.6, "height": 0.6, "color": "#ecd13c" },
+      "deep_ice": { "label": "Glacier ice", "units": 3, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#1f5bd8", "cap_only": true }
     },
     "min_spacing": 4.0,
     "respawn_seconds": 75.0,
+    "nodes": {
+      "type": "deep_ice", "label": "Glacier ice node", "counts": { "north": 3, "west": 2, "south": 0 }, "captions": 2,
+      "seconds_per_unit": 6.0,
+      "place_radius": 78.0, "min_spacing": 30.0, "clearance": 6.0, "tries": 400,
+      "dome_radius": 3.2, "dome_height": 2.0, "sink": 0.35, "pick_radius": 2.9, "collide_radius": 3.0, "center_height": 1.0,
+      "color": "#5fb4ff", "apron_color": "#8a7766", "glow": 1.4, "light_energy": 1.5, "light_range": 9.0, "shards": 5
+    },
     "ring": { "name": "habitat ring", "x": 0.0, "z": 0.0, "inner_radius": 14.0, "radius": 28.0 },
     "fixed": [
       { "type": "ice", "x": 2.0, "z": 17.0 },
@@ -95,7 +108,12 @@
       { "name": "ice basin", "type": "ice", "x": -40.0, "z": 35.0, "radius": 17.0, "count": 7 },
       { "name": "iron field", "type": "iron", "x": 42.0, "z": 38.0, "radius": 14.0, "count": 6 },
       { "name": "basalt flats", "type": "rock", "x": -42.0, "z": -34.0, "radius": 20.0, "count": 10 },
-      { "name": "mesa top", "type": "sulfur", "x": 58.0, "z": -45.0, "radius": 9.0, "count": 5 }
+      { "name": "mesa top", "type": "sulfur", "x": 58.0, "z": -45.0, "radius": 9.0, "count": 5 },
+      { "name": "north cap ice", "type": "ice", "x": 0.0, "z": -240.0, "radius": 45.0, "count": 14 },
+      { "name": "north cap iron", "type": "iron", "x": 30.0, "z": -212.0, "radius": 12.0, "count": 5 },
+      { "name": "north cap deep ice", "type": "deep_ice", "x": -10.0, "z": -262.0, "radius": 16.0, "count": 6, "respawn_seconds": 120.0 },
+      { "name": "west cap deep ice", "type": "deep_ice", "x": -236.0, "z": -10.0, "radius": 14.0, "count": 4, "respawn_seconds": 120.0 },
+      {"name": "amazonis iron", "type": "iron", "x": 8.0, "z": 248.0, "radius": 20.0, "count": 10}
     ]
   },
   "recipes": {
@@ -104,7 +122,9 @@
       "ice": "blue-white outcrops",
       "iron": "rust-brown boulders",
       "rock": "dark basalt flats",
-      "sulfur": "yellow vents on the mesa top"
+      "sulfur": "yellow vents on the mesa top",
+      "deep_ice": "white ice scarps at the edge of the Erebus and Phlegra Montes aprons",
+      "methalox": "made by a Sabatier plant"
     },
     "list": [
       { "id": "o2gen", "footprint": 1, "label": "Oxygen generator", "unlock_percent": 0, "cost": { "ice": 3, "iron": 2 } },
@@ -114,21 +134,371 @@
       { "id": "greenhouse", "footprint": 3, "label": "Greenhouse", "unlock_percent": 20, "cost": { "rock": 6, "ice": 4, "iron": 3 } },
       { "id": "processor", "footprint": 2, "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "sulfur": 4, "iron": 6, "ice": 4, "rock": 3 } },
       { "id": "seeder", "footprint": 1, "label": "Microbe seeder", "unlock_percent": 55, "cost": { "ice": 4, "rock": 3, "sulfur": 1 } },
-      { "id": "nursery", "footprint": 2, "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } }
+      { "id": "nursery", "footprint": 2, "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } },
+      { "id": "power", "footprint": 2, "label": "Power unit", "unlock_percent": 55, "cost": { "iron": 10, "deep_ice": 4, "sulfur": 3 } },
+      { "id": "sabatier", "footprint": 4, "label": "Sabatier plant", "unlock_percent": 60, "on_node": true, "cost": { "iron": 8, "deep_ice": 6, "sulfur": 2 } },
+      { "id": "shelter", "footprint": 3, "label": "Outpost shelter", "unlock_percent": 30, "outside_rim": true, "cost": { "iron": 12, "rock": 8, "sulfur": 2 } }
     ]
+  },
+  "items": {
+    "methalox": { "label": "Methalox", "color": "#9fd8ff" }
+  },
+  "equipment": {
+    "list": [
+      { "id": "boots", "label": "Servo boots", "unlock_percent": 15, "cost": { "iron": 6, "rock": 4 } },
+      { "id": "tank", "label": "Bigger O₂ tank", "unlock_percent": 30, "cost": { "ice": 4, "iron": 6, "sulfur": 2 } },
+      { "id": "jetpack", "label": "Jetpack", "unlock_percent": 65, "cost": { "iron": 8, "deep_ice": 4, "methalox": 3 } }
+    ],
+    "boots_walk_speed": 6.5,
+    "tank_o2_max": 175.0,
+    "install_seconds": 4.0,
+    "jetpack": { "thrust": 9.0, "max_seconds": 2.5, "seconds_per_fuel": 2.0, "fuel": "methalox" }
+  },
+  "power": {
+    "power_id": "power",
+    "plant_id": "sabatier",
+    "item": "methalox",
+    "radius": 25.0,
+    "plants_per_unit": 2,
+    "seconds_per_unit": 20.0,
+    "store_max": 10,
+    "collect_range": 5.5,
+    "label_height": 7.0,
+    "label_font_size": 64,
+    "no_power_text": "NO POWER",
+    "store_format": "METHALOX %d/%d",
+    "full_format": "FULL %d/%d",
+    "prompt_format": "E  COLLECT %d METHALOX",
+    "collected_format": "+%d %s"
   },
   "world": {
     "terrain_seed": 7,
-    "extent": 160.0,
     "cell": 1.5,
     "rim_start": 100.0,
-    "rim_end": 125.0,
-    "rim_height": 30.0,
+    "rim_end": 128.0,
+    "rim_height": 8.0,
+    "rim_shape": {
+      "radius_wobble": 10.0,
+      "height_wobble": 0.3,
+      "frequency": 2.2,
+      "region_clear": 16.0,
+      "gap_shoulder_deg": 10.0,
+      "gap_jitter_deg": 5.0,
+      "gaps": [
+        {"deg": -90.0, "half_width_deg": 12.0, "depth": 1.0},
+        {"deg": 180.0, "half_width_deg": 12.0, "depth": 1.0},
+        {"deg": 90.0, "half_width_deg": 12.0, "depth": 1.0},
+        {"deg": -45.0, "half_width_deg": 9.0, "depth": 0.85},
+        {"deg": 45.0, "half_width_deg": 8.0, "depth": 0.8},
+        {"deg": -135.0, "half_width_deg": 9.0, "depth": 0.85},
+        {"deg": 135.0, "half_width_deg": 8.0, "depth": 0.8},
+        {"deg": 5.0, "half_width_deg": 6.0, "depth": 0.7}
+      ],
+      "outcrop_height": 3.0,
+      "outcrop_frequency": 0.07,
+      "outcrop_threshold": 0.6,
+      "outcrop_sharpness": 0.12,
+      "outcrop_reach": 14.0
+    },
+    "highlands": {
+      "height": 7.0,
+      "amplitude": 6.0,
+      "fall": 70.0,
+      "frequency": 0.006,
+      "octaves": 3,
+      "warp": 45.0,
+      "warp_frequency": 0.004
+    },
+    "boundary": {
+      "radius": 345.0,
+      "rise_start": 312.0,
+      "rise_height": 14.0,
+      "mesh_half": 396.0,
+      "fine_half": 165.0,
+      "coarse_cell": 3.0
+    },
+    "regions": [
+      {
+        "id": "north",
+        "kind": "mountains",
+        "toast": "north_cap",
+        "warmth_mult": 1.5,
+        "shard_colors": ["#6b5b50", "#7d6a59", "#5a4c45"],
+        "cap_x": 0.0,
+        "cap_z": -230.0,
+        "cap_radius": 90.0,
+        "cap_blend": 20.0,
+        "cap_blend_in": 40.0,
+        "cap_warp": 21.0,
+        "cap_swell": 3.0,
+        "cap_dither": 0.8,
+        "cap_height": 8.0,
+        "cap_relief": 0.5,
+        "pass_start": 90.0,
+        "pass_end": 150.0,
+        "pass_half_width": 7.0,
+        "pass_wall": 18.0,
+        "ice": {
+          "apron_reach": 32.0,
+          "apron_height": 3.2,
+          "apron_warp": 7.0,
+          "flow_count": 7,
+          "flow_height": 0.22,
+          "scarp_height": 0.45,
+          "scarp_width": 1.4,
+          "ice_band": 0.09,
+          "band_gaps": 0.45,
+          "knob_frequency": 0.15,
+          "knob_height": 0.3,
+          "outline_noise": 0.36,
+          "outline_frequency": 0.09,
+          "apron_sprawl": 22.0,
+          "colors": {
+            "dust": "#94806d",
+            "furrow": "#76675b",
+            "rock": "#5e5049",
+            "rock_light": "#8c7056",
+            "ice": "#d6dcdc",
+            "ice_blue": "#a8bcc6"
+          },
+          "cliffs": [
+            {
+              "x": -62.0,
+              "z": -268.0,
+              "length": 34.0,
+              "width": 8.0,
+              "height": 11.0,
+              "shape": "ridge",
+              "angle": 10.0,
+              "roundness": 0.65,
+              "skew": 0.5
+            },
+            {
+              "x": -15.0,
+              "z": -302.0,
+              "length": 16.0,
+              "width": 12.0,
+              "height": 15.0,
+              "shape": "knob",
+              "angle": 0.0,
+              "roundness": 0.85,
+              "skew": -0.3
+            },
+            {
+              "x": 40.0,
+              "z": -292.0,
+              "length": 22.0,
+              "width": 18.0,
+              "height": 10.0,
+              "shape": "mesa",
+              "angle": 110.0,
+              "roundness": 0.3,
+              "skew": 0.2
+            },
+            {
+              "x": 66.0,
+              "z": -205.0,
+              "length": 14.0,
+              "width": 11.0,
+              "height": 11.0,
+              "shape": "knob",
+              "angle": 70.0,
+              "roundness": 0.55,
+              "skew": 0.6
+            }
+          ]
+        }
+      },
+      {
+        "id": "west",
+        "kind": "mountains",
+        "toast": "phlegra_montes",
+        "warmth_mult": 1.5,
+        "shard_colors": ["#4a3028", "#5a372a", "#3f2a24"],
+        "cap_x": -230.0,
+        "cap_z": 0.0,
+        "cap_radius": 90.0,
+        "cap_blend": 20.0,
+        "cap_blend_in": 40.0,
+        "cap_warp": 21.0,
+        "cap_swell": 4.0,
+        "cap_dither": 0.8,
+        "cap_height": 8.0,
+        "cap_relief": 0.5,
+        "pass_start": 90.0,
+        "pass_end": 150.0,
+        "pass_half_width": 7.0,
+        "pass_wall": 22.0,
+        "ice": {
+          "apron_reach": 32.0,
+          "apron_height": 3.2,
+          "apron_warp": 7.0,
+          "flow_count": 7,
+          "flow_height": 0.22,
+          "scarp_height": 0.45,
+          "scarp_width": 1.4,
+          "ice_band": 0.09,
+          "band_gaps": 0.45,
+          "knob_frequency": 0.15,
+          "knob_height": 0.3,
+          "outline_noise": 0.4,
+          "outline_frequency": 0.07,
+          "apron_sprawl": 24.0,
+          "colors": {
+            "dust": "#7b5a48",
+            "furrow": "#5d4134",
+            "rock": "#3e2822",
+            "rock_light": "#74402c",
+            "ice": "#d2d6d6",
+            "ice_blue": "#a2b6c2"
+          },
+          "cliffs": [
+            {
+              "x": -282.0,
+              "z": -46.0,
+              "length": 36.0,
+              "width": 9.0,
+              "height": 13.0,
+              "shape": "ridge",
+              "angle": 120.0,
+              "roundness": 0.6,
+              "skew": -0.5
+            },
+            {
+              "x": -302.0,
+              "z": 12.0,
+              "length": 18.0,
+              "width": 13.0,
+              "height": 12.0,
+              "shape": "mesa",
+              "angle": 20.0,
+              "roundness": 0.5,
+              "skew": 0.3
+            },
+            {
+              "x": -258.0,
+              "z": 52.0,
+              "length": 20.0,
+              "width": 14.0,
+              "height": 20.0,
+              "shape": "knob",
+              "angle": 160.0,
+              "roundness": 0.7,
+              "skew": 0.4
+            },
+            {
+              "x": -196.0,
+              "z": -58.0,
+              "length": 24.0,
+              "width": 6.0,
+              "height": 8.0,
+              "shape": "ridge",
+              "angle": 75.0,
+              "roundness": 0.6,
+              "skew": 0.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "south",
+        "kind": "plains",
+        "toast": "amazonis_planitia",
+        "warmth_mult": 1.0,
+        "cap_x": 0.0,
+        "cap_z": 230.0,
+        "cap_radius": 85.0,
+        "cap_blend": 20.0,
+        "cap_blend_in": 40.0,
+        "cap_warp": 21.0,
+        "cap_swell": 2.0,
+        "cap_dither": 0.8,
+        "cap_height": 9.0,
+        "cap_relief": 0.12,
+        "pass_start": 90.0,
+        "pass_end": 165.0,
+        "pass_half_width": 7.0,
+        "pass_wall": 15.0,
+        "plains": {
+          "lobe_frequency": 0.014,
+          "lobe_warp": 35.0,
+          "lobe_overlap": 0.75,
+          "flow_layers": 4,
+          "front_height": 0.3,
+          "front_width": 0.2,
+          "hollow_width": 0.16,
+          "hollow_depth": 0.1,
+          "dust_frequency": 0.06,
+          "dust_stretch": 0.25,
+          "dust_threshold": 0.62,
+          "dust_amount": 0.7,
+          "hollow_dust": 0.25,
+          "colors": {
+            "basalt": "#3b3431",
+            "basalt_light": "#4b4039",
+            "basalt_blue": "#2a2c33",
+            "front": "#161417",
+            "dust": "#a07448"
+          },
+          "moss": {
+            "from": 45.0,
+            "to": 85.0
+          },
+          "puddles": {
+            "count": 40,
+            "tries": 80,
+            "min_hollow": 0.6,
+            "size": [1.6, 3.6],
+            "aspect": 0.55,
+            "from": 35.0,
+            "to": 85.0,
+            "grow": 6.0,
+            "lift": 0.05,
+            "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"],
+            "roughness": 0.08
+          },
+          "olympus": {
+            "x": 0.0,
+            "z": 1500.0,
+            "base_y": 25.0,
+            "radius": 950.0,
+            "height": 80.0,
+            "caldera_radius": 70.0,
+            "caldera_depth": 7.0,
+            "segments": 64,
+            "rings": 24,
+            "color": "#7a5f4c",
+            "haze": 0.5,
+            "alpha": 0.85,
+            "fade_power": 2.0,
+            "camera_far": 2600.0
+          }
+        }
+      }
+    ],
     "pad_radius": 12.0,
     "pad_blend": 9.0,
-    "basin": { "x": -40.0, "z": 35.0, "flat_radius": 8.0, "radius": 32.0, "depth": 7.5 },
-    "mesa": { "x": 58.0, "z": -45.0, "radius": 14.0, "height": 16.0, "ramp_length": 34.0, "ramp_half_width": 3.5 },
-    "habitat": { "radius": 7.0, "door_half_width": 1.5, "door_height": 3.2, "cradle_z": -3.2 },
+    "basin": {
+      "x": -40.0,
+      "z": 35.0,
+      "flat_radius": 8.0,
+      "radius": 32.0,
+      "depth": 7.5
+    },
+    "mesa": {
+      "x": 58.0,
+      "z": -45.0,
+      "radius": 14.0,
+      "height": 16.0,
+      "ramp_length": 34.0,
+      "ramp_half_width": 3.5
+    },
+    "habitat": {
+      "radius": 7.0,
+      "door_half_width": 1.5,
+      "door_height": 3.2,
+      "cradle_z": -3.2
+    },
     "volumetric_fog": true
   },
   "light": {
@@ -141,13 +511,16 @@
   "terraform": {
     "rates": {
       "o2gen": 0.008,
+      "shelter": 0.0,
       "heater": 0.005,
       "melter": 0.012,
       "mirror": 0.01,
       "greenhouse": 0.016,
       "processor": 0.035,
       "seeder": 0.02,
-      "nursery": 0.025
+      "nursery": 0.025,
+      "power": 0.0,
+      "sabatier": 0.03
     },
     "resistance": 0.6,
     "stage_thresholds": [25, 50, 75],
@@ -240,6 +613,12 @@
     "helmet_turn_deg": 35.0,
     "fade": [19.0, 20.6]
   },
+  "north_cap": {
+    "exit_margin": 6.0,
+    "thaw": { "from": 25.0, "to": 80.0, "strength": 0.75, "color": "#6f8794", "moss_scale": 0.5 },
+    "channels": { "count": 16, "start_radius": [8.0, 55.0], "segments": 9, "segment_length": 2.6, "width": 0.55, "turn_deg": 30.0, "max_drop": 0.9, "from": 40.0, "to": 85.0, "grow": 8.0, "lift": 0.07, "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"], "roughness": 0.08 },
+    "shards": { "per_cliff": 7, "spread": 5.0, "height": [0.9, 2.4], "width": [1.2, 2.6], "tilt_deg": 14.0, "roughness": 0.95 }
+  },
   "title": {
     "orbit_radius": 34.0,
     "orbit_height": 13.0,
@@ -276,7 +655,7 @@
     },
     "wall": {
       "layers": 5,
-      "radius": [160.0, 220.0],
+      "radius": [352.0, 430.0],
       "height": [95.0, 140.0],
       "base_y": -6.0,
       "arc_deg": 150.0,

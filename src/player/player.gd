@@ -4,7 +4,10 @@ extends Node3D
 ## and chips deposits while mining is held. Movement is kinematic against the analytic
 ## ground (`Terrain.height_at`), so a step taller than `step_height` blocks the way.
 ##
-## Implements: design/game-brief.md (Features 1, First minute).
+## Equipment crafted at the habitat changes movement: the servo boots raise the walk speed and the jetpack
+## thrusts up while jump is held in the air.
+##
+## Implements: design/game-brief.md (Features 1, First minute); design/gdd/expansion.md (Core Rule 8).
 
 ## Emitted when a flying piece reaches the player and a carried count rises.
 signal unit_collected(type: String, count: int)
@@ -17,8 +20,14 @@ const LOOK_SETTLE_FRAMES := 10
 ## Cosine of the widest angle off the crosshair that still counts as aiming at the dispenser.
 const DISPENSER_AIM_DOT := 0.8
 const DISPENSER_CHEST := 1.0
+## Slack when comparing summed frame deltas against the jetpack's per-fuel seconds.
+const BURN_EPSILON := 0.0001
 
-## Carried units by deposit type.
+## Jetpack state: IDLE (grounded, or in the air not thrusting), THRUSTING (jump held in the air with fuel
+## and time left) and SPENT (time or fuel ran out; no thrust until landing).
+enum JetState { IDLE, THRUSTING, SPENT }
+
+## Carried units by material: every deposit type and every made item (`items`, e.g. methalox).
 var carried: Dictionary = {}
 ## Oxygen, warmth and hunger.
 var needs: Needs
@@ -26,6 +35,12 @@ var needs: Needs
 var recipes: Recipes
 ## Placed machines (plain data).
 var machines: Machines
+## Equipment owned by the body; the player node is reused by every unit, so it survives death.
+var equipment: Equipment
+## Visor lines shown when a piece is installed, by equipment id (the `equipment` block of toast_notes.json).
+var install_lines: Dictionary = {}
+## Current jetpack state.
+var jet_state: JetState = JetState.IDLE
 ## On-screen overlay (aim ticks, counts, marker).
 @onready var hud: PlayerHud = $Hud/PlayerHud
 ## The build menu; mining is ignored while it is open.
@@ -45,6 +60,8 @@ var _terminal_range: float
 var _mining: Dictionary
 var _terrain: Terrain
 var _habitat: Habitat
+var _shelter_id: String
+var _shelter_radius: float
 var _yaw: float = PI
 var _pitch: float = 0.0
 var _velocity_xz: Vector2 = Vector2.ZERO
@@ -54,6 +71,8 @@ var _cooldown: float = 0.0
 var _ignore_mine_until_release: bool = false
 var _look_ignored_until_frame: int = 0
 var _spray_material := StandardMaterial3D.new()
+var _jet_seconds: float = 0.0
+var _jet_burn: float = 0.0
 
 
 ## Places the player in the airlock cradle facing the door and applies tuning. `terminal_logs` is the
@@ -67,7 +86,8 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	_head.position.y = _move["eye_height"]
 	_camera.fov = _move["fov"]
 	rotation.y = _yaw
-	var types: Dictionary = tuning["deposits"]["types"]
+	var types: Dictionary = tuning["deposits"]["types"].duplicate()
+	types.merge(tuning["items"])
 	for type: String in types:
 		carried[type] = 0
 	needs = Needs.new(tuning["needs"], tuning["day"])
@@ -76,7 +96,11 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	hud.camera = _camera
 	recipes = Recipes.new(tuning["recipes"])
 	machines = Machines.new(tuning["recipes"]["list"], tuning["placement"]["grid"])
-	build_menu.setup(recipes, carried, hud, types)
+	_shelter_id = tuning["shelter"]["recipe"]
+	_shelter_radius = tuning["shelter"]["radius"]
+	equipment = Equipment.new(tuning["equipment"])
+	build_menu.setup(recipes, carried, hud, types, equipment, is_indoors)
+	build_menu.equipment_picked.connect(craft_equipment)
 	terminal_panel = TerminalPanel.new()
 	toasts = ToastStack.new()
 	for overlay: Control in [terminal_panel, toasts]:
@@ -95,6 +119,43 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	_spray.material_override = _spray_material
 	_crunch.stream = _make_crunch()
 	capture_mouse()
+
+
+## True while the player stands inside the habitat dome.
+func is_indoors() -> bool:
+	return _habitat.contains(Vector2(position.x, position.z))
+
+
+## True when the ground position `p` (x, z) is under the habitat dome or within `shelter.radius` of a built
+## outpost shelter: oxygen and warmth refill there and the storm is shut out.
+func is_sheltered_at(p: Vector2) -> bool:
+	return _habitat.contains(p) or machines.in_field(_shelter_id, p, _shelter_radius)
+
+
+## Crafts equipment `id` when it can be crafted: takes the cost, applies the piece and shows its install
+## line. Returns false (and changes nothing) when it is owned, locked or short of materials.
+func craft_equipment(id: String) -> bool:
+	if not equipment.can_craft(id, hud.terraform_percent, carried):
+		return false
+	equipment.craft(id, carried)
+	for material: String in equipment.cost_of(id):
+		hud.set_count(material, carried[material])
+	_apply_equipment(id)
+	hud.show_message(install_lines[id], equipment.install_seconds)
+	return true
+
+
+## Gives equipment `id` with no cost and no install line (debug and evidence captures).
+func grant_equipment(id: String) -> void:
+	equipment.grant(id)
+	_apply_equipment(id)
+
+
+## The bigger tank raises the oxygen capacity and keeps the current amount; the boots and the jetpack are
+## read each physics frame.
+func _apply_equipment(id: String) -> void:
+	if id == "tank":
+		needs.o2_max = equipment.tank_o2_max
 
 
 ## The first-person camera.
@@ -135,8 +196,8 @@ func set_input_locked(locked: bool) -> void:
 
 
 ## A new unit: back in the airlock cradle facing the door with full needs and input unlocked.
-func wake() -> void:
-	position = _habitat.spawn_position()
+func wake(at: Vector2 = Vector2.INF) -> void:
+	position = _habitat.spawn_position() if not at.is_finite() else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
 	_yaw = PI
 	_pitch = 0.0
 	rotation.y = _yaw
@@ -180,7 +241,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var dir := Vector2.ZERO
-	var speed: float = _move["walk_speed"]
+	var speed: float = equipment.boots_walk_speed if equipment.owns("boots") else float(_move["walk_speed"])
 	if captured:
 		dir = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 		if Input.is_action_pressed(&"sprint"):
@@ -191,12 +252,12 @@ func _physics_process(delta: float) -> void:
 	if captured and _grounded and Input.is_action_just_pressed(&"jump"):
 		_velocity_y = _move["jump_speed"]
 		_grounded = false
+	_update_jetpack(delta, captured)
 	_move_horizontal(_velocity_xz * delta)
 	_move_vertical(delta)
 	_update_mining(delta, captured)
-	var indoors := _habitat.contains(Vector2(position.x, position.z))
 	var feet := Vector2(position.x, position.z)
-	needs.update(delta, indoors, captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
+	needs.update(delta, is_sheltered_at(feet), captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
 		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
 	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
 	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
@@ -235,9 +296,27 @@ func _move_horizontal(step: Vector2) -> void:
 	_velocity_xz = Vector2.ZERO
 
 
+## Keeps the body out of every shelter's dome wall; the doorway on the +z side is open.
+func _resolve_shelters(to: Vector2, from: Vector2, radius: float) -> Vector2:
+	var wall := MachineModels.SHELTER_RADIUS
+	for entry: Dictionary in machines.list:
+		if entry["id"] != _shelter_id:
+			continue
+		var centre := Vector2(entry["x"], entry["z"])
+		var p := to - centre
+		if absf(p.length() - wall) >= radius or p.length() < 0.0001:
+			continue
+		if p.y > 0.0 and absf(p.x) < MachineModels.SHELTER_DOOR_HALF_WIDTH - radius:
+			continue
+		var target := wall - radius if (from - centre).length() < wall else wall + radius
+		to = centre + p.normalized() * target
+	return to
+
+
 func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
 	var radius: float = _move["body_radius"]
 	to = _habitat.resolve(to, from, radius)
+	to = _resolve_shelters(to, from, radius)
 	for node in get_tree().get_nodes_in_group(&"deposits"):
 		var deposit := node as Deposit
 		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
@@ -249,7 +328,7 @@ func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
 
 
 func _clamp_to_world(to: Vector2) -> Vector2:
-	return to.limit_length(float(_move["play_radius"]))
+	return _terrain.clamp_to_play_area(to)
 
 
 ## False when the ground at, or a probe distance ahead of, `to` rises above the
@@ -280,6 +359,32 @@ func _move_vertical(delta: float) -> void:
 		_grounded = true
 
 
+## Thrust while jump is held in the air, up to `jet_max_seconds` per airtime and only with fuel carried.
+## Thrust seconds add up across airtimes and each `jet_seconds_per_fuel` of them removes one whole unit.
+func _update_jetpack(delta: float, captured: bool) -> void:
+	if _grounded:
+		_jet_seconds = 0.0
+		jet_state = JetState.IDLE
+		return
+	if jet_state == JetState.SPENT or not equipment.owns("jetpack"):
+		return
+	var fuel := equipment.jet_fuel
+	if not (captured and Input.is_action_pressed(&"jump")) or int(carried[fuel]) <= 0:
+		jet_state = JetState.IDLE
+		return
+	var step := minf(delta, equipment.jet_max_seconds - _jet_seconds)
+	_velocity_y += equipment.jet_thrust * step
+	_jet_seconds += step
+	_jet_burn += step
+	jet_state = JetState.THRUSTING
+	if _jet_burn >= equipment.jet_seconds_per_fuel - BURN_EPSILON:
+		_jet_burn = maxf(_jet_burn - equipment.jet_seconds_per_fuel, 0.0)
+		carried[fuel] -= 1
+		hud.set_count(fuel, carried[fuel])
+	if _jet_seconds >= equipment.jet_max_seconds or int(carried[fuel]) <= 0:
+		jet_state = JetState.SPENT
+
+
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not is_placing() and Input.is_action_pressed(&"mine")
@@ -304,14 +409,15 @@ func _update_mining(delta: float, captured: bool) -> void:
 	var hit := origin + aim * best_distance
 	var type := best.type
 	var color := best.color
-	best.chip()
+	var freed := best.strike(float(_mining["interval"]))
 	_crunch.pitch_scale = randf_range(0.85, 1.15)
 	_crunch.play()
 	_spray_material.albedo_color = color
 	_spray.global_position = hit
 	_spray.direction = -aim + Vector3.UP * 0.6
 	_spray.restart()
-	_throw_pieces(hit, type, color)
+	if freed:
+		_throw_pieces(hit, type, color)
 
 
 func _throw_pieces(start: Vector3, type: String, color: Color) -> void:
