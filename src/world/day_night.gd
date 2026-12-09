@@ -173,7 +173,8 @@ func _process(delta: float) -> void:
 		_applied_day = day
 		_look.set_daylight(day, 1.0 - absf(clampf(signal_now * 4.0, -1.0, 1.0)))
 
-	var dark := clampf(1.0 - day * float(_cfg["stars"]["fade"]), 0.0, 1.0)
+	# Storm dust hides the stars and moons as it hides the rim.
+	var dark := clampf(1.0 - day * float(_cfg["stars"]["fade"]), 0.0, 1.0) * (1.0 - _look.get_storm())
 	var eye := _camera.global_position
 	_stars.visible = dark > 0.0
 	_star_material.albedo_color.a = dark

@@ -28,5 +28,17 @@
     "BLUE SKY: the sky is not butterscotch any more."
   ],
   "complete": "TERRAFORM COMPLETE",
-  "storm": {"header": "STORM FRONT", "body": "Dust coming over the rim. Stay close and stay warm."}
+  "storm": {
+    "header": "STORM FRONT",
+    "bodies": {
+      "light": "Light storm coming. Keep your head down.",
+      "normal": "Normal storm coming. Stay close and stay warm.",
+      "heavy": "Heavy storm coming. Get to shelter."
+    },
+    "passed_header": "",
+    "passed": "STORM PASSED",
+    "sizes": {"light": "LIGHT", "normal": "NORMAL", "heavy": "HEAVY"},
+    "line_forecast": "STORM IN %s \u00b7 %s",
+    "line_active": "STORM \u00b7 %s"
+  }
 }

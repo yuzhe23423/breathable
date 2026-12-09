@@ -26,7 +26,7 @@ var night: float = 0.0
 ## Storm blend, 0 (clear) to 1 (full storm); `DustStorm` writes it. Outdoor warmth drains up to
 ## `storm_warmth_mult` times faster by it.
 var storm: float = 0.0
-## Warmth drain multiplier at full storm (`storm.warmth_mult`, set by `DustStorm`).
+## Warmth drain multiplier at full storm (the storm size's `warmth_mult`, set by `DustStorm`).
 var storm_warmth_mult: float = 1.0
 
 var _o2_drain: float

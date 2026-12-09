@@ -44,8 +44,8 @@ const REQUIRED_KEYS := {
 		"dust_height", "dust_fade", "dust_spread", "eyes_dim", "eye_energy", "slump", "hold_arm_deg", "slump_arm_deg",
 		"slump_head_deg", "slump_roll_deg", "slump_lean_deg", "helmet_turn_deg", "fade"],
 	"title": ["orbit_radius", "orbit_height", "orbit_seconds", "look_height"],
-	"storm": ["first_after", "interval", "duration", "ramp_seconds", "fog_density_mult", "volumetric_density_mult",
-		"fog_color", "sky_affect", "warmth_mult", "dust"],
+	"storm": ["first_after", "interval", "forecast_seconds", "clearing_seconds", "ramp_seconds", "forecast_fog",
+		"machine_rate_mult", "indoor_fade_seconds", "indoor_wind", "fog_color", "sky_affect", "sizes", "dust", "wall", "machine_tint", "grit", "wind"],
 }
 const MOSS_KEYS := ["start", "strength", "color_dark", "color_light"]
 const WATER_KEYS := ["visible_from", "color", "alpha", "radius_scale"]
@@ -250,16 +250,43 @@ func _validate_day() -> bool:
 
 func _validate_storm() -> bool:
 	var cfg: Dictionary = _tuning["storm"]
-	for key: String in DustStorm.DUST_KEYS:
-		if not cfg["dust"].has(key):
-			push_error("tuning.json: missing 'storm.dust.%s'" % key)
-			return false
+	var blocks := {"dust": DustStorm.DUST_KEYS, "wall": DustWall.KEYS, "grit": VisorGrit.KEYS, "wind": StormWind.KEYS,
+		"machine_tint": ["color", "max_alpha"]}
+	for block: String in blocks:
+		for key: String in blocks[block]:
+			if not cfg[block].has(key):
+				push_error("tuning.json: missing 'storm.%s.%s'" % [block, key])
+				return false
 	for key: String in ["first_after", "interval"]:
 		if cfg[key].size() != 2 or float(cfg[key][0]) <= 0.0 or float(cfg[key][0]) > float(cfg[key][1]):
 			push_error("tuning.json: storm.%s needs [min, max] with 0 < min <= max" % key)
 			return false
-	if float(cfg["ramp_seconds"]) <= 0.0 or float(cfg["duration"]) < 2.0 * float(cfg["ramp_seconds"]):
-		push_error("tuning.json: storm.ramp_seconds must be > 0 and storm.duration at least twice it")
+	for key: String in ["forecast_seconds", "clearing_seconds", "ramp_seconds"]:
+		if float(cfg[key]) <= 0.0:
+			push_error("tuning.json: storm.%s must be > 0" % key)
+			return false
+	if float(cfg["forecast_fog"]) < 0.0 or float(cfg["forecast_fog"]) > 1.0 or float(cfg["machine_rate_mult"]) < 0.0 \
+			or float(cfg["machine_rate_mult"]) > 1.0:
+		push_error("tuning.json: storm.forecast_fog and storm.machine_rate_mult must be within 0..1")
+		return false
+	if float(cfg["indoor_fade_seconds"]) <= 0.0 or float(cfg["indoor_wind"]) < 0.0 or float(cfg["indoor_wind"]) > 1.0:
+		push_error("tuning.json: storm.indoor_fade_seconds must be > 0 and storm.indoor_wind within 0..1")
+		return false
+	var total := 0.0
+	if not cfg["sizes"] is Dictionary or cfg["sizes"].is_empty():
+		push_error("tuning.json: storm.sizes needs at least one size")
+		return false
+	for id: String in cfg["sizes"]:
+		for key: String in DustStorm.SIZE_KEYS:
+			if not cfg["sizes"][id].has(key):
+				push_error("tuning.json: missing 'storm.sizes.%s.%s'" % [id, key])
+				return false
+		if float(cfg["sizes"][id]["weight"]) < 0.0 or float(cfg["sizes"][id]["duration"]) < 2.0 * float(cfg["ramp_seconds"]):
+			push_error("tuning.json: storm.sizes.%s needs weight >= 0 and a duration of at least twice storm.ramp_seconds" % id)
+			return false
+		total += float(cfg["sizes"][id]["weight"])
+	if total <= 0.0:
+		push_error("tuning.json: storm.sizes weights are all zero")
 		return false
 	return true
 
@@ -296,9 +323,17 @@ func _load_texts() -> bool:
 		return false
 	var step := int(_tuning["terraform"]["milestone_step"])
 	if _toast_data.get("milestones", []).size() != floori(100.0 / step) or _toast_data.get("stages", []).size() != STAGE_COUNT \
-			or not _toast_data.has("complete") or not _toast_data.get("storm", {}).has("header") or not _toast_data["storm"].has("body"):
-		push_error("toast_notes.json: needs %d milestones, %d stages, 'complete' and 'storm' (header, body)" % [floori(100.0 / step), STAGE_COUNT])
+			or not _toast_data.has("complete") or not _toast_data.get("storm") is Dictionary:
+		push_error("toast_notes.json: needs %d milestones, %d stages, 'complete' and 'storm'" % [floori(100.0 / step), STAGE_COUNT])
 		return false
+	for key: String in DustStorm.TEXT_KEYS:
+		if not _toast_data["storm"].has(key):
+			push_error("toast_notes.json: missing 'storm.%s'" % key)
+			return false
+	for id: String in _tuning["storm"]["sizes"]:
+		if not _toast_data["storm"]["bodies"].has(id) or not _toast_data["storm"]["sizes"].has(id):
+			push_error("toast_notes.json: storm.bodies and storm.sizes need an entry for size '%s'" % id)
+			return false
 	if not _terminal_logs.has("entries") or not _terminal_logs.has("title") or not _terminal_logs.has("locked_format"):
 		push_error("terminal_logs.json: needs title, locked_format and entries")
 		return false
@@ -429,8 +464,21 @@ func _spawn_player() -> void:
 		player.needs, player.hud, _visual_rng)
 	_storm = DustStorm.new()
 	add_child(_storm)
-	_storm.setup(_tuning["storm"], _rng, _visual_rng, _look, player.needs, player.get_camera())
-	_storm.storm_started.connect(func() -> void: player.toasts.push(_toast_data["storm"]["header"], _toast_data["storm"]["body"]))
+	_storm.setup(_tuning["storm"], _toast_data["storm"], _rng, _visual_rng, _look, player.needs, _terraform,
+		player.get_camera())
+	_storm.habitat = _habitat
+	var grit := VisorGrit.new()
+	grit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grit.setup(_tuning["storm"]["grit"], _visual_rng)
+	var hud_layer := player.get_node("Hud")
+	hud_layer.add_child(grit)
+	hud_layer.move_child(grit, player.get_node("Hud/VisorFrame").get_index() + 1)
+	_storm.grit_changed.connect(grit.set_amount)
+	_storm.toast_requested.connect(player.toasts.push)
+	_storm.status_changed.connect(func(line: String, alert: bool) -> void:
+		player.hud.storm_line = line
+		player.hud.storm_line_alert = alert)
 	_respawn.machines = player.machines
 	_unit_respawn = Respawn.new()
 	add_child(_unit_respawn)
@@ -673,14 +721,19 @@ func _apply_day_args() -> void:
 				push_error("--day_seconds needs a positive number, got: " + arg)
 
 
-## Evidence/debug aids for the dust storms: `-- --storm` starts with a storm at full strength and
-## `-- --storm_in=<seconds>` makes the next storm start after that many seconds.
+## Evidence/debug aids for the dust storms: `-- --storm` starts with a storm at full strength,
+## `-- --storm_in=<seconds>` makes the next storm arrive after that many seconds (a forecast shorter
+## than its 45 s if under) and `-- --storm_size=light|normal|heavy` sets the size of the next storm.
 func _apply_storm_args() -> void:
+	for arg in _args:
+		if arg.begins_with("--storm_size="):
+			if not _storm.set_next_size(arg.trim_prefix("--storm_size=")):
+				push_error("--storm_size needs one of %s, got: %s" % [_tuning["storm"]["sizes"].keys(), arg])
+		elif arg.begins_with("--storm_in="):
+			_storm.until_next = arg.trim_prefix("--storm_in=").to_float()
 	for arg in _args:
 		if arg == "--storm":
 			_storm.start(float(_tuning["storm"]["ramp_seconds"]))
-		elif arg.begins_with("--storm_in="):
-			_storm.until_next = arg.trim_prefix("--storm_in=").to_float()
 
 
 ## Evidence/debug aids for death: `-- --die_in=<seconds>` empties oxygen after that many seconds (the

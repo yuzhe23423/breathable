@@ -24,6 +24,9 @@ const MAX := 100.0
 var percent: float = 0.0
 ## Stage index 0-3 for `percent`.
 var stage: int = 0
+## Scale on what the placed machines add per second (1 normally, less in a dust storm; `DustStorm`
+## writes it). The boost for placing a machine goes through `add` and is not scaled.
+var machine_rate_mult: float = 1.0
 
 var _cfg: Dictionary
 var _machines: Machines
@@ -71,7 +74,7 @@ func _process(delta: float) -> void:
 	for entry: Dictionary in _machines.list:
 		gain += float(rates[entry["id"]])
 	if gain > 0.0:
-		_set_percent(percent + gain * scale * delta, true)
+		_set_percent(percent + gain * scale * machine_rate_mult * delta, true)
 
 
 func _set_percent(value: float, announce: bool) -> void:

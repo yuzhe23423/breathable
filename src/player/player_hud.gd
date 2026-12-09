@@ -37,6 +37,7 @@ const NIGHT_INK := Color("9fb7ff")
 const SUN_YELLOW := Color("ffd27a")
 const CLOCK_WIDTH := 180.0
 const GLYPH_RADIUS := 7.0
+const STORM_LINE_GAP := 6.0
 
 ## World node the marker points at; no marker is drawn once it is freed.
 var marker_target: Node3D
@@ -76,6 +77,10 @@ var time_of_day: float = 0.0
 var sol: int = 1
 ## True between sunset and sunrise (moon glyph and blue text).
 var is_night: bool = false
+## Storm line under the clock ("STORM IN 0:45 · HEAVY"); blank hides it. `DustStorm` writes it through the crater.
+var storm_line: String = ""
+## True while the storm line is the active storm (red) rather than the forecast (orange).
+var storm_line_alert: bool = false
 
 var _order: Array[String] = []
 var _labels: Dictionary = {}
@@ -147,6 +152,8 @@ func _draw() -> void:
 	_draw_clock(font, panels[4])
 	draw_rect(panels[3], PANEL)
 	_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
+	if storm_line != "":
+		panels.append(_draw_storm_line(font, panels[4]))
 	if _build_menu_open:
 		panels.append(build_menu_rect)
 	else:
@@ -247,6 +254,15 @@ func _draw_clock(font: Font, rect: Rect2) -> void:
 	var minutes := floori(time_of_day * 24.0 * 60.0)
 	_text(font, rect.position + Vector2(24.0 + GLYPH_RADIUS * 2.0, 24.0),
 		"SOL %d  %02d:%02d" % [sol, minutes / 60, minutes % 60], NIGHT_INK if is_night else INK)
+
+
+## The storm panel under the clock, same style, right-aligned and widened to fit its text.
+func _draw_storm_line(font: Font, clock: Rect2) -> Rect2:
+	var width := maxf(CLOCK_WIDTH, font.get_string_size(storm_line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x + 28.0)
+	var rect := Rect2(clock.end.x - width, clock.end.y + STORM_LINE_GAP, width, clock.size.y)
+	draw_rect(rect, PANEL)
+	_text(font, rect.position + Vector2(14.0, 24.0), storm_line, REFUSE_RED if storm_line_alert else MARKER_COLOR)
+	return rect
 
 
 func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:

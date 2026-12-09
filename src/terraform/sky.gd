@@ -6,8 +6,8 @@ extends RefCounted
 ## sol clock (`DayNight`) is composed on top: sky, fog and ambient blend toward the `day.night`
 ## colours as it falls and the sun warms toward `day.dusk_sun` around sunrise and sunset. It
 ## only pushes values into the objects it was given; callers decide when. A storm blend from
-## `DustStorm` goes on last: it multiplies the fog densities and pulls the fog toward the
-## `storm.fog_color`; at 0 the look is exactly the storm-free one.
+## `DustStorm` goes on last: it multiplies the fog densities by the storm size's factors and pulls
+## the fog toward the `storm.fog_color`; at 0 the look is exactly the storm-free one.
 ##
 ## Implements: design/game-brief.md (Look and references), story 005.
 
@@ -40,14 +40,14 @@ var _sky_affect: float
 var _density_mult: float = 1.0
 var _albedo: Color
 var _storm: float = 0.0
-var _storm_fog_mult: float
-var _storm_volumetric_mult: float
+var _storm_fog_mult: float = 1.0
+var _storm_volumetric_mult: float = 1.0
 var _storm_color: Color
 var _storm_sky_affect: float
 
 
 ## `cfg` is the `terraform` block, `light` the `light` block (base fog densities), `day` the `day`
-## block (night and dusk colours), `storm` the `storm` block (storm fog). The scene objects are those
+## block (night and dusk colours), `storm` the `storm` block (storm fog colour and sky blend). The scene objects are those
 ## built by the crater.
 func setup(cfg: Dictionary, light: Dictionary, day: Dictionary, storm: Dictionary, env: Environment,
 		sky_material: ProceduralSkyMaterial, sun: DirectionalLight3D, ground: ShaderMaterial, water: MeshInstance3D) -> void:
@@ -59,8 +59,6 @@ func setup(cfg: Dictionary, light: Dictionary, day: Dictionary, storm: Dictionar
 	_fog_density = light["fog_density"]
 	_volumetric_density = light["volumetric_fog_density"]
 	_sky_affect = light["fog_sky_affect"]
-	_storm_fog_mult = storm["fog_density_mult"]
-	_storm_volumetric_mult = storm["volumetric_density_mult"]
 	_storm_color = Color(storm["fog_color"])
 	_storm_sky_affect = storm["sky_affect"]
 	_moss_start = cfg["moss"]["start"]
@@ -109,19 +107,33 @@ func set_daylight(day: float, dusk: float) -> void:
 	_push_colors()
 
 
+## Daylight factor last set by `set_daylight`: 1 is full day, 0 full night.
+func get_daylight() -> float:
+	return _day
+
+
+## Storm blend last set by `set_storm`: 0 clear, 1 full storm.
+func get_storm() -> float:
+	return _storm
+
+
 ## Composes a dust storm on top: `strength` 0 is clear (the look above, exactly), 1 full storm.
-func set_storm(strength: float) -> void:
+## `fog_mult` and `volumetric_mult` are the storm size's fog density factors reached at strength 1.
+func set_storm(strength: float, fog_mult: float, volumetric_mult: float) -> void:
 	_storm = strength
+	_storm_fog_mult = fog_mult
+	_storm_volumetric_mult = volumetric_mult
 	_push_fog()
 	_push_colors()
 
 
 func _push_fog() -> void:
-	_env.fog_density = _fog_density * _density_mult * lerpf(1.0, _storm_fog_mult, _storm)
+	# Densities blend geometrically so a quarter-strength storm reads as a quarter of the way there by eye.
+	_env.fog_density = _fog_density * _density_mult * pow(_storm_fog_mult, _storm)
 	_env.fog_sky_affect = lerpf(_sky_affect, _storm_sky_affect, _storm)
 	if _env.volumetric_fog_enabled:
 		_env.volumetric_fog_albedo = _albedo.lerp(_storm_color, _storm)
-		_env.volumetric_fog_density = _volumetric_density * _density_mult * lerpf(1.0, _storm_volumetric_mult, _storm)
+		_env.volumetric_fog_density = _volumetric_density * _density_mult * pow(_storm_volumetric_mult, _storm)
 
 
 func _push_colors() -> void:

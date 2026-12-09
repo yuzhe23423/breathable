@@ -16,15 +16,22 @@ const SCUFF_COUNT := 70
 const SCUFF_SEED := 11
 
 
-func _draw() -> void:
-	var w := size.x
-	var h := size.y
-	var o := [Vector2(0.0, 0.0), Vector2(w, 0.0), Vector2(w, h), Vector2(0.0, h)]
-	var ring := PackedVector2Array([
+## The eight corners of the visor's inner opening for a view of `view_size`, clockwise from the top left.
+static func ring_points(view_size: Vector2) -> PackedVector2Array:
+	var w := view_size.x
+	var h := view_size.y
+	return PackedVector2Array([
 		Vector2(SIDE + CHAMFER, TOP), Vector2(w - SIDE - CHAMFER, TOP),
 		Vector2(w - SIDE, TOP + CHAMFER), Vector2(w - SIDE, h - BOTTOM - CHAMFER),
 		Vector2(w - SIDE - CHAMFER, h - BOTTOM), Vector2(SIDE + CHAMFER, h - BOTTOM),
 		Vector2(SIDE, h - BOTTOM - CHAMFER), Vector2(SIDE, TOP + CHAMFER)])
+
+
+func _draw() -> void:
+	var w := size.x
+	var h := size.y
+	var o := [Vector2(0.0, 0.0), Vector2(w, 0.0), Vector2(w, h), Vector2(0.0, h)]
+	var ring := ring_points(size)
 	# Each outer corner owns the triangle to its two neighbouring ring points; each side a quad.
 	var pieces: Array[PackedVector2Array] = []
 	for i in 4:

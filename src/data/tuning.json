@@ -249,13 +249,20 @@
   "storm": {
     "first_after": [240.0, 360.0],
     "interval": [240.0, 420.0],
-    "duration": 30.0,
+    "forecast_seconds": 45.0,
+    "clearing_seconds": 15.0,
     "ramp_seconds": 4.0,
-    "fog_density_mult": 14.0,
-    "volumetric_density_mult": 10.0,
+    "forecast_fog": 0.25,
+    "machine_rate_mult": 0.5,
+    "indoor_fade_seconds": 0.8,
+    "indoor_wind": 0.3,
     "fog_color": "b07a48",
     "sky_affect": 1.0,
-    "warmth_mult": 2.5,
+    "sizes": {
+      "light": {"weight": 3.0, "duration": 20.0, "warmth_mult": 1.5, "fog_density_mult": 3.5, "volumetric_density_mult": 3.0, "dust_alpha_mult": 0.7},
+      "normal": {"weight": 5.0, "duration": 30.0, "warmth_mult": 2.5, "fog_density_mult": 14.0, "volumetric_density_mult": 10.0, "dust_alpha_mult": 1.0},
+      "heavy": {"weight": 2.0, "duration": 45.0, "warmth_mult": 3.5, "fog_density_mult": 70.0, "volumetric_density_mult": 40.0, "dust_alpha_mult": 1.2}
+    },
     "dust": {
       "amount": 400,
       "lifetime": 1.2,
@@ -266,6 +273,38 @@
       "size": [1.6, 0.05],
       "color": "c89a68",
       "alpha": 0.55
+    },
+    "wall": {
+      "layers": 5,
+      "radius": [160.0, 220.0],
+      "height": [95.0, 140.0],
+      "base_y": -6.0,
+      "arc_deg": 150.0,
+      "segments": 14,
+      "jitter": 0.35,
+      "alpha": 0.8,
+      "top_alpha": 0.45,
+      "color": "a8703f",
+      "night_color": "2b2119"
+    },
+    "machine_tint": {"color": "b07a48", "max_alpha": 0.4},
+    "grit": {"count": 90, "reach_px": 70.0, "size_px": [1.0, 3.2], "alpha": [0.35, 0.8], "color": "c9a070"},
+    "wind": {
+      "rate": 22050,
+      "loop_seconds": 2.0,
+      "crossfade_seconds": 0.25,
+      "rumble_cut": 0.02,
+      "hiss_cut": 0.25,
+      "rumble_mix": 0.7,
+      "rumble_gain": 8.0,
+      "silent_db": -60.0,
+      "forecast_db": -30.0,
+      "storm_db": -8.0,
+      "pitch": [0.7, 1.2],
+      "forecast_pitch": 0.6,
+      "gust_db": 5.0,
+      "gust_interval": [3.0, 8.0],
+      "gust_seconds": 1.6
     }
   }
 }

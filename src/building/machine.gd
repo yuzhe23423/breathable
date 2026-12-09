@@ -23,6 +23,8 @@ const SPRAY_GRAVITY := Vector3(0.0, -3.71, 0.0)
 const SAPLING_MIN_SCALE := 0.01
 
 static var _hiss: AudioStreamWAV
+static var _dust_overlay: StandardMaterial3D
+static var _dust_max_alpha: float = 0.0
 static var _vapour_material: StandardMaterial3D
 static var _vapour_mesh: SphereMesh
 static var _vapour_fade: Gradient
@@ -38,6 +40,22 @@ var _sapling_interval: float
 var _sapling_grow: float
 
 
+## Sets the dust layer every machine wears in a storm: `color` is the dust, `max_alpha` its opacity at
+## full tint. Call before machines are built; it also clears any tint left by an earlier scene.
+static func setup_dust(color: Color, max_alpha: float) -> void:
+	_dust_overlay = StandardMaterial3D.new()
+	_dust_overlay.albedo_color = Color(color, 0.0)
+	_dust_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_dust_overlay.roughness = 1.0
+	_dust_max_alpha = max_alpha
+
+
+## Dusts every machine, placed now or later, by `amount` (0 clean, 1 fully dusty).
+static func set_dust(amount: float) -> void:
+	if _dust_overlay != null:
+		_dust_overlay.albedo_color.a = _dust_max_alpha * clampf(amount, 0.0, 1.0)
+
+
 ## Builds the model for `entry` ({id, x, z}) standing at `ground_y`. `growth` is the `scenery`
 ## tuning block; `age` is how many seconds old the machine starts (saplings already grown).
 func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -> void:
@@ -45,6 +63,8 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 	position = Vector3(entry["x"], ground_y, entry["z"])
 	var model := MachineModels.build(id)
 	add_child(model)
+	if _dust_overlay != null:
+		_overlay_dust(model)
 	if id == "o2gen":
 		_add_vapour()
 		_add_hiss()
@@ -59,6 +79,14 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 		_age = age
 		_grow_saplings()
 	set_process(not _saplings.is_empty())
+
+
+## Every mesh of `node` draws the shared dust layer over its own material.
+func _overlay_dust(node: Node) -> void:
+	for child: Node in node.get_children():
+		if child is MeshInstance3D:
+			(child as MeshInstance3D).material_overlay = _dust_overlay
+		_overlay_dust(child)
 
 
 func _process(delta: float) -> void:
