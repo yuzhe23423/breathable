@@ -1,0 +1,11 @@
+Reviewed-Content-Hash: src/building/grid_solver.gd d62c3b7272f912ce3b7e22048a84f6554f23fc50
+Reviewed-Content-Hash: src/building/power_grid.gd c6231add15eca13444df3560f6091caf63d85763
+Reviewed-Content-Hash: src/building/producers.gd a8f0aacf617545db9153c72f4049597d55a4b9f3
+Reviewed-Content-Hash: src/building/machine_models.gd ba7e8f2bb3b7e5d58919d74e7bf122f8faa59c8e
+Reviewed-Content-Hash: src/terraform/terraform.gd 726e3750b39083d53dce083a8cd9d4e39ef3c92b
+Reviewed-Content-Hash: src/player/player.gd eaf8f6c9607a9ce88a29d68261cab148786cd41c
+Reviewed-Content-Hash: src/player/needs.gd 5b046e881603e1fba36e89a89108dec536ba6b2e
+Reviewed-Content-Hash: src/player/player_hud.gd eb9a8571c3e9b45e291ed43053ef0b063d9cf15f
+Reviewed-Content-Hash: src/world/habitat.gd 21c8cb261853a2a6dcf9ddaca788506880671e73
+Reviewed-Content-Hash: src/world/crater.gd 6aa6fd098e589d7b8f86b772d694a4f45d0dade5
+Reviewed-Content-Hash: src/data/tuning.json eaf7fda5e06f71b9bf81d13d1db4fbe3bf629c72

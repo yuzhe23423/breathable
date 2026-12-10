@@ -1,27 +1,32 @@
 class_name PowerGrid
 extends Node3D
-## Power units and Sabatier plants. Each power unit powers up to `plants_per_unit` plants within
-## `radius` metres. Plants are served oldest first, each by the oldest unit in range that still has
-## a free slot, so a plant covered by two units runs once and a third plant near one unit stays dark.
-## A powered plant that is not full makes one `item` every `seconds_per_unit`, scaled by the
-## terraform meter's `machine_rate_mult` (so dust storms slow it like other machines), into its own
-## store of `store_max`. Walking within `collect_range` and pressing interact moves the store into
-## the player's inventory. Each plant entry carries `running` (powered and not full), which
-## `Terraform` reads so the plant adds its rate only while it runs. A label over each plant shows
-## its store, or "NO POWER".
+## The power grid and the Sabatier plants. Every frame it gathers the sources (the pod's power cell, solar
+## panels following the day curve and the storm, the fission reactor), batteries, power poles and loads (placed
+## machines from `loads` while working, the pod stations while a job runs, one `life_support_kw` per sealed
+## room), groups them with `GridSolver` and writes each load's share of power: `share` on a machine entry,
+## `Player.station_share` per station, `share` on a sealed room. Machines and stations run at speed × share.
+## A Sabatier plant on a grid makes one `item` every `seconds_per_unit` × share, scaled by the terraform meter's
+## `machine_rate_mult`, into its own store of `store_max`; walking within `collect_range` and pressing interact
+## moves the store into the player's inventory. Its label shows the store, or "NO POWER" at share 0. Near a grid
+## the HUD shows its supply, demand and battery charge, and POWER LOW while its life support is short.
 ##
-## Implements: design/gdd/expansion.md (Core Rules 5-7, States and Transitions: Sabatier plant,
-## Edge Cases: power), story 018.
+## Implements: design/gdd/base-building.md (rules 17-22), design/gdd/expansion.md (Sabatier plant), story 039.
 
 ## Keys the `power` tuning block must hold.
-const KEYS := ["power_id", "plant_id", "item", "radius", "plants_per_unit", "seconds_per_unit", "store_max",
-	"collect_range", "label_height", "label_font_size", "no_power_text", "store_format", "full_format",
-	"prompt_format", "collected_format"]
+const KEYS := ["plant_id", "item", "seconds_per_unit", "store_max", "collect_range", "label_height", "label_font_size",
+	"no_power_text", "store_format", "full_format", "prompt_format", "collected_format", "link_range", "hours_per_sol",
+	"cell_kw", "sources", "solar_id", "storm_factor", "battery_id", "battery_kwh", "battery_kw", "pole_id", "loads",
+	"station_loads", "placed_station_loads", "life_support_kw", "gauge_format", "battery_format", "no_battery_text", "low_text"]
 const LABEL_PIXEL_SIZE := 0.01
 const LABEL_OUTLINE := 12
 
 ## Plant records, oldest first: {entry, store, progress, powered, label}.
 var plants: Array[Dictionary] = []
+## Grids found by the last tick: {supply, life, other, life_share, share, battery_kw, life_short, stored,
+## capacity, members: Array[Vector2], reaches: Array[float]}.
+var grids: Array[Dictionary] = []
+## Charge, in kWh, a newly placed battery bank starts with (0 in play; `--battery` for evidence).
+var battery_start: float = 0.0
 
 var _cfg: Dictionary
 var _item_label: String
@@ -29,17 +34,29 @@ var _player: Player
 var _machines: Machines
 var _terraform: Terraform
 var _terrain: Terrain
+var _pod: DropPod
+var _day_night: DayNight
+var _storm: DustStorm
+var _night_fraction: float
+var _day_seconds: float
 var _near: Dictionary = {}
 
 
-## `cfg` is the `power` tuning block and `items` the `items` block (for the made item's name).
-func setup(cfg: Dictionary, items: Dictionary, player: Player, terraform: Terraform, terrain: Terrain) -> void:
+## `cfg` is the `power` tuning block, `items` the `items` block (for the made item's name) and `day_cfg` the
+## `day` block (night length and sol length for the solar curve and battery hours).
+func setup(cfg: Dictionary, items: Dictionary, player: Player, terraform: Terraform, terrain: Terrain,
+		pod: DropPod, day_night: DayNight, storm: DustStorm, day_cfg: Dictionary) -> void:
 	_cfg = cfg
 	_item_label = items[cfg["item"]]["label"]
 	_player = player
 	_machines = player.machines
 	_terraform = terraform
 	_terrain = terrain
+	_pod = pod
+	_day_night = day_night
+	_storm = storm
+	_night_fraction = float(day_cfg["night_fraction"])
+	_day_seconds = float(day_cfg["day_seconds"])
 	_machines.machine_added.connect(_on_machine_added)
 	_machines.machine_removed.connect(_on_machine_removed)
 
@@ -55,7 +72,20 @@ func set_store(index: int, count: int) -> void:
 	_show(plants[index])
 
 
+## Output of one solar panel's worth of sun now, 0..1: the sun's height (0 at sunrise, sunset and night, 1 at
+## noon) times the storm's factor for its size, blended in by the storm's strength.
+func sun_factor() -> float:
+	var sun := clampf(DayNight.elevation_signal(_day_night.time_of_day, _night_fraction), 0.0, 1.0)
+	var factors: Dictionary = _cfg["storm_factor"]
+	var size := _storm.get_size()
+	if factors.has(size):
+		sun *= lerpf(1.0, float(factors[size]), _storm.strength)
+	return sun
+
+
 func _on_machine_added(entry: Dictionary) -> void:
+	if entry["id"] == _cfg["battery_id"]:
+		entry["charge"] = clampf(battery_start, 0.0, float(_cfg["battery_kwh"]))
 	if entry["id"] != _cfg["plant_id"]:
 		return
 	entry["running"] = false
@@ -87,25 +117,14 @@ func _on_machine_removed(entry: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	var units: Array[Vector2] = []
-	for entry: Dictionary in _machines.list:
-		if entry["id"] == _cfg["power_id"]:
-			units.append(Vector2(entry["x"], entry["z"]))
-	var load: Array[int] = []
-	load.resize(units.size())
-	load.fill(0)
+	_tick(delta)
 	var store_max := int(_cfg["store_max"])
 	var seconds := float(_cfg["seconds_per_unit"])
 	for plant: Dictionary in plants:
-		var at := Vector2(plant["entry"]["x"], plant["entry"]["z"])
-		var powered := false
-		for i in units.size():
-			if load[i] < int(_cfg["plants_per_unit"]) and units[i].distance_to(at) <= float(_cfg["radius"]):
-				load[i] += 1
-				powered = true
-				break
+		var share := float(plant["entry"].get("share", 0.0))
+		var powered := share > 0.0
 		if powered and plant["store"] < store_max:
-			plant["progress"] += delta * _terraform.machine_rate_mult
+			plant["progress"] += delta * _terraform.machine_rate_mult * share
 			while plant["progress"] >= seconds and plant["store"] < store_max:
 				plant["progress"] -= seconds
 				plant["store"] += 1
@@ -113,8 +132,131 @@ func _process(delta: float) -> void:
 				plant["progress"] = 0.0
 		plant["powered"] = powered
 		plant["entry"]["running"] = powered and plant["store"] < store_max
+		plant["entry"]["idle"] = plant["store"] >= store_max
 		_show(plant)
 	_update_prompt()
+	_update_hud()
+
+
+## Builds the node list, groups it into grids, solves each grid for this frame and writes the shares back.
+func _tick(delta: float) -> void:
+	var reach := float(_cfg["link_range"])
+	var sources: Dictionary = _cfg["sources"]
+	var loads: Dictionary = _cfg["loads"]
+	var station_loads: Dictionary = _cfg["station_loads"]
+	var nodes: Array = [{"pos": Vector2.ZERO, "reach": _pod.get_radius() + reach, "kind": GridSolver.Kind.SOURCE}]
+	var refs: Array[Dictionary] = [{"kw": float(_cfg["cell_kw"])}]
+	for entry: Dictionary in _machines.list:
+		var id: String = entry["id"]
+		var at := Vector2(entry["x"], entry["z"])
+		if sources.has(id):
+			nodes.append({"pos": at, "reach": reach, "kind": GridSolver.Kind.SOURCE})
+			refs.append({"kw": float(sources[id]) * (sun_factor() if id == _cfg["solar_id"] else 1.0)})
+		elif id == _cfg["battery_id"]:
+			nodes.append({"pos": at, "reach": reach, "kind": GridSolver.Kind.BATTERY})
+			refs.append({"entry": entry})
+		elif id == _cfg["pole_id"]:
+			nodes.append({"pos": at, "reach": reach, "kind": GridSolver.Kind.POLE})
+			refs.append({})
+		elif loads.has(id):
+			nodes.append({"pos": at, "reach": 0.0, "kind": GridSolver.Kind.LOAD})
+			refs.append({"entry": entry, "kw": 0.0 if entry.get("idle", false) else float(loads[id])})
+	for id: String in _player.stations:
+		if station_loads.has(id):
+			var station: Fabricator = _player.stations[id]
+			var p := _player.station_position(id)
+			var busy := not station.jobs.is_empty() and not station.waiting
+			nodes.append({"pos": Vector2(p.x, p.z), "reach": 0.0, "kind": GridSolver.Kind.LOAD})
+			refs.append({"station": id, "kw": float(station_loads[id]) if busy else 0.0})
+	var placed_loads: Dictionary = _cfg["placed_station_loads"]
+	for key: String in _player.placed:
+		var entry: Dictionary = _player.placed[key]
+		if not _player.base.rooms.is_sealed(entry["cell"]):
+			_player.station_share[key] = 0.0
+			continue
+		var kw := float(placed_loads.get(entry["id"], 0.0))
+		if kw <= 0.0:
+			continue
+		if entry.get("idle", false) or (_player.stations.has(key) and (_player.stations[key].jobs.is_empty() or _player.stations[key].waiting)):
+			kw = 0.0
+		nodes.append({"pos": Vector2(entry["x"], entry["z"]), "reach": 0.0, "kind": GridSolver.Kind.LOAD})
+		refs.append({"station": key, "kw": kw})
+	if _player.base != null:
+		for room: Dictionary in _player.base.rooms.list:
+			if room["status"] != Rooms.Status.SEALED:
+				continue
+			var sum := Vector2.ZERO
+			for cell: Vector2i in room["cells"]:
+				sum += (Vector2(cell) + Vector2(0.5, 0.5)) * _player.base.grid
+			nodes.append({"pos": sum / float(room["cells"].size()), "reach": 0.0, "kind": GridSolver.Kind.LOAD})
+			refs.append({"room": room, "kw": float(_cfg["life_support_kw"]), "life": true})
+	var ids := GridSolver.group(nodes)
+	grids.clear()
+	for g in (ids.max() + 1 if not ids.is_empty() else 0):
+		grids.append({"supply": 0.0, "life": 0.0, "other": 0.0, "batteries": [], "members": [], "reaches": []})
+	for i in nodes.size():
+		if ids[i] < 0:
+			continue
+		var grid: Dictionary = grids[ids[i]]
+		match nodes[i]["kind"]:
+			GridSolver.Kind.LOAD:
+				grid["life" if refs[i].get("life", false) else "other"] += float(refs[i]["kw"])
+				continue
+			GridSolver.Kind.SOURCE:
+				grid["supply"] += float(refs[i]["kw"])
+			GridSolver.Kind.BATTERY:
+				grid["batteries"].append(refs[i]["entry"])
+		grid["members"].append(nodes[i]["pos"])
+		grid["reaches"].append(nodes[i]["reach"])
+	var hours := delta / _day_seconds * float(_cfg["hours_per_sol"])
+	var capacity := float(_cfg["battery_kwh"])
+	for grid: Dictionary in grids:
+		var charges: Array[float] = []
+		for entry: Dictionary in grid["batteries"]:
+			charges.append(float(entry["charge"]))
+		grid.merge(GridSolver.step(grid["supply"], grid["life"], grid["other"], charges, capacity,
+			float(_cfg["battery_kw"]), hours), true)
+		var stored := 0.0
+		for k in charges.size():
+			grid["batteries"][k]["charge"] = charges[k]
+			stored += charges[k]
+		grid["stored"] = stored
+		grid["capacity"] = capacity * charges.size()
+	for i in nodes.size():
+		if nodes[i]["kind"] != GridSolver.Kind.LOAD:
+			continue
+		var share := 0.0
+		if ids[i] >= 0:
+			share = float(grids[ids[i]]["life_share" if refs[i].get("life", false) else "share"])
+		if refs[i].has("room"):
+			refs[i]["room"]["share"] = share
+		elif refs[i].has("station"):
+			_player.station_share[refs[i]["station"]] = share
+		else:
+			refs[i]["entry"]["share"] = share
+
+
+## The gauge shows the first grid with a member whose reach covers the player.
+func _update_hud() -> void:
+	var feet := Vector2(_player.position.x, _player.position.z)
+	var near: Dictionary = {}
+	var best := INF
+	for grid: Dictionary in grids:
+		for k in grid["members"].size():
+			var d := feet.distance_to(grid["members"][k])
+			if d <= float(grid["reaches"][k]) and d < best:
+				best = d
+				near = grid
+	var hud := _player.hud
+	if near.is_empty():
+		hud.power_line = ""
+		hud.power_alert = ""
+		return
+	hud.power_line = _cfg["gauge_format"] % [near["supply"], near["life"] + near["other"]]
+	hud.battery_fill = near["stored"] / near["capacity"] if near["capacity"] > 0.0 else -1.0
+	hud.battery_line = _cfg["battery_format"] % roundi(hud.battery_fill * 100.0) if hud.battery_fill >= 0.0 \
+		else _cfg["no_battery_text"]
+	hud.power_alert = _cfg["low_text"] if near["life_short"] else ""
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -73,7 +73,7 @@ func _process(delta: float) -> void:
 	var gain := 0.0
 	for entry: Dictionary in _machines.list:
 		if entry.get("running", true):
-			gain += float(rates[entry["id"]])
+			gain += float(rates[entry["id"]]) * float(entry.get("share", 1.0))
 	if gain > 0.0:
 		_set_percent(percent + gain * scale * machine_rate_mult * delta, true)
 
