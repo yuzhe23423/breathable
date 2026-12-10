@@ -1,6 +1,6 @@
 class_name TerminalPanel
 extends Control
-## The habitat terminal's log panel: four entries that unlock at set terraform percentages, the
+## The pod terminal's log panel: four entries that unlock at set terraform percentages, the
 ## locked ones showing what is required. E or Esc closes it; Esc is consumed so it does not
 ## release the mouse. Display only; `Player` opens it.
 ##

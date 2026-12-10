@@ -5,8 +5,8 @@ extends Node3D
 ## `paths`: either side of the regions' passes, out to `path_spread` past their clearance),
 ## sized and coloured by the set, as one MultiMeshInstance3D per rock shape. They are look only, with no
 ## collision (the player walks on `Terrain.height_at`), and none lies within its clearance of the
-## habitat, a deposit, a resource node or the basin, on a rim gap's floor or in a region's pass;
-## boulders also keep off every deposit area (the habitat's ring included) and out of the band just
+## pod, a deposit, a resource node or the basin, on a rim gap's floor or in a region's pass;
+## boulders also keep off every deposit area (the pod's ring included) and out of the band just
 ## outside the rim where machines are built. Each rock darkens toward its underside (`underside_dark`).
 ##
 ## Implements: design/game-brief.md (Features 24, Look and references), story 025.

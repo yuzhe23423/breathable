@@ -1,7 +1,7 @@
 class_name Clues
 extends Node
 ## The hidden-robot clues: plain game state holding which of the five clues the player has
-## caught, each once. Watches the player, the habitat bunks and the respawn for the moments that
+## caught, each once. Watches the player, the pod's manifest plate and the respawn for the moments that
 ## count, and owns the clue texts (src/data/clues.json) shown at the dispenser and after a hard
 ## landing. It never says what the clues add up to; the ending (story 011) reads the count.
 ##
@@ -11,14 +11,14 @@ extends Node
 signal clue_caught(id: String)
 
 ## Every clue id, in no particular order.
-const IDS: Array[String] = ["unit_number", "bunks", "refuel", "visor_glitch", "fall"]
+const IDS: Array[String] = ["unit_number", "manifest", "refuel", "visor_glitch", "fall"]
 
 ## Caught clue ids (the value is always true).
 var caught: Dictionary = {}
 
 var _texts: Dictionary
 var _player: Player
-var _habitat: Habitat
+var _pod: DropPod
 var _fall_speed: float
 var _look_range: float
 var _look_dot: float
@@ -26,10 +26,10 @@ var _look_dot: float
 
 ## Reads the `clues` tuning block and the clue texts, hooks the player's refuel and landing and the
 ## respawn's next unit, and gives the HUD its dispenser prompt.
-func setup(cfg: Dictionary, texts: Dictionary, player: Player, habitat: Habitat, respawn: Respawn) -> void:
+func setup(cfg: Dictionary, texts: Dictionary, player: Player, pod: DropPod, respawn: Respawn) -> void:
 	_texts = texts
 	_player = player
-	_habitat = habitat
+	_pod = pod
 	_fall_speed = cfg["fall_speed"]
 	_look_range = cfg["look_range"]
 	_look_dot = cos(deg_to_rad(float(cfg["look_angle_deg"])))
@@ -60,15 +60,15 @@ func total() -> int:
 func _process(_delta: float) -> void:
 	if not caught.has("visor_glitch") and _player.needs.is_o2_low():
 		catch("visor_glitch")
-	if not caught.has("bunks") and _sees_nameplate():
-		catch("bunks")
+	if not caught.has("manifest") and _sees_manifest():
+		catch("manifest")
 
 
-## True when a bunk nameplate is within `look_range` of the eye and inside the look cone.
-func _sees_nameplate() -> bool:
+## True when the pod's manifest plate is within `look_range` of the eye and inside the look cone.
+func _sees_manifest() -> bool:
 	var camera := _player.get_camera()
 	var aim := -camera.global_basis.z
-	for plate: Vector3 in _habitat.nameplate_positions():
+	for plate: Vector3 in _pod.clue_positions():
 		var to_plate := plate - camera.global_position
 		if to_plate.length() <= _look_range and to_plate.normalized().dot(aim) >= _look_dot:
 			return true

@@ -2,7 +2,7 @@ class_name Ending
 extends Node3D
 ## The 100% ending, about 24 s, scripted on one timeline with input locked: the visor lifts (HUD
 ## slides up and fades, the screen flashes bright, "RESPIRATORY SYSTEM: NOT INSTALLED"); under the
-## flash the body is moved to its spot outside the habitat and the camera pulls back from the head
+## flash the body is moved to its spot outside the pod and the camera pulls back from the head
 ## to show the robot holding its helmet; three landers come down with flame and dust ("DECOMMISSIONING
 ## UNIT nn"); the eyes dim and the robot slumps; the screen fades to black with the closing line.
 ## Every beat is a function of the timeline time, so `play(from)` can start anywhere.
@@ -34,8 +34,10 @@ var _cut: bool = false
 
 
 ## `cfg` is the `ending` tuning block, `texts` the parsed ending.json, `unit` the unit number shown
-## in the decommission line.
-func setup(cfg: Dictionary, texts: Dictionary, player: Player, terrain: Terrain, day_night: DayNight, unit: int) -> void:
+## in the decommission line, `stand_at` the ground spot of the sealed room the unit is in (else the
+## `stand` spot by the pod's hatch).
+func setup(cfg: Dictionary, texts: Dictionary, player: Player, terrain: Terrain, day_night: DayNight, unit: int,
+		stand_at: Vector2 = Vector2.INF) -> void:
 	_cfg = cfg
 	_texts = texts
 	_player = player
@@ -53,7 +55,8 @@ func setup(cfg: Dictionary, texts: Dictionary, player: Player, terrain: Terrain,
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
 	var stand: Dictionary = cfg["stand"]
-	_stand = Vector3(stand["x"], terrain.height_at(stand["x"], stand["z"]), stand["z"])
+	var at := stand_at if stand_at.is_finite() else Vector2(stand["x"], stand["z"])
+	_stand = Vector3(at.x, terrain.height_at(at.x, at.y), at.y)
 	_facing = Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(float(stand["yaw_deg"])))
 	_robot.build(cfg)
 	_robot.position = _stand
@@ -125,7 +128,7 @@ func _show(t: float) -> void:
 	_overlay.queue_redraw()
 
 
-## Under the flash: the body moves to its spot outside the habitat, the sun to its hour, and the
+## Under the flash: the body moves to its spot outside the pod, the sun to its hour, and the
 ## view switches to the ending camera (still at the eyes).
 func _cut_to_body() -> void:
 	_cut = true

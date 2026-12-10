@@ -1,6 +1,6 @@
 class_name Terrain
 extends RefCounted
-## Hand-made crater height field set in rolling highlands: pad under the habitat, ice basin, mesa
+## Hand-made crater height field set in rolling highlands: pad under the pod, ice basin, mesa
 ## with a ramp on its south side, and a low, broken rim whose crest wanders in radius and height,
 ## opens in gaps and carries a few short rock outcrops (`world.rim_shape`). Outside it the ground
 ## rolls on as fractal, domain-warped highlands (`world.highlands`) out to one soft boundary round the
@@ -42,7 +42,7 @@ var _mesa: Dictionary
 var _rim: Dictionary
 var _highlands: Dictionary
 var _boundary: Dictionary
-## One entry per `world.regions` block: `cfg` (the block), `cap` (centre), `dir` (habitat-to-centre
+## One entry per `world.regions` block: `cfg` (the block), `cap` (centre), `dir` (pod-to-centre
 ## unit vector, its pass direction), `seed` (a noise offset of its own), `plains` (true for a `plains`
 ## kind), `ice` (its look block: `ice` for mountains, `plains` for plains) and `colors` (that block's
 ## colours parsed).
@@ -146,7 +146,7 @@ func region_weight_at(index: int, p: Vector2) -> float:
 	return _region_weight(_regions[index], p, p.length())
 
 
-## Nearest point to `at` inside the play area: the disc of `world.boundary.radius` round the habitat.
+## Nearest point to `at` inside the play area: the disc of `world.boundary.radius` round the pod.
 ## Nothing inside it holds the player back but the ground itself.
 func clamp_to_play_area(at: Vector2) -> Vector2:
 	return at.limit_length(_boundary["radius"])
@@ -340,7 +340,7 @@ func _piece_arrays(piece: Dictionary) -> Array:
 	return arrays
 
 
-## The rim crest in the direction of `p` (`r` its distance from the habitat): x how far past
+## The rim crest in the direction of `p` (`r` its distance from the pod): x how far past
 ## `rim_end` the crest sits (0 to `radius_wobble`), y the crest height, lowered through each of
 ## `gaps` (an angle, half-width and depth, its edges softened over `gap_shoulder_deg` and wandering by
 ## up to `gap_jitter_deg`), z how much of the rim stands there (1 clear of every gap, 0 in a full gap).
@@ -376,7 +376,7 @@ func _outcrop_at(p: Vector2, from_crest: float) -> float:
 ## How much of the region's ground and look applies at `p` (0..1): full within `cap_radius` less
 ## `cap_blend_in`, fading out over `cap_blend` with the edge pushed out up to `cap_warp` by
 ## low-frequency noise so the outline is lobed, and none inside the rim crest (`r` is `p`'s distance
-## from the habitat).
+## from the pod).
 func _region_weight(region: Dictionary, p: Vector2, r: float) -> float:
 	var cfg: Dictionary = region["cfg"]
 	var radius: float = cfg["cap_radius"]

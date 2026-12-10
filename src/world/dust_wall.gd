@@ -1,7 +1,7 @@
 class_name DustWall
 extends Node3D
 ## The storm front on the horizon: a few layers of low-poly, see-through ochre planes curved into an
-## arc upwind of the habitat, each with a ragged top and a soft fade. The whole wall rises from the
+## arc upwind of the pod, each with a ragged top and a soft fade. The whole wall rises from the
 ## ground as the forecast runs out and thins away as the storm's own fog takes over. It stands round
 ## the map's centre just past the outer boundary (`world.boundary`), at the edge of the walkable
 ## land. Layout uses the look-only

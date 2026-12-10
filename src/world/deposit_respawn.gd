@@ -19,16 +19,16 @@ var machines: Machines
 
 var _cfg: Dictionary
 var _rng: RandomNumberGenerator
-var _habitat: Habitat
+var _pod: DropPod
 var _spawn: Callable
 
 
 ## `cfg` is the `deposits` tuning block, `rng` the gameplay generator and `spawn` a
 ## `func(type: String, at: Vector2) -> Deposit` that builds and adds one deposit.
-func setup(cfg: Dictionary, rng: RandomNumberGenerator, habitat: Habitat, spawn: Callable) -> void:
+func setup(cfg: Dictionary, rng: RandomNumberGenerator, pod: DropPod, spawn: Callable) -> void:
 	_cfg = cfg
 	_rng = rng
-	_habitat = habitat
+	_pod = pod
 	_spawn = spawn
 	delay = cfg["respawn_seconds"]
 
@@ -74,10 +74,10 @@ func _find_spot(area: Dictionary) -> Vector2:
 	return Vector2.INF
 
 
-## Outside the habitat, `min_spacing` from every deposit and clear of every machine footprint
+## Outside the pod, `min_spacing` from every deposit and clear of every machine footprint
 ## (the same deposit-versus-footprint test placement uses).
 func _is_free(type: String, spot: Vector2) -> bool:
-	if _habitat.contains(spot):
+	if _pod.contains(spot):
 		return false
 	for node in get_tree().get_nodes_in_group(&"deposits"):
 		var other := node as Deposit

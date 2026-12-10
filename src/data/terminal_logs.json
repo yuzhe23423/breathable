@@ -1,11 +1,11 @@
 {
-  "title": "HABITAT TERMINAL - LOG",
+  "title": "TERMINAL - LOG",
   "locked_format": "[LOCKED - requires %d%% terraform]",
   "entries": [
     {
       "percent": 0,
       "title": "LOG 001 - ARRIVAL",
-      "text": "Cradle opened on schedule. Crew manifest lists a crew of six; I found one bunk made up and five that never were slept in. Probably a clerical fault. Start with oxygen."
+      "text": "Cradle opened on schedule. The manifest plate lists units 01 to 12; the locker was stocked for one. Probably a clerical fault. Start with oxygen."
     },
     {
       "percent": 25,

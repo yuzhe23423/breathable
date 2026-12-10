@@ -54,11 +54,11 @@ const TEXT_KEYS: Array[String] = ["header", "bodies", "passed_header", "passed",
 var strength: float = 0.0
 ## Seconds of play until the next storm arrives; counts down while calm and in the forecast.
 var until_next: float
-## The habitat. While the camera is inside its dome the storm's fog, dust and grit fade out and the
-## wind is muffled; Warmth and machines are unaffected (the habitat's refill is the shelter).
-var habitat: Habitat
-## Optional `func(p: Vector2) -> bool`, true under any shelter (the habitat or an outpost shelter); when set it
-## replaces the habitat check for the indoor fade.
+## The drop pod. While the camera is inside it the storm's fog, dust and grit fade out and the
+## wind is muffled; Warmth and machines are unaffected (the pod's refill is the shelter).
+var pod: DropPod
+## Optional `func(p: Vector2) -> bool`, true under any shelter (the pod or an outpost shelter); when set it
+## replaces the pod check for the indoor fade.
 var sheltered: Callable
 
 var _cfg: Dictionary
@@ -180,7 +180,7 @@ func stop() -> void:
 func _process(delta: float) -> void:
 	var cam := _camera.global_position
 	var at := Vector2(cam.x, cam.z)
-	var inside: bool = sheltered.call(at) if sheltered.is_valid() else habitat != null and habitat.contains(at)
+	var inside: bool = sheltered.call(at) if sheltered.is_valid() else pod != null and pod.contains(at)
 	_indoor = move_toward(_indoor, 1.0 if inside else 0.0, delta / float(_cfg["indoor_fade_seconds"]))
 	match _state:
 		State.CALM:
