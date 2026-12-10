@@ -134,11 +134,14 @@ func _process(_delta: float) -> void:
 func _update_hint() -> void:
 	if _fresh.is_empty():
 		_hud.objective_hint = ""
+		_hud.objective_hint_short = ""
 		return
 	var names: Array[String] = []
 	for id in _fresh:
 		names.append(_recipes.label_of(id))
-	_hud.objective_hint = "NEW RECIPE%s: %s — press B" % ["S" if names.size() > 1 else "", ", ".join(names)]
+	var plural := "S" if names.size() > 1 else ""
+	_hud.objective_hint = "NEW RECIPE%s: %s — press B" % [plural, ", ".join(names)]
+	_hud.objective_hint_short = "NEW RECIPE%s (%d) — press B" % [plural, names.size()]
 
 
 func _draw() -> void:

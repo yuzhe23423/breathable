@@ -32,7 +32,14 @@ const BAR_HEIGHT := 14.0
 const COMPASS_HALF_WIDTH := 170.0
 const COMPASS_SPAN_DEG := 60.0
 const MESSAGE_SECONDS := 2.5
-const HINT_Y := 134.0
+const BANNER_PAD := 14.0
+const BANNER_ASCENT := 24.0
+const LINE_HEIGHT := 22.0
+const CAPTION_HEIGHT := 22.0
+const COMPASS_POINTER := 10.0
+## Keys of tuning.json `hud`, the HUD layout (validated by the crater).
+const LAYOUT_KEYS: Array[String] = ["visor_padding", "band_gap", "banner_max_width", "banner_max_lines",
+	"message_y", "prompt_y", "placement_y", "toast_max_visible", "toast_max_width"]
 const NIGHT_INK := Color("9fb7ff")
 const SUN_YELLOW := Color("ffd27a")
 const CLOCK_WIDTH := 180.0
@@ -74,6 +81,8 @@ var terminal_prompt: bool = false
 var collect_prompt: String = ""
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
 var objective_hint: String = ""
+## Shorter form of `objective_hint`, shown instead when the full one needs more than `banner_max_lines` lines.
+var objective_hint_short: String = ""
 ## Placement status line under the crosshair; blank hides it.
 var placement_note: String = ""
 ## True when the placement note says the spot is valid (green), false for a reason (red).
@@ -90,7 +99,12 @@ var is_night: bool = false
 var storm_line: String = ""
 ## True while the storm line is the active storm (red) rather than the forecast (orange).
 var storm_line_alert: bool = false
+## The toast stack, laid out in the free band under the objective banner; markers keep out of its notes.
+var toasts: ToastStack
+## Returns true while the player is under the habitat dome or in a shelter; world markers are hidden then.
+var sheltered: Callable
 
+var _layout: Dictionary = {}
 var _order: Array[String] = []
 var _labels: Dictionary = {}
 var _colors: Dictionary = {}
@@ -104,8 +118,10 @@ var _glitch_text: Array[String] = ["", "", ""]
 var _glitch_shift: Array[float] = [0.0, 0.0, 0.0]
 
 
-## Takes the material table (deposit types and made items) so counts show each one's name and colour.
-func setup(types: Dictionary) -> void:
+## Takes the material table (deposit types and made items) so counts show each one's name and colour, and the
+## layout values (tuning.json `hud`, keys `LAYOUT_KEYS`).
+func setup(types: Dictionary, layout: Dictionary) -> void:
+	_layout = layout
 	for type: String in types:
 		_order.append(type)
 		_labels[type] = types[type]["label"]
@@ -174,19 +190,39 @@ func _draw() -> void:
 			draw_diamond(self, Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
 			_text(font, Vector2(MARGIN + 18.0, y), "%s  %d" % [_labels[type], _counts[type]])
 			y += 28.0
+	var gap: float = _layout["band_gap"]
+	var safe := _safe_rect()
+	var column := _top_column(panels, safe)
+	var top := column.position.y
 	if objective_hint != "" and not _build_menu_open:
-		panels.append(_draw_banner(font, objective_hint, HINT_Y, MARKER_COLOR))
-	if refuel_prompt:
-		_draw_banner(font, refuel_text, size.y * 0.62, INK)
-	if terminal_prompt:
-		_draw_banner(font, "E  TERMINAL LOG", size.y * 0.62, INK)
-	elif collect_prompt != "":
-		_draw_banner(font, collect_prompt, size.y * 0.62, INK)
-	if placement_note != "":
-		_draw_banner(font, placement_note, size.y * 0.68, CODE_GREEN if placement_ok else REFUSE_RED)
+		var hint := objective_hint
+		var lines := int(_layout["banner_max_lines"])
+		if objective_hint_short != "" and wrap_lines(font, hint, column.size.x - 2.0 * BANNER_PAD, TEXT_SIZE, lines + 1).size() > lines:
+			hint = objective_hint_short
+		var rect := _draw_banner(font, hint, Vector2(column.get_center().x, top + BANNER_ASCENT), column.size.x, MARKER_COLOR)
+		panels.append(rect)
+		top = rect.end.y + gap
+	if toasts != null:
+		panels.append_array(toasts.layout(Rect2(column.position.x, top, column.size.x, column.end.y - top)))
+	var rows: Array = []
 	if _message_left > 0.0:
-		_draw_banner(font, _message, size.y * 0.55, CODE_GREEN)
-	if camera != null:
+		rows.append([_message, CODE_GREEN, _layout["message_y"]])
+	if refuel_prompt:
+		rows.append([refuel_text, INK, _layout["prompt_y"]])
+	if terminal_prompt:
+		rows.append(["E  TERMINAL LOG", INK, _layout["prompt_y"]])
+	elif collect_prompt != "":
+		rows.append([collect_prompt, INK, _layout["prompt_y"]])
+	if placement_note != "":
+		rows.append([placement_note, CODE_GREEN if placement_ok else REFUSE_RED, _layout["placement_y"]])
+	var below := 0.0
+	var row_width := minf(float(_layout["banner_max_width"]), safe.size.x)
+	for row: Array in rows:
+		var baseline := maxf(size.y * float(row[2]), below + gap + BANNER_ASCENT)
+		var rect := _draw_banner(font, row[0], Vector2(center.x, baseline), row_width, row[1])
+		panels.append(rect)
+		below = rect.end.y
+	if camera != null and not _is_sheltered():
 		var markers: Array = [[marker_target, marker_label, false], [cache_target, cache_label, false]]
 		var nodes := node_targets.filter(func(node: Node3D) -> bool: return is_instance_valid(node))
 		var from := camera.global_position
@@ -194,10 +230,40 @@ func _draw() -> void:
 			return from.distance_squared_to(a.global_position) < from.distance_squared_to(b.global_position))
 		for i in nodes.size():
 			markers.append([nodes[i], node_label if i < node_captions else "", true])
-		var captions: Array[Rect2] = []
+		var occupied: Array[Rect2] = []
 		for marker: Array in markers:
 			if is_instance_valid(marker[0]):
-				_draw_marker(font, panels, marker[0], marker[1], captions, marker[2])
+				_draw_marker(font, panels, safe, marker[0], marker[1], occupied, marker[2])
+
+
+## The visor's inner opening shrunk by `visor_padding`: every HUD text and marker stays inside it.
+func _safe_rect() -> Rect2:
+	var pad: float = _layout["visor_padding"]
+	return Rect2(VisorFrame.SIDE + pad, VisorFrame.TOP + pad,
+		size.x - 2.0 * (VisorFrame.SIDE + pad), size.y - VisorFrame.TOP - VisorFrame.BOTTOM - 2.0 * pad)
+
+
+## The free band below the compass, between the panels on the left and those on the right of the top half,
+## down to the message row: the objective banner and the toasts stack in it.
+func _top_column(panels: Array[Rect2], safe: Rect2) -> Rect2:
+	var gap: float = _layout["band_gap"]
+	var left := safe.position.x
+	var right := safe.end.x
+	for i in range(1, panels.size()):
+		var panel := panels[i]
+		if panel.position.y > size.y * 0.5 or panel.size == Vector2.ZERO:
+			continue
+		if panel.get_center().x < size.x * 0.5:
+			left = maxf(left, panel.end.x + gap)
+		else:
+			right = minf(right, panel.position.x - gap)
+	var top := panels[0].end.y + COMPASS_POINTER + gap
+	var bottom := size.y * float(_layout["message_y"]) - BANNER_ASCENT - gap
+	return Rect2(left, top, maxf(right - left, 0.0), maxf(bottom - top, 0.0))
+
+
+func _is_sheltered() -> bool:
+	return sheltered.is_valid() and sheltered.call()
 
 
 func _draw_compass(font: Font, rect: Rect2) -> void:
@@ -292,47 +358,96 @@ func _draw_storm_line(font: Font, clock: Rect2) -> Rect2:
 	return rect
 
 
-func _draw_banner(font: Font, text: String, y: float, color: Color) -> Rect2:
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
-	var rect := Rect2(size.x * 0.5 - width * 0.5 - 14.0, y - 24.0, width + 28.0, 36.0)
+# `at` is the centre of the first line's baseline; the text wraps to `banner_max_lines` lines within
+# `max_width` (panel included), the last one cut with an ellipsis.
+func _draw_banner(font: Font, text: String, at: Vector2, max_width: float, color: Color) -> Rect2:
+	var lines := wrap_lines(font, text, max_width - 2.0 * BANNER_PAD, TEXT_SIZE, int(_layout["banner_max_lines"]))
+	var width := 0.0
+	for line in lines:
+		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x)
+	var rect := Rect2(at.x - width * 0.5 - BANNER_PAD, at.y - BANNER_ASCENT, width + 2.0 * BANNER_PAD,
+		36.0 + (lines.size() - 1) * LINE_HEIGHT)
 	draw_rect(rect, PANEL)
-	_text(font, Vector2(size.x * 0.5 - width * 0.5, y), text, color)
+	for i in lines.size():
+		_text(font, Vector2(at.x - width * 0.5, at.y + i * LINE_HEIGHT), lines[i], color)
 	return rect
 
 
-# `captions` collects the caption boxes drawn so far; with `yields` the caption is dropped where it
-# would overlap one of them.
-func _draw_marker(font: Font, panels: Array[Rect2], target: Node3D, label: String, captions: Array[Rect2], yields: bool) -> void:
+# The marker keeps inside `safe` and out of `panels`; a target behind the camera pins to the side edge it
+# lies towards. `occupied` collects the diamonds and captions drawn so far: with `yields` a marker whose
+# diamond would overlap one is skipped and an overlapping caption is dropped; otherwise the caption moves down.
+func _draw_marker(font: Font, panels: Array[Rect2], safe: Rect2, target: Node3D, label: String,
+		occupied: Array[Rect2], yields: bool) -> void:
 	var world := target.global_position + Vector3.UP * 5.0
 	var screen := camera.unproject_position(world)
-	var center := size * 0.5
 	if camera.is_position_behind(world):
-		screen = center - (screen - center)
-	var limit_min := Vector2(MARGIN, MARGIN)
-	var limit_max := size - Vector2(MARGIN, MARGIN)
-	screen = screen.clamp(limit_min, limit_max)
+		var local := camera.global_transform.affine_inverse() * world
+		screen = Vector2(safe.position.x if local.x < 0.0 else safe.end.x, size.y * 0.5)
 	var meters := camera.global_position.distance_to(target.global_position)
 	# An empty label draws the diamond alone.
 	var text := "" if label == "" else "%s  %d m" % [label, roundi(meters)]
-	var caption := 0.0 if text == "" else 22.0
-	var half := MARKER_SIZE if text == "" else maxf(60.0, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x * 0.5 + 4.0)
-	# Slide the marker (diamond plus its caption) out of any panel it overlaps, by the shortest way.
-	for panel in panels:
-		var box := Rect2(screen + Vector2(-half, -MARKER_SIZE), Vector2(half * 2.0, MARKER_SIZE * 2.0 + caption))
-		if not box.intersects(panel):
-			continue
-		var pushes: Array[Vector2] = [
-			Vector2(panel.position.x - box.end.x, 0.0), Vector2(panel.end.x - box.position.x, 0.0),
-			Vector2(0.0, panel.position.y - box.end.y), Vector2(0.0, panel.end.y - box.position.y)]
-		pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
-		screen = (screen + pushes[0]).clamp(Vector2(half, MARKER_SIZE), size - Vector2(half, MARKER_SIZE + caption))
-	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
-	var box := Rect2(screen + Vector2(-half, MARKER_SIZE), Vector2(half * 2.0, caption))
-	if yields and captions.any(func(other: Rect2) -> bool: return other.intersects(box)):
+	var placed := _place_marker(font, panels, safe, screen, text)
+	if placed.is_empty() and text != "":
 		text = ""
+		placed = _place_marker(font, panels, safe, screen, text)
+	if placed.is_empty():
+		return
+	screen = placed[0]
+	var diamond := Rect2(screen - Vector2(MARKER_SIZE, MARKER_SIZE), Vector2(MARKER_SIZE, MARKER_SIZE) * 2.0)
+	if yields and occupied.any(func(other: Rect2) -> bool: return other.intersects(diamond)):
+		return
+	var half: float = placed[1]
+	var box := Rect2(screen + Vector2(-half, MARKER_SIZE), Vector2(half * 2.0, CAPTION_HEIGHT))
 	if text != "":
-		captions.append(box)
-		_text(font, screen + Vector2(-half, MARKER_SIZE + caption), text, INK, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0)
+		var tries := 0 if yields else 3
+		while occupied.any(func(other: Rect2) -> bool: return other.intersects(box)):
+			box.position.y += CAPTION_HEIGHT
+			tries -= 1
+			if tries < 0 or box.end.y > safe.end.y or panels.any(func(panel: Rect2) -> bool: return panel.intersects(box)):
+				text = ""
+				break
+	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
+	occupied.append(diamond)
+	if text != "":
+		occupied.append(box)
+		_text(font, Vector2(box.position.x, box.end.y), text, INK, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0)
+
+
+# Clamps the marker (diamond plus the caption under it) into `safe` and slides it out of each panel it
+# overlaps by the shortest way that stays inside; returns [position, caption half width], or [] when it
+# still overlaps a panel.
+func _place_marker(font: Font, panels: Array[Rect2], safe: Rect2, screen: Vector2, text: String) -> Array:
+	var caption := 0.0 if text == "" else CAPTION_HEIGHT
+	var half := MARKER_SIZE if text == "" else maxf(60.0, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x * 0.5 + 4.0)
+	var low := safe.position + Vector2(half, MARKER_SIZE)
+	var high := safe.end - Vector2(half, MARKER_SIZE + caption)
+	if low.x > high.x or low.y > high.y:
+		return []
+	screen = screen.clamp(low, high)
+	for pass_index in 3:
+		var moved := false
+		for panel in panels:
+			var box := Rect2(screen + Vector2(-half, -MARKER_SIZE), Vector2(half * 2.0, MARKER_SIZE * 2.0 + caption))
+			if not box.intersects(panel):
+				continue
+			var pushes: Array[Vector2] = [
+				Vector2(panel.position.x - box.end.x, 0.0), Vector2(panel.end.x - box.position.x, 0.0),
+				Vector2(0.0, panel.position.y - box.end.y), Vector2(0.0, panel.end.y - box.position.y)]
+			pushes.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+			var best := pushes[0]
+			for push in pushes:
+				var moved_to := screen + push
+				if moved_to.clamp(low, high).is_equal_approx(moved_to):
+					best = push
+					break
+			screen = (screen + best).clamp(low, high)
+			moved = true
+		if not moved:
+			return [screen, half]
+	var last := Rect2(screen + Vector2(-half, -MARKER_SIZE), Vector2(half * 2.0, MARKER_SIZE * 2.0 + caption))
+	if panels.any(func(panel: Rect2) -> bool: return panel.intersects(last)):
+		return []
+	return [screen, half]
 
 
 func _text(font: Font, at: Vector2, text: String, color: Color = INK,
@@ -341,9 +456,11 @@ func _text(font: Font, at: Vector2, text: String, color: Color = INK,
 
 
 ## Draws shadow-outlined text on `canvas`; call it only from that canvas item's draw.
+## `outline_alpha` scales the shadow outline's opacity (for fading text).
 static func draw_label(canvas: CanvasItem, font: Font, at: Vector2, text: String, color: Color,
-		font_size: int, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
-	canvas.draw_string_outline(font, at, text, align, width, font_size, 4, SHADOW)
+		font_size: int, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0,
+		outline_alpha: float = 1.0) -> void:
+	canvas.draw_string_outline(font, at, text, align, width, font_size, 4, Color(SHADOW, SHADOW.a * outline_alpha))
 	canvas.draw_string(font, at, text, align, width, font_size, color)
 
 
@@ -355,3 +472,36 @@ static func draw_diamond(canvas: CanvasItem, at: Vector2, radius: float, color: 
 		at + Vector2(0.0, radius), at + Vector2(-radius * 0.7, 0.0)])
 	canvas.draw_colored_polygon(points, color)
 	canvas.draw_polyline(points + PackedVector2Array([points[0]]), SHADOW, 2.0)
+
+
+## Splits `text` at spaces into lines no wider than `width` at `font_size`; past `max_lines` the last line is
+## cut with an ellipsis, as is any single word too wide for a line.
+static func wrap_lines(font: Font, text: String, width: float, font_size: int, max_lines: int) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var line := ""
+	for word in text.split(" ", false):
+		var trial := word if line == "" else line + " " + word
+		if line != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+			lines.append(line)
+			line = word
+		else:
+			line = trial
+	if line != "":
+		lines.append(line)
+	if lines.size() > max_lines:
+		var rest := lines[max_lines - 1] + " " + lines[max_lines]
+		lines = lines.slice(0, max_lines)
+		lines[max_lines - 1] = rest
+	for i in lines.size():
+		lines[i] = fit_text(font, lines[i], width, font_size)
+	return lines
+
+
+## `text` unchanged when it is no wider than `width` at `font_size`, else cut to fit with an ellipsis.
+static func fit_text(font: Font, text: String, width: float, font_size: int) -> String:
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+		return text
+	var cut := text
+	while cut != "" and font.get_string_size(cut + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		cut = cut.left(-1)
+	return cut.strip_edges() + "…"
