@@ -72,6 +72,11 @@ func add_built(id: String) -> void:
 	_built[id] += 1
 
 
+## Records one copy fewer, when a machine is deconstructed; never below zero.
+func remove_built(id: String) -> void:
+	_built[id] = maxi(_built[id] - 1, 0)
+
+
 ## Material costs of the next copy: ceili(base x cost_growth ^ copies built) per material.
 func cost_of(id: String) -> Dictionary:
 	var base: Dictionary = _entries[id]["cost"]

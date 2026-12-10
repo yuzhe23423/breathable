@@ -26,6 +26,7 @@ func setup(cfg: Dictionary, machines: Machines, ground: ShaderMaterial) -> void:
 	_ground = ground
 	_ground.set_shader_parameter("patch_strength", cfg["strength"])
 	machines.machine_added.connect(_on_machine_added)
+	machines.machine_removed.connect(_on_machine_removed)
 	set_process(false)
 
 
@@ -36,6 +37,17 @@ func _on_machine_added(entry: Dictionary) -> void:
 	_ages.append(start_age)
 	_repaint()
 	set_process(true)
+
+
+func _on_machine_removed(entry: Dictionary) -> void:
+	if not _cfg["machines"].has(entry["id"]):
+		return
+	var i := _spots.find(Vector2(entry["x"], entry["z"]))
+	if i < 0:
+		return
+	_spots.remove_at(i)
+	_ages.remove_at(i)
+	_repaint()
 
 
 func _process(delta: float) -> void:

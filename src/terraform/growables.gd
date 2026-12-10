@@ -90,6 +90,7 @@ func setup(cfg: Dictionary, world: Dictionary, deposits: Dictionary, terrain: Te
 		kind.apply(_applied)
 	terraform.look_applied.connect(_on_look_applied)
 	machines.machine_added.connect(_on_machine_added)
+	machines.machine_removed.connect(_on_machine_removed)
 
 
 func _on_look_applied(percent: float) -> void:
@@ -102,15 +103,29 @@ func _on_look_applied(percent: float) -> void:
 
 
 func _on_machine_added(entry: Dictionary) -> void:
-	var half := _machines.size_of(entry["id"]) * 0.5 + MACHINE_MARGIN
+	for kind: Kind in _kinds:
+		if not kind.fade_alpha:
+			_hide_under(kind, entry)
+			kind.apply(_applied)
+
+
+## Shows again what a removed machine covered, unless another machine still covers it.
+func _on_machine_removed(_entry: Dictionary) -> void:
 	for kind: Kind in _kinds:
 		if kind.fade_alpha:
 			continue
-		for i in kind.base.size():
-			var at := kind.base[i].origin
-			if absf(at.x - float(entry["x"])) < half and absf(at.z - float(entry["z"])) < half:
-				kind.hidden[i] = 1
+		kind.hidden.fill(0)
+		for entry: Dictionary in _machines.list:
+			_hide_under(kind, entry)
 		kind.apply(_applied)
+
+
+func _hide_under(kind: Kind, entry: Dictionary) -> void:
+	var half := _machines.size_of(entry["id"]) * 0.5 + MACHINE_MARGIN
+	for i in kind.base.size():
+		var at := kind.base[i].origin
+		if absf(at.x - float(entry["x"])) < half and absf(at.z - float(entry["z"])) < half:
+			kind.hidden[i] = 1
 
 
 func _build_kind(cfg: Dictionary) -> Kind:

@@ -2,7 +2,8 @@ class_name Machines
 extends RefCounted
 ## The placed machines as plain data: a list of {id, x, z} dictionaries on the ground plane.
 ## Machine nodes are built from these entries, and the overlap and field checks read them.
-## Footprints are square, in grid cells; yaw is not stored because machines are never rotated.
+## Footprints are square, in grid cells, so a machine's facing (`turns`, quarter turns about +y, set
+## when it is placed) never changes what it overlaps.
 ## An entry may also carry `running` (false while the machine is idle); `PowerGrid` writes it for
 ## Sabatier plants and `Terraform` adds no rate for an entry whose `running` is false.
 ##
@@ -10,6 +11,9 @@ extends RefCounted
 
 ## Emitted after an entry is appended.
 signal machine_added(entry: Dictionary)
+## Emitted after an entry is taken out of `list`. A listener may add what the machine held to the entry's
+## `spill` ({material: units}), which the remover drops as a cache.
+signal machine_removed(entry: Dictionary)
 
 ## Placed machines, oldest first.
 var list: Array[Dictionary] = []
@@ -29,12 +33,21 @@ func size_of(id: String) -> float:
 	return _sizes[id]
 
 
-## Appends a machine at ground position (x, z) and returns its entry.
-func add(id: String, x: float, z: float) -> Dictionary:
-	var entry := {"id": id, "x": x, "z": z}
+## Appends a machine at ground position (x, z), turned `turns` quarter turns, and returns its entry.
+func add(id: String, x: float, z: float, turns: int = 0) -> Dictionary:
+	var entry := {"id": id, "x": x, "z": z, "turns": posmod(turns, 4)}
 	list.append(entry)
 	machine_added.emit(entry)
 	return entry
+
+
+## Takes `entry` (the very dictionary, not an equal one) out of the list; nothing happens when it is not there.
+func remove(entry: Dictionary) -> void:
+	for i in list.size():
+		if is_same(list[i], entry):
+			list.remove_at(i)
+			machine_removed.emit(entry)
+			return
 
 
 ## True when a footprint of machine `id` centred at `at` overlaps a placed machine

@@ -44,6 +44,10 @@ static var _steam_fade: Gradient
 
 ## Machine id from the `recipes` list.
 var id: String
+## The `Machines` entry this node shows.
+var entry: Dictionary:
+	get:
+		return _entry
 
 var _saplings: Array[Node3D] = []
 var _age: float = 0.0
@@ -100,12 +104,13 @@ static func set_dust(amount: float) -> void:
 		_dust_overlay.albedo_color.a = _dust_max_alpha * clampf(amount, 0.0, 1.0)
 
 
-## Builds the model for `entry` ({id, x, z}) standing at `ground_y`. `growth` is the `scenery`
+## Builds the model for `entry` ({id, x, z, turns}) standing at `ground_y`, turned `turns` quarter turns. `growth` is the `scenery`
 ## tuning block; `age` is how many seconds old the machine starts (saplings already grown).
 func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -> void:
 	id = entry["id"]
 	_entry = entry
 	position = Vector3(entry["x"], ground_y, entry["z"])
+	rotation.y = int(entry.get("turns", 0)) * PI * 0.5
 	var model := MachineModels.build(id)
 	add_child(model)
 	if _dust_overlay != null:

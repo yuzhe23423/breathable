@@ -1,0 +1,14 @@
+Reviewed-Content-Hash: src/ui/build_menu.gd e6dadd51b6ee4017c1c98dd3138cbcbd72198fdc
+Reviewed-Content-Hash: src/building/placement.gd 6ba382d1b7e3bb347dab5fc4f64a55295502a46e
+Reviewed-Content-Hash: src/building/machines.gd b769ff2f42b40a0c497302041eef7fe2dbdb26fa
+Reviewed-Content-Hash: src/building/machine.gd fb693320c5a47a16d4c15b0dc3a44b006c7b6a6f
+Reviewed-Content-Hash: src/building/recipes.gd 1da619efd01edfaee988b80daec093d624d0334d
+Reviewed-Content-Hash: src/building/storage.gd 4900bac0ebf668f3d82791013ce91497d782c3f5
+Reviewed-Content-Hash: src/building/power_grid.gd fad47b7d1a8d63a0465f86e03367d582283f833c
+Reviewed-Content-Hash: src/terraform/growables.gd ec7311189166cf4f7cd17c4d4ae793c50e572aca
+Reviewed-Content-Hash: src/world/terrain_paint.gd 8502c2b0f243eb00aa60ce8ab1b2b9c067b00a19
+Reviewed-Content-Hash: src/player/player.gd 0b8a765e503c0b23aac3c200afd46bc0e11a2f3f
+Reviewed-Content-Hash: src/player/player_hud.gd e6f29c529901fbc66fdd5240363bf1a0a24ffca0
+Reviewed-Content-Hash: src/world/crater.gd 8a772e5df7c7f680ecd2b0d70f2470009b6b391a
+Reviewed-Content-Hash: src/data/tuning.json 4c5a123417104dbeb57477e99f84161b5f4f63da
+Reviewed-Content-Hash: project.godot e4e7d29bb1635781c53545ca53bc3a564077ba46
