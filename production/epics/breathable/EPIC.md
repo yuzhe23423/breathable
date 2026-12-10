@@ -41,3 +41,8 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 021 | Amazonis Planitia | Visual/Feel | Complete | N/A |
 | 022 | Open map | Integration | Complete | N/A |
 | 023 | Outpost shelter | Integration | Complete | N/A |
+| 024 | Light and atmosphere | Visual/Feel | Complete | N/A |
+| 025 | Terrain surface | Visual/Feel | Complete | N/A |
+| 026 | Deposits and nodes | Visual/Feel | Complete | N/A |
+| 027 | Machines, buildings and effects | Visual/Feel | Complete | N/A |
+| 028 | HUD clarity | UI | Complete | N/A |

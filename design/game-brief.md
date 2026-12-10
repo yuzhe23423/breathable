@@ -65,6 +65,11 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] Amazonis Planitia to the south: real smooth lava plains with iron-rich basalt and Olympus Mons on the horizon, reached on foot through a south pass
 - [x] Open map: one connected landscape with no hidden walls; the crater rim is low and broken so you leave it in most directions, and every region connects to its neighbours across the highlands
 - [x] Outpost shelter: a small pressurised dome built anywhere outside the crater that refills O₂ and Warmth, and where the next unit wakes if it is the nearest
+- [x] Light and atmosphere: sky gradient, sun, shadows and fog that keep depth and distance readable instead of washing the view flat
+- [x] Terrain surface: finer cells in the regions, colour and detail variation, softer shading and scattered rocks, so the ground stops reading as big flat facets
+- [x] Deposits and nodes: rock and ice shapes with ore veins and crystals that read at a distance
+- [x] Machines, buildings and effects: more detailed models, lights and small animations, plus foot dust, mining spray and a jetpack flame
+- [x] HUD clarity: banners, markers and wake-up text never overlap each other or the panels
 
 ## Your systems
 - terraforming progression · in the slice
@@ -88,6 +93,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 ## Build order
 1. The slice: a 20–30 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
 2. The expansion: design from the SpaceX Mars plan, then the bigger map, the resource region, the rare resource, nodes, the advanced extractor and suit equipment; then the neighbouring real regions, Phlegra Montes and Amazonis Planitia; then the open map and outpost shelters.
+3. The graphics pass: light and atmosphere, terrain surface, deposits and nodes, machines and effects, then HUD clarity.
 
 ---
 **Kill condition:** if trips outside feel like busywork before the meter's second stage, or the reveal lands flat after two tuning rounds *(guessed)*

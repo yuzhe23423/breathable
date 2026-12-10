@@ -29,6 +29,7 @@ const REQUIRED_KEYS := {
 		"moons", "lamp"],
 	"death": ["signal_lost_seconds", "first_respawn_unit", "pickup_radius"],
 	"shelter": ["recipe", "radius"],
+	"effects": ["machines", "shelter", "foot_dust", "mining", "jetpack"],
 	"clues": ["fall_speed", "look_range", "look_angle_deg"],
 	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost", "off_node_reason",
 		"inside_rim_reason"],
@@ -38,7 +39,9 @@ const REQUIRED_KEYS := {
 		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog", "regions",
 		"rim_shape", "highlands", "boundary"],
 	"recipes": ["cost_growth", "where_found", "list"],
-	"light": ["sun_energy", "ambient_energy", "fog_density", "fog_sky_affect", "volumetric_fog_density"],
+	"light": ["sun_energy", "ambient_energy", "exposure", "fog_density", "fog_sky_affect", "fog_aerial_perspective",
+		"fog_sun_scatter", "volumetric_fog_density", "volumetric_fog_length", "volumetric_fog_anisotropy", "sky_curve",
+		"sun_curve", "sun_angle_max", "sun_angular_distance", "shadow_max_distance", "shadow_splits"],
 	"terraform": ["rates", "resistance", "stage_thresholds", "stage_names", "milestone_step", "look_epsilon",
 		"toast_seconds", "terminal_range", "moss", "water", "keyframes"],
 	"scenery": ["update_epsilon", "clear_habitat", "clear_deposit", "kinds", "patches", "nursery", "seeder"],
@@ -61,9 +64,22 @@ const REGION_KEYS := ["id", "kind", "toast", "warmth_mult", "cap_x", "cap_z", "c
 ## `world.highlands` (the ground outside the rim) and `world.boundary` (the map's edge and ground pieces).
 const RIM_KEYS := ["radius_wobble", "height_wobble", "frequency", "region_clear", "gap_shoulder_deg", "gap_jitter_deg",
 	"gaps", "outcrop_height", "outcrop_frequency", "outcrop_threshold", "outcrop_sharpness", "outcrop_reach"]
+## Keys of each `effects` block (machine animations, shelter lamp, foot dust, mining spray, jetpack flame)
+## and of `effects.machines.steam`.
+const EFFECT_KEYS := {
+	"machines": ["fan_speed", "blink_period", "blink_on", "light_color", "light_energy", "steam"],
+	"shelter": ["lamp_color", "lamp_energy", "lamp_range", "lamp_height"],
+	"foot_dust": ["amount", "lifetime", "min_speed", "speed", "size", "spread", "color", "alpha", "sprint_scale"],
+	"mining": ["chip_size", "shade", "dust_amount", "dust_lifetime", "dust_speed", "dust_size", "dust_spread", "dust_alpha"],
+	"jetpack": ["amount", "lifetime", "speed", "size", "spread", "colors", "light_color", "light_energy", "light_range",
+		"nozzles"],
+}
+const STEAM_KEYS := ["amount", "lifetime", "speed", "size", "spread", "color", "alpha"]
 const GAP_KEYS := ["deg", "half_width_deg", "depth"]
 const HIGHLAND_KEYS := ["height", "amplitude", "fall", "frequency", "octaves", "warp", "warp_frequency"]
-const BOUNDARY_KEYS := ["radius", "rise_start", "rise_height", "mesh_half", "fine_half", "coarse_cell"]
+const BOUNDARY_KEYS := ["radius", "rise_start", "rise_height", "mesh_half", "fine_half", "coarse_cell", "tile"]
+const SURFACE_KEYS := ["macro_frequency", "macro_amount", "flat_up", "flat_dust", "hollow_dust", "dust_max", "relief_reach",
+	"steep_from", "steep_to", "steep_dark", "jitter", "normal_soften", "detail_amount", "detail_scale", "detail_far", "macro_outside", "colors"]
 const ICE_KEYS := ["apron_reach", "apron_height", "apron_warp", "flow_count", "flow_height", "scarp_height",
 	"scarp_width", "ice_band", "knob_frequency", "knob_height", "colors", "cliffs", "outline_noise", "outline_frequency",
 	"apron_sprawl", "band_gaps"]
@@ -85,12 +101,15 @@ const STAGE_COUNT := 4
 const WATER_HEIGHT := 0.04
 const WATER_SEGMENTS := 28
 const WATER_ROUGHNESS := 0.15
-const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color"]
+const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color", "accent"]
 const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost", "footprint"]
 const MARKER_COLOR := Color("ff9a3c")
 const MARKER_HEIGHT := 5.0
 const MARKER_SPIN_SECONDS := 3.0
 const SUN_DIRECTION := Vector3(0.45, 0.5, 0.75)
+## Directional shadow mode for each `light.shadow_splits` count the sun supports.
+const SHADOW_MODES := {1: DirectionalLight3D.SHADOW_ORTHOGONAL, 2: DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
+	4: DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS}
 
 var _tuning: Dictionary
 var _terrain: Terrain
@@ -140,6 +159,7 @@ func _ready() -> void:
 		return
 	_rng.seed = int(_tuning["seed"])
 	_visual_rng.seed = int(_tuning["seed"]) + 1000
+	Machine.setup_effects(_tuning["effects"])
 	_build_terrain()
 	_build_habitat()
 	_build_sky_and_light()
@@ -149,6 +169,7 @@ func _ready() -> void:
 	_place_resource_nodes()
 	for entry: Dictionary in _player.machines.list:
 		_placement.claim_node(entry)
+	_scatter_rocks()
 	_build_screens(load_as == Title.Load.TITLE or (load_as == Title.Load.LAUNCH and (_args.is_empty() or _args.has("--title"))))
 
 
@@ -210,7 +231,101 @@ func _load_tuning() -> bool:
 	if float(_tuning["death"]["signal_lost_seconds"]) <= 0.0 or float(_tuning["death"]["pickup_radius"]) <= 0.0:
 		push_error("tuning.json: death.signal_lost_seconds and death.pickup_radius must be > 0")
 		return false
-	return _validate_power() and _validate_equipment() and _validate_world() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_storm() and _validate_shelter() and _load_texts()
+	return _validate_power() and _validate_equipment() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_effects() and _validate_hud() and _load_texts()
+
+
+## Every `effects` block and key is present; particle counts are at least 1, times and energies positive,
+## ranges [min, max] pairs with 0 <= min <= max, colours valid, and each jetpack nozzle an [x, y, z] offset.
+func _validate_effects() -> bool:
+	var cfg: Dictionary = _tuning["effects"]
+	var errors: Array[String] = []
+	for block: String in EFFECT_KEYS:
+		if not cfg[block] is Dictionary:
+			errors.append("'effects.%s' must be an object" % block)
+			continue
+		for key: String in EFFECT_KEYS[block]:
+			if not cfg[block].has(key):
+				errors.append("missing 'effects.%s.%s'" % [block, key])
+	if errors.is_empty() and not cfg["machines"]["steam"] is Dictionary:
+		errors.append("'effects.machines.steam' must be an object")
+	if errors.is_empty():
+		for key: String in STEAM_KEYS:
+			if not cfg["machines"]["steam"].has(key):
+				errors.append("missing 'effects.machines.steam.%s'" % key)
+	if not errors.is_empty():
+		push_error("tuning.json: effects: " + "; ".join(errors))
+		return false
+	var machines: Dictionary = cfg["machines"]
+	var emitters := {"machines.steam": machines["steam"], "foot_dust": cfg["foot_dust"], "jetpack": cfg["jetpack"]}
+	for name: String in emitters:
+		var block: Dictionary = emitters[name]
+		if int(block["amount"]) < 1 or float(block["lifetime"]) <= 0.0:
+			errors.append("%s.amount must be >= 1 and lifetime > 0" % name)
+		for key: String in ["speed", "size"]:
+			if not _is_range(block[key]):
+				errors.append("%s.%s must be [min, max] with 0 <= min <= max" % [name, key])
+	var mining: Dictionary = cfg["mining"]
+	for key: String in ["chip_size", "dust_speed", "dust_size"]:
+		if not _is_range(mining[key]):
+			errors.append("mining.%s must be [min, max] with 0 <= min <= max" % key)
+	if int(mining["dust_amount"]) < 1 or float(mining["dust_lifetime"]) <= 0.0 or not (float(mining["shade"]) >= 0.0 and float(mining["shade"]) <= 1.0):
+		errors.append("mining.dust_amount must be >= 1, dust_lifetime > 0 and shade within 0..1")
+	if float(machines["fan_speed"]) < 0.0 or float(machines["blink_period"]) <= 0.0 \
+			or not (float(machines["blink_on"]) > 0.0 and float(machines["blink_on"]) < float(machines["blink_period"])):
+		errors.append("machines.fan_speed must be >= 0 and blink_on between 0 and blink_period")
+	var shelter: Dictionary = cfg["shelter"]
+	if float(shelter["lamp_energy"]) <= 0.0 or float(shelter["lamp_range"]) <= 0.0 \
+			or not (float(shelter["lamp_height"]) > 0.0 and float(shelter["lamp_height"]) < MachineModels.SHELTER_RADIUS):
+		errors.append("shelter.lamp_energy and lamp_range must be > 0 and lamp_height inside the dome")
+	var jet: Dictionary = cfg["jetpack"]
+	if float(jet["light_energy"]) <= 0.0 or float(jet["light_range"]) <= 0.0 or float(machines["light_energy"]) <= 0.0:
+		errors.append("jetpack.light_energy, jetpack.light_range and machines.light_energy must be > 0")
+	var colors: Array = [machines["light_color"], machines["steam"]["color"], shelter["lamp_color"], cfg["foot_dust"]["color"],
+		jet["light_color"]]
+	if not jet["colors"] is Array or jet["colors"].size() < 2:
+		errors.append("jetpack.colors needs at least two colours")
+	else:
+		colors.append_array(jet["colors"])
+	for color: Variant in colors:
+		if not color is String or not Color.html_is_valid(color):
+			errors.append("'%s' is not a colour" % [color])
+	if not jet["nozzles"] is Array or jet["nozzles"].is_empty():
+		errors.append("jetpack.nozzles needs at least one [x, y, z] offset")
+	else:
+		for nozzle: Variant in jet["nozzles"]:
+			if not nozzle is Array or nozzle.size() != 3 or nozzle.any(func(v: Variant) -> bool: return not v is float):
+				errors.append("jetpack.nozzles entry %s is not [x, y, z]" % [nozzle])
+	if not errors.is_empty():
+		push_error("tuning.json: effects: " + "; ".join(errors))
+		return false
+	return true
+
+
+func _is_range(value: Variant) -> bool:
+	return value is Array and value.size() == 2 and value[0] is float and value[1] is float \
+		and 0.0 <= value[0] and value[0] <= value[1]
+
+
+## Every `hud` layout key is present; paddings and widths positive, banner lines and visible toasts at
+## least 1, and the message, prompt and placement rows fractions of the height in that order within (0.3, 0.9).
+func _validate_hud() -> bool:
+	var cfg: Dictionary = _tuning["hud"]
+	for key: String in PlayerHud.LAYOUT_KEYS:
+		if not cfg.has(key):
+			push_error("tuning.json: missing 'hud.%s'" % key)
+			return false
+	for key: String in ["visor_padding", "band_gap", "banner_max_width", "toast_max_width"]:
+		if float(cfg[key]) <= 0.0:
+			push_error("tuning.json: hud.%s must be > 0" % key)
+			return false
+	if int(cfg["banner_max_lines"]) < 1 or int(cfg["toast_max_visible"]) < 1:
+		push_error("tuning.json: hud.banner_max_lines and hud.toast_max_visible must be >= 1")
+		return false
+	var rows: Array[float] = [float(cfg["message_y"]), float(cfg["prompt_y"]), float(cfg["placement_y"])]
+	if rows[0] <= 0.3 or rows[0] > rows[1] or rows[1] > rows[2] or rows[2] >= 0.9:
+		push_error("tuning.json: hud.message_y <= prompt_y <= placement_y must lie within (0.3, 0.9)")
+		return false
+	return true
 
 
 ## The shelter's recipe must be a listed outside-the-rim recipe, and its refill radius must be positive and
@@ -502,8 +617,10 @@ func _validate_world() -> bool:
 		errors.append("boundary: rise_height must be >= 0")
 	var coarse: float = bound["coarse_cell"]
 	var on_lattice := func(value: float, step: float) -> bool: return step > 0.0 and absf(value / step - roundf(value / step)) < 0.001
-	if not (on_lattice.call(coarse, cell) and on_lattice.call(float(bound["fine_half"]), coarse) and on_lattice.call(float(bound["mesh_half"]), coarse)):
-		errors.append("boundary: coarse_cell must be a whole number of cells, fine_half and mesh_half whole numbers of coarse_cell")
+	var tile: float = bound["tile"]
+	if not (on_lattice.call(coarse, cell) and on_lattice.call(tile, coarse) and on_lattice.call(float(bound["fine_half"]), tile) \
+			and on_lattice.call(float(bound["mesh_half"]), tile)):
+		errors.append("boundary: coarse_cell a whole number of cells, tile of coarse_cell, fine_half and mesh_half of tile")
 	if not (float(bound["fine_half"]) >= crest and float(bound["fine_half"]) < float(bound["mesh_half"])):
 		errors.append("boundary: fine_half must cover the rim crest and stay inside mesh_half")
 	var nodes: Dictionary = _tuning["deposits"]["nodes"]
@@ -696,6 +813,32 @@ func _validate_day() -> bool:
 	return true
 
 
+## The `light` block: positive energies, exposure and fog density, fractions within 0..1, a sky glow
+## wider than the sun disc and a shadow split count the sun supports.
+func _validate_light() -> bool:
+	var cfg: Dictionary = _tuning["light"]
+	var errors: Array[String] = []
+	if float(cfg["sun_energy"]) <= 0.0 or float(cfg["ambient_energy"]) < 0.0 or float(cfg["exposure"]) <= 0.0:
+		errors.append("sun_energy and exposure must be > 0, ambient_energy >= 0")
+	if float(cfg["fog_density"]) <= 0.0 or float(cfg["volumetric_fog_density"]) < 0.0 or float(cfg["volumetric_fog_length"]) <= 0.0:
+		errors.append("fog_density and volumetric_fog_length must be > 0, volumetric_fog_density >= 0")
+	for key: String in ["fog_sky_affect", "fog_aerial_perspective", "fog_sun_scatter"]:
+		if float(cfg[key]) < 0.0 or float(cfg[key]) > 1.0:
+			errors.append("%s must be within 0..1" % key)
+	if float(cfg["sky_curve"]) <= 0.0 or float(cfg["sky_curve"]) > 1.0 or float(cfg["sun_curve"]) <= 0.0 or float(cfg["sun_curve"]) > 1.0:
+		errors.append("sky_curve and sun_curve must be within (0, 1]")
+	if absf(float(cfg["volumetric_fog_anisotropy"])) > 0.9:
+		errors.append("volumetric_fog_anisotropy must be within -0.9..0.9")
+	if float(cfg["sun_angular_distance"]) < 0.0 or float(cfg["sun_angle_max"]) <= float(cfg["sun_angular_distance"]):
+		errors.append("sun_angular_distance must be >= 0 and sun_angle_max greater than it")
+	var splits: float = cfg["shadow_splits"]
+	if float(cfg["shadow_max_distance"]) <= 0.0 or splits != floorf(splits) or not SHADOW_MODES.has(int(splits)):
+		errors.append("shadow_max_distance must be > 0 and shadow_splits one of %s" % [SHADOW_MODES.keys()])
+	for error: String in errors:
+		push_error("tuning.json: light." + error)
+	return errors.is_empty()
+
+
 func _validate_storm() -> bool:
 	var cfg: Dictionary = _tuning["storm"]
 	var blocks := {"dust": DustStorm.DUST_KEYS, "wall": DustWall.KEYS, "grit": VisorGrit.KEYS, "wind": StormWind.KEYS,
@@ -802,15 +945,96 @@ func _load_texts() -> bool:
 	return true
 
 
+## `world.surface` (the ground's colour and shading pass) and `world.rocks` (the scattered rocks).
+func _validate_surface() -> bool:
+	var world: Dictionary = _tuning["world"]
+	for block: String in ["surface", "rocks"]:
+		if not world.get(block) is Dictionary:
+			push_error("tuning.json: missing 'world.%s'" % block)
+			return false
+	var surface: Dictionary = world["surface"]
+	var rocks: Dictionary = world["rocks"]
+	for key: String in SURFACE_KEYS:
+		if not surface.has(key):
+			push_error("tuning.json: missing 'world.surface.%s'" % key)
+			return false
+	for key: String in RockScatter.KEYS:
+		if not rocks.has(key):
+			push_error("tuning.json: missing 'world.rocks.%s'" % key)
+			return false
+	var errors: Array[String] = []
+	var html := func(value: Variant) -> bool: return value is String and Color.html_is_valid(value)
+	var span := func(value: Variant) -> bool: return value is Array and value.size() == 2 and float(value[0]) > 0.0 and float(value[0]) <= float(value[1])
+	if not (surface["colors"] is Dictionary and html.call(surface["colors"].get("umber")) and html.call(surface["colors"].get("dust"))):
+		errors.append("surface.colors needs html colours 'umber' and 'dust'")
+	for key: String in ["macro_frequency", "relief_reach", "detail_scale", "detail_far"]:
+		if float(surface[key]) <= 0.0:
+			errors.append("surface.%s must be > 0" % key)
+	for key: String in ["macro_amount", "macro_outside", "flat_dust", "dust_max", "steep_dark", "jitter", "normal_soften", "detail_amount"]:
+		if float(surface[key]) < 0.0 or float(surface[key]) > 1.0:
+			errors.append("surface.%s must be in 0..1" % key)
+	if float(surface["hollow_dust"]) < 0.0 or not (float(surface["flat_up"]) >= 0.0 and float(surface["flat_up"]) < 1.0) \
+			or not (float(surface["steep_from"]) >= 0.0 and float(surface["steep_from"]) < float(surface["steep_to"]) and float(surface["steep_to"]) <= 1.0):
+		errors.append("surface: hollow_dust >= 0, flat_up in [0, 1), 0 <= steep_from < steep_to <= 1")
+	for key: String in ["habitat_clear", "deposit_clear", "node_clear", "pass_clear", "machine_band", "tilt", "path_spread"]:
+		if float(rocks[key]) < 0.0:
+			errors.append("rocks.%s must be >= 0" % key)
+	if not (float(rocks["gap_open"]) > 0.0 and float(rocks["gap_open"]) <= 1.0) or int(rocks["shapes"]) < 1 or int(rocks["segments"]) < 3 \
+			or int(rocks["rings"]) < 1 or not (float(rocks["jitter"]) >= 0.0 and float(rocks["jitter"]) < 0.5) or int(rocks["tries"]) < 1 \
+			or not span.call(rocks["stretch"]) or not (float(rocks["roughness"]) >= 0.0 and float(rocks["roughness"]) <= 1.0) \
+			or not (float(rocks["underside_dark"]) >= 0.0 and float(rocks["underside_dark"]) <= 1.0):
+		errors.append("rocks: gap_open in (0, 1], shapes >= 1, segments >= 3, rings >= 1, jitter in [0, 0.5), tries >= 1, stretch [min, max] > 0, roughness and underside_dark in 0..1")
+	var areas: Array[String] = ["crater", "highlands", "paths"]
+	for region: Dictionary in world["regions"]:
+		areas.append(region["id"])
+	if not rocks["sets"] is Array:
+		push_error("tuning.json: 'world.rocks.sets' must be a list")
+		return false
+	for entry in rocks["sets"]:
+		if not (entry is Dictionary and RockScatter.SET_KEYS.all(func(key: String) -> bool: return entry.has(key))):
+			push_error("tuning.json: each 'world.rocks.sets' entry needs %s" % [RockScatter.SET_KEYS])
+			return false
+		var label := str(entry.get("name", entry["area"]))
+		if not areas.has(entry["area"]):
+			errors.append("rocks.sets '%s': area must be one of %s" % [label, areas])
+		if int(entry["count"]) < 0 or int(entry["boulders"]) < 0 or not span.call(entry["size"]) or not span.call(entry["boulder_size"]):
+			errors.append("rocks.sets '%s': count and boulders >= 0, size and boulder_size [min, max] > 0" % label)
+		if float(entry["squash"]) <= 0.0 or not (float(entry["sink"]) >= 0.0 and float(entry["sink"]) <= 1.0) \
+				or not (float(entry["max_slope"]) > 0.0 and float(entry["max_slope"]) <= 1.0):
+			errors.append("rocks.sets '%s': squash > 0, sink in 0..1, max_slope in (0, 1]" % label)
+		if not (entry["colors"] is Array and not entry["colors"].is_empty() and entry["colors"].all(html)):
+			errors.append("rocks.sets '%s': colors must be a non-empty list of html colours" % label)
+	for error in errors:
+		push_error("tuning.json: world." + error)
+	return errors.is_empty()
+
+
+## Strews the rocks and boulders (`world.rocks`) last of all the setup draws from the look-only generator,
+## clear of the resource nodes and deposits as placed.
+func _scatter_rocks() -> void:
+	var nodes := PackedVector2Array()
+	for node in _player.hud.node_targets:
+		nodes.append(Vector2(node.position.x, node.position.z))
+	var placed := PackedVector2Array()
+	for child in get_children():
+		if child is Deposit:
+			placed.append(Vector2(child.position.x, child.position.z))
+	var rocks := RockScatter.new()
+	add_child(rocks)
+	rocks.setup(_tuning["world"]["rocks"], _tuning["world"], _tuning["deposits"], nodes, placed, _terrain, _visual_rng)
+
+
 func _build_terrain() -> void:
 	_terrain = Terrain.new(_tuning["world"])
 	# Face colours are authored as sRGB hex; the shader converts them to linear itself (Godot does not for
 	# shaders) and mixes in the moss tint, so the 0% look matches the old StandardMaterial3D.
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = GROUND_SHADER
-	for piece in _terrain.mesh_pieces():
+	for key: String in ["detail_amount", "detail_scale", "detail_far"]:
+		_ground_material.set_shader_parameter(key, _tuning["world"]["surface"][key])
+	for mesh in _terrain.build_meshes(_terrain.mesh_pieces()):
 		var ground := MeshInstance3D.new()
-		ground.mesh = _terrain.build_mesh(piece)
+		ground.mesh = mesh
 		ground.material_override = _ground_material
 		add_child(ground)
 
@@ -828,7 +1052,9 @@ func _build_sky_and_light() -> void:
 	_sky_material.sky_horizon_color = Color("ebbb7c")
 	_sky_material.ground_horizon_color = Color("d9a56f")
 	_sky_material.ground_bottom_color = Color("a5703f")
-	_sky_material.sun_angle_max = 8.0
+	_sky_material.sky_curve = light["sky_curve"]
+	_sky_material.sun_curve = light["sun_curve"]
+	_sky_material.sun_angle_max = light["sun_angle_max"]
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
 	var env := Environment.new()
@@ -839,15 +1065,19 @@ func _build_sky_and_light() -> void:
 	env.ambient_light_color = Color("8a93ad")
 	env.ambient_light_energy = light["ambient_energy"]
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = light["exposure"]
 	env.fog_enabled = true
 	env.fog_light_color = Color("dcaa72")
 	env.fog_density = light["fog_density"]
 	env.fog_sky_affect = light["fog_sky_affect"]
+	env.fog_aerial_perspective = light["fog_aerial_perspective"]
+	env.fog_sun_scatter = light["fog_sun_scatter"]
 	if _tuning["world"]["volumetric_fog"]:
 		env.volumetric_fog_enabled = true
 		env.volumetric_fog_density = light["volumetric_fog_density"]
 		env.volumetric_fog_albedo = Color("e8b985")
-		env.volumetric_fog_length = 100.0
+		env.volumetric_fog_length = light["volumetric_fog_length"]
+		env.volumetric_fog_anisotropy = light["volumetric_fog_anisotropy"]
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -856,10 +1086,10 @@ func _build_sky_and_light() -> void:
 	sun.basis = Basis.looking_at(-SUN_DIRECTION.normalized())
 	sun.light_color = Color("fff0dc")
 	sun.light_energy = light["sun_energy"]
-	sun.light_angular_distance = 0.8
+	sun.light_angular_distance = light["sun_angular_distance"]
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_mode = SHADOW_MODES[int(light["shadow_splits"])]
+	sun.directional_shadow_max_distance = light["shadow_max_distance"]
 	add_child(sun)
 
 
@@ -1335,6 +1565,7 @@ func _add_marker_beacon(target: Deposit) -> void:
 	diamond.material_override = material
 	diamond.scale = Vector3(1.0, 1.6, 1.0)
 	diamond.position.y = MARKER_HEIGHT
+	diamond.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	target.add_child(diamond)
 	diamond.create_tween().set_loops().tween_property(diamond, "rotation:y", TAU, MARKER_SPIN_SECONDS).from(0.0)
 	var beam := MeshInstance3D.new()
@@ -1347,5 +1578,6 @@ func _add_marker_beacon(target: Deposit) -> void:
 	beam.mesh = rod
 	beam.material_override = material
 	beam.position.y = (MARKER_HEIGHT - 1.0) * 0.5 + 1.2
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	target.add_child(beam)
 	_beacon = [diamond, beam]

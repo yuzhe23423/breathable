@@ -7,7 +7,9 @@ extends RefCounted
 ## colours as it falls and the sun warms toward `day.dusk_sun` around sunrise and sunset. It
 ## only pushes values into the objects it was given; callers decide when. A storm blend from
 ## `DustStorm` goes on last: it multiplies the fog densities by the storm size's factors and pulls
-## the fog toward the `storm.fog_color`; at 0 the look is exactly the storm-free one.
+## the fog toward the `storm.fog_color` and fades out the fog's aerial perspective and sun scatter (they
+## would pull the clear sky's colours and the sun's glow through the dust); at 0 the look is exactly the
+## storm-free one.
 ##
 ## Implements: design/game-brief.md (Look and references), story 005.
 
@@ -36,6 +38,8 @@ var _dusk_mix: float
 var _day: float = 1.0
 var _dusk: float = 0.0
 var _sky_affect: float
+var _aerial: float
+var _sun_scatter: float
 ## Terraform fog density multiplier and volumetric albedo for the current percent, before the storm.
 var _density_mult: float = 1.0
 var _albedo: Color
@@ -59,6 +63,8 @@ func setup(cfg: Dictionary, light: Dictionary, day: Dictionary, storm: Dictionar
 	_fog_density = light["fog_density"]
 	_volumetric_density = light["volumetric_fog_density"]
 	_sky_affect = light["fog_sky_affect"]
+	_aerial = light["fog_aerial_perspective"]
+	_sun_scatter = light["fog_sun_scatter"]
 	_storm_color = Color(storm["fog_color"])
 	_storm_sky_affect = storm["sky_affect"]
 	_moss_start = cfg["moss"]["start"]
@@ -131,6 +137,8 @@ func _push_fog() -> void:
 	# Densities blend geometrically so a quarter-strength storm reads as a quarter of the way there by eye.
 	_env.fog_density = _fog_density * _density_mult * pow(_storm_fog_mult, _storm)
 	_env.fog_sky_affect = lerpf(_sky_affect, _storm_sky_affect, _storm)
+	_env.fog_aerial_perspective = _aerial * (1.0 - _storm)
+	_env.fog_sun_scatter = _sun_scatter * (1.0 - _storm)
 	if _env.volumetric_fog_enabled:
 		_env.volumetric_fog_albedo = _albedo.lerp(_storm_color, _storm)
 		_env.volumetric_fog_density = _volumetric_density * _density_mult * pow(_storm_volumetric_mult, _storm)
