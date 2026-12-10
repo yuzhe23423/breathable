@@ -47,8 +47,15 @@ var _boundary: Dictionary
 ## kind), `ice` (its look block: `ice` for mountains, `plains` for plains) and `colors` (that block's
 ## colours parsed).
 var _regions: Array[Dictionary] = []
-## Hollow depth of the face `_face_color` last coloured, so `_add_tri` need not evaluate the flows twice.
-var _face_hollow := 0.0
+## The `world.surface` block: the colour and shading pass laid over every face (`_finish_color`).
+var _surface: Dictionary
+var _surface_umber: Color
+var _surface_dust: Color
+## Side of the square tiles the ground is cut into (`world.boundary.tile`), how many tiles a side,
+## and which are built at `cell` (1) or at `coarse_cell` (0), row by row.
+var _tile: float
+var _tiles := 0
+var _fine_tiles := PackedByteArray()
 
 
 func _init(world_cfg: Dictionary) -> void:
@@ -88,6 +95,11 @@ func _init(world_cfg: Dictionary) -> void:
 			colors[key] = Color(look["colors"][key])
 		_regions.append({"cfg": cfg, "cap": cap, "dir": cap.normalized(),
 			"seed": 173.0 * (_regions.size() + 1), "plains": plains, "ice": look, "colors": colors})
+	_surface = world_cfg["surface"]
+	_surface_umber = Color(_surface["colors"]["umber"])
+	_surface_dust = Color(_surface["colors"]["dust"])
+	_tile = _boundary["tile"]
+	_mark_fine_tiles()
 
 
 ## Ground height in metres at world position (x, z).
@@ -124,6 +136,16 @@ func inside_rim(p: Vector2) -> bool:
 	return r < _rim_end + _rim_at(p, r).x
 
 
+## How far the rim opens in the direction of `p`: 0 where it stands whole, up to 1 on a full gap's floor.
+func rim_open_at(p: Vector2) -> float:
+	return 1.0 - _rim_at(p, p.length()).z
+
+
+## Blend weight (0..1) of region `index` (in `world.regions` order) at the ground position `p`.
+func region_weight_at(index: int, p: Vector2) -> float:
+	return _region_weight(_regions[index], p, p.length())
+
+
 ## Nearest point to `at` inside the play area: the disc of `world.boundary.radius` round the habitat.
 ## Nothing inside it holds the player back but the ground itself.
 func clamp_to_play_area(at: Vector2) -> Vector2:
@@ -145,63 +167,177 @@ func hollow_at(x: float, z: float) -> float:
 
 
 ## Ground pieces the mesh is built from, each a dictionary of `rect` (x, z, width, depth), `cell` (its
-## lattice spacing) and `stitch` (the coarse spacing its outer edge must match): the crater square of
-## `world.boundary.fine_half` at `cell`, then four strips round it out to `mesh_half` at `coarse_cell`.
+## lattice spacing) and `tiles` (its tile row, first column and the column past its last). The square
+## out to `world.boundary.mesh_half` is cut into tiles of `tile`, and each row into runs of tiles built
+## at `cell` (the crater square of `fine_half` and every tile touching a region's disc, so the regions'
+## massifs and ice edges are as fine as the crater) or at `coarse_cell` (the rest).
 func mesh_pieces() -> Array[Dictionary]:
-	var fine: float = _boundary["fine_half"]
 	var outer: float = _boundary["mesh_half"]
-	var coarse: float = _boundary["coarse_cell"]
-	var pieces: Array[Dictionary] = [{"rect": Rect2(-fine, -fine, fine * 2.0, fine * 2.0), "cell": _cell, "stitch": coarse}]
-	for rect: Rect2 in [Rect2(-outer, -outer, outer * 2.0, outer - fine), Rect2(-outer, fine, outer * 2.0, outer - fine),
-			Rect2(-outer, -fine, outer - fine, fine * 2.0), Rect2(fine, -fine, outer - fine, fine * 2.0)]:
-		pieces.append({"rect": rect, "cell": coarse, "stitch": coarse})
+	var pieces: Array[Dictionary] = []
+	for tz in _tiles:
+		var start := 0
+		for tx in range(1, _tiles + 1):
+			if tx < _tiles and _is_fine(tx, tz) == _is_fine(start, tz):
+				continue
+			var cell: float = _cell if _is_fine(start, tz) else float(_boundary["coarse_cell"])
+			pieces.append({"rect": Rect2(-outer + start * _tile, -outer + tz * _tile, (tx - start) * _tile, _tile),
+				"cell": cell, "tiles": Vector3i(tz, start, tx)})
+			start = tx
 	return pieces
 
 
 ## Builds the flat-shaded, vertex-coloured terrain mesh of `piece` (one of `mesh_pieces`). Vertices on
-## the piece's outer edge that fall between two `stitch` lattice points take the straight line between
-## them, so a finer piece meets the coarser one beside it without cracks.
+## an edge it shares with a coarse piece (or on the mesh's edge) that fall between two `coarse_cell`
+## lattice points take the straight line between them, so a finer piece meets a coarser one without cracks.
 func build_mesh(piece: Dictionary) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _piece_arrays(piece))
+	return mesh
+
+
+## Builds every piece's mesh as `build_mesh` does, the pieces' vertices worked out on the worker thread
+## pool and the meshes made on the calling thread.
+func build_meshes(pieces: Array[Dictionary]) -> Array[ArrayMesh]:
+	var results: Array[Array] = []
+	for piece in pieces:
+		results.append([])
+	var task := WorkerThreadPool.add_group_task(_fill_piece.bind(pieces, results), pieces.size(), -1, true)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var meshes: Array[ArrayMesh] = []
+	for arrays in results:
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		meshes.append(mesh)
+	return meshes
+
+
+func _fill_piece(index: int, pieces: Array[Dictionary], results: Array[Array]) -> void:
+	results[index].append_array(_piece_arrays(pieces[index]))
+
+
+## Cuts the square out to `mesh_half` into tiles and marks those built at `cell`: inside the crater
+## square of `fine_half`, or touching a region's disc with its blend and warp.
+func _mark_fine_tiles() -> void:
+	var outer: float = _boundary["mesh_half"]
+	var fine: float = _boundary["fine_half"]
+	var crater := Rect2(-fine, -fine, fine * 2.0, fine * 2.0)
+	_tiles = roundi(outer * 2.0 / _tile)
+	_fine_tiles.resize(_tiles * _tiles)
+	for tz in _tiles:
+		for tx in _tiles:
+			var rect := Rect2(-outer + tx * _tile, -outer + tz * _tile, _tile, _tile)
+			var on := crater.encloses(rect)
+			for region in _regions:
+				var cfg: Dictionary = region["cfg"]
+				var cap: Vector2 = region["cap"]
+				var reach := float(cfg["cap_radius"]) + float(cfg["cap_blend"]) + float(cfg["cap_warp"])
+				on = on or cap.clamp(rect.position, rect.end).distance_to(cap) < reach
+			_fine_tiles[tz * _tiles + tx] = 1 if on else 0
+
+
+func _is_fine(tx: int, tz: int) -> bool:
+	return tx >= 0 and tz >= 0 and tx < _tiles and tz < _tiles and _fine_tiles[tz * _tiles + tx] == 1
+
+
+## Pins `piece`'s edge vertices that face a coarse piece or the mesh's edge to the straight line between
+## the `coarse_cell` lattice points either side of them.
+func _stitch(piece: Dictionary, heights: PackedFloat32Array, cells: Vector2i) -> PackedFloat32Array:
+	var k := roundi(float(_boundary["coarse_cell"]) / float(piece["cell"]))
+	if k <= 1:
+		return heights
+	var n := cells.x
+	var w := n + 1
+	var t: Vector3i = piece["tiles"]
+	var per := _tile / float(piece["cell"])
+	for j: int in [0, cells.y]:
+		var row := t.x - 1 if j == 0 else t.x + 1
+		for i in w:
+			if i % k != 0 and not _is_fine(t.y + floori(i / per), row):
+				var a := j * w + i - i % k
+				heights[j * w + i] = lerpf(heights[a], heights[a + k], float(i % k) / k)
+	for i: int in [0, n]:
+		if _is_fine(t.y - 1 if i == 0 else t.z, t.x):
+			continue
+		for j in cells.y + 1:
+			if j % k != 0:
+				var a := (j - j % k) * w + i
+				heights[j * w + i] = lerpf(heights[a], heights[a + k * w], float(j % k) / k)
+	return heights
+
+
+## Vertex, normal, colour and UV arrays of `piece`'s mesh. Each face is flat; its normal is bent by
+## `surface.normal_soften` toward the ground's slope over the cells round it, so neighbouring facets
+## differ less in shade, its colour comes from `_face_color` and its hollow depth goes in UV.x.
+func _piece_arrays(piece: Dictionary) -> Array:
 	var rect: Rect2 = piece["rect"]
 	var cell: float = piece["cell"]
 	var cells := Vector2i(roundi(rect.size.x / cell), roundi(rect.size.y / cell))
 	var n := cells.x
+	var w := n + 1
 	var heights := PackedFloat32Array()
-	heights.resize((n + 1) * (cells.y + 1))
+	heights.resize(w * (cells.y + 1))
 	for j in cells.y + 1:
-		for i in n + 1:
-			heights[j * (n + 1) + i] = height_at(rect.position.x + i * cell, rect.position.y + j * cell)
-	var k := roundi(float(piece["stitch"]) / cell)
-	if k > 1:
-		for i in n + 1:
-			if i % k != 0:
-				for j: int in [0, cells.y]:
-					var a := j * (n + 1) + i - i % k
-					heights[j * (n + 1) + i] = lerpf(heights[a], heights[a + k], float(i % k) / k)
-		for j in cells.y + 1:
-			if j % k != 0:
-				for i: int in [0, n]:
-					var a := (j - j % k) * (n + 1) + i
-					heights[j * (n + 1) + i] = lerpf(heights[a], heights[a + k * (n + 1)], float(j % k) / k)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
+		for i in w:
+			heights[j * w + i] = height_at(rect.position.x + i * cell, rect.position.y + j * cell)
+	heights = _stitch(piece, heights, cells)
+	var count := n * cells.y * 6
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	verts.resize(count)
+	normals.resize(count)
+	colors.resize(count)
+	uvs.resize(count)
+	var soften: float = _surface["normal_soften"]
+	var reach := maxi(1, roundi(float(_surface["relief_reach"]) / cell))
+	var v := 0
 	for j in cells.y:
 		for i in n:
 			var x := rect.position.x + i * cell
 			var z := rect.position.y + j * cell
-			var p00 := Vector3(x, heights[j * (n + 1) + i], z)
-			var p10 := Vector3(x + cell, heights[j * (n + 1) + i + 1], z)
-			var p01 := Vector3(x, heights[(j + 1) * (n + 1) + i], z + cell)
-			var p11 := Vector3(x + cell, heights[(j + 1) * (n + 1) + i + 1], z + cell)
-			if (i + j) % 2 == 0:
-				_add_tri(st, p00, p10, p11)
-				_add_tri(st, p00, p11, p01)
-			else:
-				_add_tri(st, p00, p10, p01)
-				_add_tri(st, p10, p11, p01)
-	st.generate_normals()
-	return st.commit()
+			var p00 := Vector3(x, heights[j * w + i], z)
+			var p10 := Vector3(x + cell, heights[j * w + i + 1], z)
+			var p01 := Vector3(x, heights[(j + 1) * w + i], z + cell)
+			var p11 := Vector3(x + cell, heights[(j + 1) * w + i + 1], z + cell)
+			var i0 := maxi(i - 1, 0)
+			var i1 := mini(i + 2, n)
+			var j0 := maxi(j - 1, 0)
+			var j1 := mini(j + 2, cells.y)
+			var dx := (heights[j * w + i1] + heights[(j + 1) * w + i1] - heights[j * w + i0] - heights[(j + 1) * w + i0]) * 0.5 / ((i1 - i0) * cell)
+			var dz := (heights[j1 * w + i] + heights[j1 * w + i + 1] - heights[j0 * w + i] - heights[j0 * w + i + 1]) * 0.5 / ((j1 - j0) * cell)
+			var slope := Vector3(-dx, 1.0, -dz).normalized()
+			var ri0 := maxi(i - reach, 0)
+			var ri1 := mini(i + 1 + reach, n)
+			var rj0 := maxi(j - reach, 0)
+			var rj1 := mini(j + 1 + reach, cells.y)
+			var around := (heights[rj0 * w + ri0] + heights[rj0 * w + ri1] + heights[rj1 * w + ri0] + heights[rj1 * w + ri1]) * 0.25
+			var relief := around - (p00.y + p10.y + p01.y + p11.y) * 0.25
+			var even := (i + j) % 2 == 0
+			for half in 2:
+				var a := p00 if even or half == 0 else p10
+				var b := p10 if half == 0 else p11
+				var c := (p11 if even else p01) if half == 0 else p01
+				var normal := (a - c).cross(a - b).normalized()
+				var look := _face_color((a + b + c) / 3.0, absf(normal.y), relief)
+				var shade := normal.lerp(slope, soften).normalized()
+				var color: Color = look[0]
+				var uv := Vector2(look[1], 0.0)
+				verts[v] = a
+				verts[v + 1] = b
+				verts[v + 2] = c
+				for corner in 3:
+					normals[v + corner] = shade
+					colors[v + corner] = color
+					uvs[v + corner] = uv
+				v += 3
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	return arrays
 
 
 ## The rim crest in the direction of `p` (`r` its distance from the habitat): x how far past
@@ -397,43 +533,58 @@ func _mesa_height(x: float, z: float) -> float:
 	return m
 
 
-func _add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	var normal := (b - a).cross(c - a).normalized()
-	var center := (a + b + c) / 3.0
-	st.set_color(_face_color(center, absf(normal.y)))
-	st.set_uv(Vector2(_face_hollow, 0.0))
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
-
-
-func _face_color(p: Vector3, up: float) -> Color:
-	_face_hollow = 0.0
+## A face's colour (alpha 1 - frost) and hollow depth, as [Color, float]: the crater's rust and ochre
+## under low-frequency umber and dust patches (milder past the rim by `macro_outside`), the basin, pad and cliffs, a region's look where one
+## applies, then the surface pass (`_finish_color`; `relief` is how far the face sits below the ground
+## round it, in metres).
+func _face_color(p: Vector3, up: float, relief: float) -> Array:
 	var tint := _color_noise.get_noise_2d(p.x * 0.35, p.z * 0.35) * 0.5 + 0.5
 	var coarse := _color_noise.get_noise_2d(p.x * 0.03, p.z * 0.03) * 0.5 + 0.5
 	var c := COLOR_OCHRE.lerp(COLOR_RUST, clampf(coarse * 0.9 + tint * 0.3 - 0.15, 0.0, 1.0))
 	c = c.lightened(tint * 0.08 - 0.04)
+	var mf: float = _surface["macro_frequency"]
+	var amount := float(_surface["macro_amount"]) * lerpf(1.0, float(_surface["macro_outside"]),
+		smoothstep(_rim_end, _rim_end + float(_highlands["fall"]), Vector2(p.x, p.z).length()))
+	var macro := _color_noise.get_noise_2d(p.x * mf + 41.0, p.z * mf - 23.0)
+	c = c.lerp(_surface_umber, amount * maxf(macro, 0.0)).lerp(_surface_dust, amount * maxf(-macro, 0.0))
 	var bd := Vector2(p.x - _basin["x"], p.z - _basin["z"]).length()
 	c = c.lerp(COLOR_BASIN, 0.6 * (1.0 - smoothstep(6.0, float(_basin["radius"]) * 0.8, bd)))
 	c = c.lerp(COLOR_PAD, 1.0 - smoothstep(_pad_radius - 2.0, _pad_radius + 4.0, Vector2(p.x, p.z).length()))
 	c = c.lerp(COLOR_CLIFF, 1.0 - smoothstep(0.55, 0.85, up))
 	var flat := Vector2(p.x, p.z)
 	var r := flat.length()
-	if r <= _rim_end:
-		return c
-	for region in _regions:
-		var cfg: Dictionary = region["cfg"]
-		if flat.distance_to(region["cap"]) >= float(cfg["cap_radius"]) + float(cfg["cap_blend"]) + float(cfg["cap_warp"]):
-			continue
-		var weight := _region_weight(region, flat, r)
-		if weight > 0.0:
-			var on_cap := clampf(weight + float(cfg["cap_dither"]) * (coarse - 0.5) * 4.0 * weight * (1.0 - weight), 0.0, 1.0)
-			if region["plains"]:
-				var flow := _flow_at(region, flat)
-				_face_hollow = flow.y * weight
-				return _plains_color(region, flat, flow, c, tint, coarse, on_cap)
-			return _region_color(region, flat, c, tint, coarse, up, on_cap)
-	return c
+	var hollow := 0.0
+	if r > _rim_end:
+		for region in _regions:
+			var cfg: Dictionary = region["cfg"]
+			if flat.distance_to(region["cap"]) >= float(cfg["cap_radius"]) + float(cfg["cap_blend"]) + float(cfg["cap_warp"]):
+				continue
+			var weight := _region_weight(region, flat, r)
+			if weight > 0.0:
+				var on_cap := clampf(weight + float(cfg["cap_dither"]) * (coarse - 0.5) * 4.0 * weight * (1.0 - weight), 0.0, 1.0)
+				if region["plains"]:
+					var flow := _flow_at(region, flat)
+					hollow = flow.y * weight
+					c = _plains_color(region, flat, flow, c, tint, coarse, on_cap)
+				else:
+					c = _region_color(region, flat, c, tint, coarse, up, on_cap)
+				break
+	return [_finish_color(c, p, up, relief), hollow]
+
+
+## The surface pass over the face colour `c`: lighter dust settled on flat ground and in hollows,
+## steep faces darkened, and a small per-face shade jitter so neighbouring facets differ a little.
+## Alpha (1 - frost) is kept.
+func _finish_color(c: Color, p: Vector3, up: float, relief: float) -> Color:
+	var flat := smoothstep(float(_surface["flat_up"]), 1.0, up)
+	var settled := clampf(flat * float(_surface["flat_dust"]) + maxf(relief, 0.0) * float(_surface["hollow_dust"]),
+		0.0, float(_surface["dust_max"]))
+	var out := c.lerp(_surface_dust, settled)
+	out = out.darkened(float(_surface["steep_dark"]) * (1.0 - smoothstep(float(_surface["steep_from"]), float(_surface["steep_to"]), up)))
+	var jitter := float(_surface["jitter"]) * (fposmod(sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453, 1.0) * 2.0 - 1.0)
+	out = out.lightened(jitter) if jitter > 0.0 else out.darkened(-jitter)
+	out.a = c.a
+	return out
 
 
 ## The region's look over the crater colour `c`: dust and flow furrows on the aprons, its rock on the

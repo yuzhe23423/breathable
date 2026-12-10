@@ -20,11 +20,17 @@ uniform float cap_moss_scale : hint_range(0.0, 1.0) = 0.5;
 // Plains lava-flow hollows carry their depth (0..1) in UV.x: they wet with `cap_thaw` like frost and
 // take moss early as `hollow_moss` rises 0..1.
 uniform float hollow_moss : hint_range(0.0, 1.0) = 0.0;
+// A soft world-space grain (`world.surface` detail_*) varies the shade within a face up close, so big
+// facets do not read as plain fills; it fades out by `detail_far` metres from the camera.
+uniform float detail_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float detail_scale = 1.0;
+uniform float detail_far = 40.0;
 
 varying flat float v_patch;
 varying flat vec2 v_cell;
 varying float v_up;
 varying float v_hollow;
+varying vec3 v_world;
 
 // Same transfer curve StandardMaterial3D.vertex_color_is_srgb applies.
 vec3 srgb_to_linear(vec3 c) {
@@ -33,16 +39,31 @@ vec3 srgb_to_linear(vec3 c) {
 	return mix(high, low, step(c, vec3(0.04045)));
 }
 
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
 void vertex() {
 	vec2 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	v_patch = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 	v_cell = p;
 	v_up = NORMAL.y;
 	v_hollow = UV.x;
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	vec3 base = srgb_to_linear(COLOR.rgb);
+	float near = 1.0 - smoothstep(detail_far * 0.5, detail_far, length(VERTEX));
+	float grain = 0.65 * value_noise(v_world.xz * detail_scale) + 0.35 * value_noise(v_world.xz * detail_scale * 3.1 + 17.0);
+	base *= 1.0 + detail_amount * clamp((grain - 0.5) * 3.0, -1.0, 1.0) * near;
 	float frost = 1.0 - COLOR.a;
 	float thawed = clamp((cap_thaw - v_patch * 0.6) / 0.4, 0.0, 1.0);
 	base = mix(base, thaw_color, max(frost, v_hollow) * thawed * thaw_strength);
