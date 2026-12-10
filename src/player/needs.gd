@@ -37,13 +37,18 @@ var region_warmth_mult: float = 1.0
 var _o2_drain: float
 var _o2_sprint_mult: float
 var _o2_hungry_mult: float
-var _o2_refill_hab: float
+var _o2_refill_pod: float
+## Oxygen and warmth refill per second inside a sealed base room (`base.o2_refill`, `base.warmth_refill`).
+var room_o2_refill: float = 0.0
+var room_warmth_refill: float = 0.0
+## Share of its life support the room the player stands in gets from its power grid (0..1); scales the room refills.
+var room_share: float = 1.0
 var _hunger_drain: float
 var _o2_low_threshold: float
 var _o2gen_refill: float
 var _heater_refill: float
 var _stage_relief: float
-var _warmth_refill_hab: float
+var _warmth_refill_pod: float
 var _warmth_drain_day: float
 var _warmth_drain_night: float
 var _o2_night_mult: float
@@ -54,7 +59,7 @@ func _init(cfg: Dictionary, day: Dictionary) -> void:
 	_o2_drain = cfg["o2_drain"]
 	_o2_sprint_mult = cfg["o2_sprint_mult"]
 	_o2_hungry_mult = cfg["o2_hungry_mult"]
-	_o2_refill_hab = cfg["o2_refill_hab"]
+	_o2_refill_pod = cfg["o2_refill_pod"]
 	_hunger_drain = cfg["hunger_drain"]
 	_o2_low_threshold = cfg["o2_low_threshold"]
 	dispenser_range = cfg["dispenser_range"]
@@ -63,19 +68,22 @@ func _init(cfg: Dictionary, day: Dictionary) -> void:
 	_heater_refill = cfg["heater_refill"]
 	heater_radius = cfg["heater_radius"]
 	_stage_relief = cfg["stage_relief"]
-	_warmth_refill_hab = cfg["warmth_refill_hab"]
+	_warmth_refill_pod = cfg["warmth_refill_pod"]
 	_warmth_drain_day = day["warmth_drain_day"]
 	_warmth_drain_night = day["warmth_drain_night"]
 	_o2_night_mult = day["o2_night_mult"]
 
 
-## Advances the needs by `delta` seconds. Oxygen refills inside the habitat and drains
+## Advances the needs by `delta` seconds. Oxygen refills inside the pod and drains
 ## outdoors (faster when sprinting, at night or when hunger is empty); hunger always drains.
 ## Inside an oxygen generator's field oxygen refills instead of draining. Warmth refills inside
-## the habitat or a heater's field and otherwise drains, much faster at night and in a storm, and faster on the cap.
-func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = false, in_heat_field: bool = false) -> void:
+## the pod, a sealed base room (`in_room`, at the room rates) or a heater's field and otherwise drains, much faster at night and in a storm, and faster on the cap.
+func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = false, in_heat_field: bool = false,
+		in_room: bool = false) -> void:
 	if indoors:
-		o2 += _o2_refill_hab * delta
+		o2 += _o2_refill_pod * delta
+	elif in_room:
+		o2 += room_o2_refill * room_share * delta
 	elif in_o2_field:
 		o2 += _o2gen_refill * delta
 	else:
@@ -87,7 +95,9 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 		rate *= lerpf(1.0, _o2_night_mult, night)
 		o2 -= rate * drain_factor() * delta
 	if indoors:
-		warmth += _warmth_refill_hab * delta
+		warmth += _warmth_refill_pod * delta
+	elif in_room:
+		warmth += room_warmth_refill * room_share * delta
 	elif in_heat_field:
 		warmth += _heater_refill * delta
 	else:
@@ -107,6 +117,11 @@ func drain_factor() -> float:
 ## Refills hunger to full.
 func refuel() -> void:
 	hunger = MAX
+
+
+## Restores `amount` hunger (eating), capped at full.
+func eat(amount: float) -> void:
+	hunger = minf(hunger + amount, MAX)
 
 
 ## Refills every need to full (a fresh suit unit).

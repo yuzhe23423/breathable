@@ -3,7 +3,7 @@ extends Node
 ## Death and the next suit unit. When oxygen or warmth reaches 0 the player's input locks, the
 ## visor shows "signal lost", the carried load drops as a cache where the player fell, and after
 ## the delay a new unit wakes with full needs and its equipment at the shelter nearest where the last
-## one fell: the habitat's airlock cradle, or the centre of a built outpost shelter. Walking back to the cache picks
+## one fell: the pod's airlock cradle, or the centre of a built outpost shelter. Walking back to the cache picks
 ## the load up again, as much of it as fits in the backpack. Stacks dropped from the backpack lie as
 ## small caches picked up the same way. Nothing else in the run changes. Owns the unit number and the cache as plain
 ## data; the cache prop and its HUD marker only show it.
@@ -30,7 +30,7 @@ var is_dead: bool = false
 var cache_position: Vector3 = Vector3.ZERO
 ## Material counts in the cache by deposit type; empty when there is no cache.
 var cache_counts: Dictionary = {}
-## Recipe id of the outpost shelter; built ones are wake points alongside the habitat.
+## Recipe id of the outpost shelter; built ones are wake points alongside the pod.
 var shelter_id: String = ""
 
 var _player: Player
@@ -145,7 +145,7 @@ func _wake() -> void:
 	unit_respawned.emit(unit_number)
 
 
-## Ground position (x, z) of the built outpost shelter nearest `at`, or Vector2.INF when the habitat
+## Ground position (x, z) of the built outpost shelter or sealed-room cradle nearest `at`, or Vector2.INF when the pod
 ## (at the origin) is at least as near.
 func nearest_shelter(at: Vector2) -> Vector2:
 	var best := Vector2.INF
@@ -155,6 +155,11 @@ func nearest_shelter(at: Vector2) -> Vector2:
 		if entry["id"] == shelter_id and centre.distance_to(at) < best_distance:
 			best = centre
 			best_distance = centre.distance_to(at)
+	if _player.base != null:
+		for point: Vector2 in _player.base.wake_points():
+			if point.distance_to(at) < best_distance:
+				best = point
+				best_distance = point.distance_to(at)
 	return best
 
 

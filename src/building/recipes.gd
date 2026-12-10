@@ -77,10 +77,11 @@ func remove_built(id: String) -> void:
 	_built[id] = maxi(_built[id] - 1, 0)
 
 
-## Material costs of the next copy: ceili(base x cost_growth ^ copies built) per material.
+## Material costs of the next copy: ceili(base x cost_growth ^ copies built) per material. A recipe's own
+## `cost_growth` (base pieces: 1, a flat cost) overrides the shared one.
 func cost_of(id: String) -> Dictionary:
 	var base: Dictionary = _entries[id]["cost"]
-	var factor := pow(cost_growth, _built[id])
+	var factor := pow(float(_entries[id].get("cost_growth", cost_growth)), _built[id])
 	var cost := {}
 	for material: String in base:
 		cost[material] = ceili(float(base[material]) * factor)
