@@ -1,0 +1,10 @@
+Reviewed-Content-Hash: src/ui/item_icons.gd e61df5ecd0dbe1c2271bdcb324504bb664412775
+Reviewed-Content-Hash: src/ui/build_menu.gd e5cd990cbd4bc73781fb5a1c4290d6b8d86f4da5
+Reviewed-Content-Hash: src/ui/inventory_panel.gd 73d2fd1c59b12b2e2ce7050149838be57a4606c2
+Reviewed-Content-Hash: src/ui/transfer_screen.gd 1ea60e8b84287455191d6ce2aa49f7c8015c1379
+Reviewed-Content-Hash: src/ui/fabricator_screen.gd a116203972f708a8dbb22326a76a1ad8bfe4767d
+Reviewed-Content-Hash: src/building/placement.gd e0a32c8064a8e44763524887a55c908cbc2a66ad
+Reviewed-Content-Hash: src/player/player.gd 4801b8c687eac13a72b5d89cbf82999b3cdf6f11
+Reviewed-Content-Hash: src/player/player_hud.gd 50aef4c9721d454703b8723446ed8a1617d2cb5e
+Reviewed-Content-Hash: src/world/crater.gd 0eb41a983186694f0ee56967b2587b5ba61875a3
+Reviewed-Content-Hash: src/data/tuning.json df79df2b424e8bdc8f4757c32679c1c1845f4ae4
