@@ -41,6 +41,7 @@ func setup(cfg: Dictionary, items: Dictionary, player: Player, terraform: Terraf
 	_terraform = terraform
 	_terrain = terrain
 	_machines.machine_added.connect(_on_machine_added)
+	_machines.machine_removed.connect(_on_machine_removed)
 
 
 ## Methalox (or the configured item) waiting in the plant at `index` of `plants`.
@@ -69,6 +70,20 @@ func _on_machine_added(entry: Dictionary) -> void:
 	var plant := {"entry": entry, "store": 0, "progress": 0.0, "powered": false, "label": label}
 	plants.append(plant)
 	_show(plant)
+
+
+func _on_machine_removed(entry: Dictionary) -> void:
+	for i in plants.size():
+		var plant := plants[i]
+		if is_same(plant["entry"], entry):
+			if int(plant["store"]) > 0:
+				var spill: Dictionary = entry.get_or_add("spill", {})
+				spill[_cfg["item"]] = int(spill.get(_cfg["item"], 0)) + int(plant["store"])
+			plant["label"].queue_free()
+			plants.remove_at(i)
+			if is_same(_near, plant):
+				_near = {}
+			return
 
 
 func _process(delta: float) -> void:
@@ -105,16 +120,17 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _near.is_empty() or not event.is_action_pressed(&"interact") or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
-	var count: int = _near["store"]
 	var item: String = _cfg["item"]
-	_player.carried[item] += count
-	_player.hud.set_count(item, _player.carried[item])
+	var count := _player.backpack.add(item, int(_near["store"]))
+	get_viewport().set_input_as_handled()
+	if count == 0:
+		_player.show_backpack_full()
+		return
 	_player.hud.show_message(_cfg["collected_format"] % [count, _item_label])
-	_near["store"] = 0
+	_near["store"] -= count
 	_near["entry"]["running"] = _near["powered"]
 	_show(_near)
 	_update_prompt()
-	get_viewport().set_input_as_handled()
 
 
 ## The nearest plant in collect range with something stored becomes the interact target.

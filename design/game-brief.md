@@ -70,6 +70,11 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 - [x] Deposits and nodes: rock and ice shapes with ore veins and crystals that read at a distance
 - [x] Machines, buildings and effects: more detailed models, lights and small animations, plus foot dust, mining spray and a jetpack flame
 - [x] HUD clarity: banners, markers and wake-up text never overlap each other or the panels
+- [x] Backpack: 8 slots with stack limits, a cargo rack that adds slots, a Tab inventory panel and dropping a stack (`design/gdd/inventory-crafting.md`)
+- [x] Storage: a buildable storage crate and a habitat locker with a transfer screen; building near storage draws from it too
+- [x] Fabricator: a habitat station turning raw materials into iron plates, glass panels and sulfur concrete that the later machines need
+- [x] Construction menu: category tabs instead of number keys, rotate with R, and deconstruct with a full refund
+- [x] Picture grids: construction menu, inventory, transfer screen and fabricator as grids of tiles showing renders of the real machine and material models
 
 ## Your systems
 - terraforming progression · in the slice
@@ -94,6 +99,7 @@ Around minute 2–3 the iron you need is farther than one tank lasts, so you pla
 1. The slice: a 20–30 minute session on one crater, from waking through 4 terraform stages to the reveal and decommission, with the O₂ clock and cold nights as the way to lose.
 2. The expansion: design from the SpaceX Mars plan, then the bigger map, the resource region, the rare resource, nodes, the advanced extractor and suit equipment; then the neighbouring real regions, Phlegra Montes and Amazonis Planitia; then the open map and outpost shelters.
 3. The graphics pass: light and atmosphere, terrain surface, deposits and nodes, machines and effects, then HUD clarity.
+4. Inventory and crafting: backpack, storage, fabricator, the construction menu, then picture grids.
 
 ---
 **Kill condition:** if trips outside feel like busywork before the meter's second stage, or the reveal lands flat after two tuning rounds *(guessed)*

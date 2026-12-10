@@ -4,10 +4,12 @@ extends Node
 ## visor shows "signal lost", the carried load drops as a cache where the player fell, and after
 ## the delay a new unit wakes with full needs and its equipment at the shelter nearest where the last
 ## one fell: the habitat's airlock cradle, or the centre of a built outpost shelter. Walking back to the cache picks
-## the load up again. Nothing else in the run changes. Owns the unit number and the cache as plain
+## the load up again, as much of it as fits in the backpack. Stacks dropped from the backpack lie as
+## small caches picked up the same way. Nothing else in the run changes. Owns the unit number and the cache as plain
 ## data; the cache prop and its HUD marker only show it.
 ##
-## Implements: design/game-brief.md (Goal & fail state, Challenge).
+## Implements: design/game-brief.md (Goal & fail state, Challenge); design/gdd/inventory-crafting.md
+## (Core Rules 3 and 11, Edge Cases).
 
 ## Emitted when the player's oxygen or warmth reaches 0.
 signal unit_died(unit: int)
@@ -37,6 +39,10 @@ var _delay: float
 var _pickup_radius: float
 var _cache: Cache
 var _fell_at := Vector2.ZERO
+var _cache_armed: bool = true
+## Dropped stacks: {node: Cache, counts: Dictionary, armed: bool}. A cache only arms once the player has
+## stepped out of its pickup radius, so one dropped (or left over) at the feet is not taken straight back.
+var _stacks: Array[Dictionary] = []
 
 
 ## Reads the `death` tuning block and adds the signal-lost overlay to the player's HUD layer.
@@ -70,21 +76,60 @@ func _process(_delta: float) -> void:
 		return
 	if _player.needs.o2 <= 0.0 or _player.needs.warmth <= 0.0:
 		_die()
-	elif _cache != null and Vector2(_player.position.x, _player.position.z).distance_to(
-			Vector2(cache_position.x, cache_position.z)) <= _pickup_radius:
-		_recover()
+		return
+	if _cache != null:
+		if not _within(cache_position):
+			_cache_armed = true
+		elif _cache_armed:
+			_recover()
+	for stack: Dictionary in _stacks.duplicate():
+		var node: Cache = stack["node"]
+		if not _within(node.position):
+			stack["armed"] = true
+		elif stack["armed"]:
+			var taken := _take(stack["counts"])
+			if stack["counts"].is_empty():
+				node.queue_free()
+				_stacks.erase(stack)
+			else:
+				stack["armed"] = false
+				_player.show_backpack_full()
+			if not taken.is_empty():
+				cache_recovered.emit(taken)
+
+
+## Leaves `counts` ({type: count}) as a small cache at `at`; the player must step away before it can be
+## picked up.
+func drop_stack(at: Vector3, counts: Dictionary) -> void:
+	var node := Cache.new()
+	node.small = true
+	node.position = at
+	get_parent().add_child(node)
+	_stacks.append({"node": node, "counts": counts.duplicate(), "armed": false})
+
+
+func _within(at: Vector3) -> bool:
+	return Vector2(_player.position.x, _player.position.z).distance_to(Vector2(at.x, at.z)) <= _pickup_radius
+
+
+## Moves as much of `counts` into the backpack as fits, leaving the rest in `counts`; returns what was taken.
+func _take(counts: Dictionary) -> Dictionary:
+	var taken := {}
+	for type: String in counts.keys():
+		var n := _player.backpack.add(type, int(counts[type]))
+		if n > 0:
+			taken[type] = n
+		counts[type] -= n
+		if counts[type] <= 0:
+			counts.erase(type)
+	return taken
 
 
 func _die() -> void:
 	is_dead = true
 	_fell_at = Vector2(_player.position.x, _player.position.z)
 	_player.set_input_locked(true)
-	var dropped := {}
-	for type: String in _player.carried:
-		if _player.carried[type] > 0:
-			dropped[type] = _player.carried[type]
-			_player.carried[type] = 0
-			_player.hud.set_count(type, 0)
+	var dropped := _player.backpack.take_all()
 	if not dropped.is_empty():
 		drop_cache(_player.position, dropped)
 	_signal_lost.show_for(_delay)
@@ -113,13 +158,16 @@ func nearest_shelter(at: Vector2) -> Vector2:
 	return best
 
 
+## Takes what fits; a remainder stays in the cache until the player steps out and back in.
 func _recover() -> void:
-	var counts := cache_counts
-	for type: String in counts:
-		_player.carried[type] += counts[type]
-		_player.hud.set_count(type, _player.carried[type])
-	cache_counts = {}
+	var taken := _take(cache_counts)
+	if not cache_counts.is_empty():
+		_cache_armed = false
+		_player.show_backpack_full()
+		if not taken.is_empty():
+			cache_recovered.emit(taken)
+		return
 	_cache.queue_free()
 	_cache = null
 	_player.hud.show_message(RECOVERED_MESSAGE)
-	cache_recovered.emit(counts)
+	cache_recovered.emit(taken)

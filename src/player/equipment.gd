@@ -1,18 +1,19 @@
 class_name Equipment
 extends RefCounted
-## Body equipment crafted at the habitat: servo boots, a bigger O₂ tank and a jetpack. Each piece is
+## Body equipment crafted at the habitat: servo boots, a bigger O₂ tank, a jetpack and a cargo rack. Each piece is
 ## crafted once and kept by every later unit. Holds the costs, unlocks and effect values from the
 ## `equipment` block of tuning.json and which pieces are owned; callers pass in carried counts and
 ## terraform percent, the same way as `Recipes`.
 ##
-## Implements: design/gdd/expansion.md (Core Rule 8, Jetpack states).
+## Implements: design/gdd/expansion.md (Core Rule 8, Jetpack states); design/gdd/inventory-crafting.md
+## (Core Rule 2).
 
 ## Every equipment id, in the order the tuning list must give them.
-const IDS: Array[String] = ["boots", "tank", "jetpack"]
+const IDS: Array[String] = ["boots", "tank", "jetpack", "rack"]
 ## Keys every list entry needs.
 const ENTRY_KEYS := ["id", "label", "unlock_percent", "cost"]
 ## Keys of the `equipment` tuning block.
-const KEYS := ["list", "boots_walk_speed", "tank_o2_max", "install_seconds", "jetpack"]
+const KEYS := ["list", "boots_walk_speed", "tank_o2_max", "install_seconds", "jetpack", "rack_slots"]
 ## Keys of the `equipment.jetpack` tuning block.
 const JETPACK_KEYS := ["thrust", "max_seconds", "seconds_per_fuel", "fuel"]
 
@@ -32,6 +33,8 @@ var jet_max_seconds: float
 var jet_seconds_per_fuel: float
 ## Carried item the jetpack burns.
 var jet_fuel: String
+## Backpack slots the cargo rack adds.
+var rack_slots: int
 
 var _entries: Dictionary = {}
 var _owned: Dictionary = {}
@@ -52,6 +55,7 @@ func _init(config: Dictionary) -> void:
 	jet_max_seconds = jet["max_seconds"]
 	jet_seconds_per_fuel = jet["seconds_per_fuel"]
 	jet_fuel = jet["fuel"]
+	rack_slots = int(config["rack_slots"])
 
 
 ## True when `id` is a known piece.
@@ -100,11 +104,11 @@ func can_craft(id: String, terraform_percent: float, carried: Dictionary) -> boo
 	return not owns(id) and is_unlocked(id, terraform_percent) and missing(id, carried).is_empty()
 
 
-## Marks the piece owned and takes its cost out of `carried`. The caller checks `can_craft` first.
-func craft(id: String, carried: Dictionary) -> void:
+## Marks the piece owned and takes its cost out of `backpack`. The caller checks `can_craft` first.
+func craft(id: String, backpack: Backpack) -> void:
 	var cost := cost_of(id)
 	for material: String in cost:
-		carried[material] -= int(cost[material])
+		backpack.remove(material, int(cost[material]))
 	_owned[id] = true
 
 

@@ -1,0 +1,13 @@
+Reviewed-Content-Hash: project.godot 4146b9d8e0956f09999884b91f9b0fa5a968fdad
+Reviewed-Content-Hash: src/building/placement.gd a0ef271dab93a309f508df1bed82ec0d082d96f9
+Reviewed-Content-Hash: src/building/power_grid.gd 33dc097fb1c6756894b09b2f681c922ba7bba06b
+Reviewed-Content-Hash: src/data/toast_notes.json 0b596fcbe8339156e2edcb34293fe62ce6890527
+Reviewed-Content-Hash: src/data/tuning.json 7b9fa876c154d64738c7690f023be263f820d2f0
+Reviewed-Content-Hash: src/player/equipment.gd 7f7da18d1a34701443aaafaee8d4c7e0ada826b6
+Reviewed-Content-Hash: src/player/player.gd 22c85f4c0ca4fca62474dd43777c94d8bd3965c1
+Reviewed-Content-Hash: src/player/respawn.gd e5350701b04475e514d1b75ea8edb1c2b7193a61
+Reviewed-Content-Hash: src/ui/build_menu.gd 3c151623ce6548169a3cb0699d1fe132a0137c14
+Reviewed-Content-Hash: src/world/cache.gd ce6b97e3d711f640e7e504da75faa4cf1a85bc48
+Reviewed-Content-Hash: src/world/crater.gd 1b06939226d989a07298e77424281906a02d1cc4
+Reviewed-Content-Hash: src/player/backpack.gd 1d76ace6c57136006415173085ac626f2ebfe82c
+Reviewed-Content-Hash: src/ui/inventory_panel.gd 307a9239db8ef1dfd75c404cba34e36fc423585e

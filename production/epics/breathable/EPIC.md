@@ -46,3 +46,8 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 026 | Deposits and nodes | Visual/Feel | Complete | N/A |
 | 027 | Machines, buildings and effects | Visual/Feel | Complete | N/A |
 | 028 | HUD clarity | UI | Complete | N/A |
+| 029 | Backpack | Integration | Complete | N/A |
+| 030 | Storage | UI | Complete | N/A |
+| 031 | Fabricator | Integration | Complete | N/A |
+| 032 | Construction menu | UI | Complete | N/A |
+| 033 | Picture grids | UI | Complete | N/A |

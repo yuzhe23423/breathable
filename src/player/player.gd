@@ -14,6 +14,8 @@ extends Node3D
 
 ## Emitted when a flying piece reaches the player and a carried count rises.
 signal unit_collected(type: String, count: int)
+## Emitted when the player drops a backpack stack (`counts` is {type: count}) at `at` (feet height).
+signal stack_dropped(at: Vector3, counts: Dictionary)
 ## Emitted after the player refuels at the dispenser.
 signal refuelled
 ## Emitted when the player touches down after falling, with the downward speed in m/s.
@@ -31,8 +33,26 @@ const PUFF_RADIUS := 0.1
 ## and time left) and SPENT (time or fuel ran out; no thrust until landing).
 enum JetState { IDLE, THRUSTING, SPENT }
 
-## Carried units by material: every deposit type and every made item (`items`, e.g. methalox).
+## Carried units by material: every deposit type and every made item (`items`, e.g. methalox). This is
+## `backpack.totals`: read it, change the load only through `backpack`.
 var carried: Dictionary = {}
+## The slots the carried load sits in.
+var backpack: Backpack
+## The backpack panel (Tab).
+var inventory_panel: InventoryPanel
+## Storage crates and the habitat locker.
+var storage: Storage
+## Units of each material the player can spend here: the backpack plus every storage in pull range. Refreshed
+## each physics frame and after every payment; read it, never write it.
+var available: Dictionary = {}
+## The storage transfer screen (E at a crate or the locker).
+var transfer_screen: TransferScreen
+## The habitat fabricator's queue.
+var fabricator: Fabricator
+## The fabricator screen (E at the fabricator).
+var fabricator_screen: FabricatorScreen
+## Renders of every machine, material and equipment piece shared by the menus.
+var item_icons: ItemIcons
 ## Oxygen, warmth and hunger.
 var needs: Needs
 ## Build recipes with their built counts.
@@ -62,10 +82,15 @@ var toasts: ToastStack
 var _move: Dictionary
 var _terminal_range: float
 var _mining: Dictionary
+var _base_slots: int
+var _full_message: String
+var _incoming: Dictionary = {}
 var _terrain: Terrain
 var _habitat: Habitat
 var _shelter_id: String
 var _shelter_radius: float
+var _storage_prompt: String
+var _fabricator_prompt: String
 var _yaw: float = PI
 var _pitch: float = 0.0
 var _velocity_xz: Vector2 = Vector2.ZERO
@@ -99,8 +124,13 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	rotation.y = _yaw
 	var types: Dictionary = tuning["deposits"]["types"].duplicate()
 	types.merge(tuning["items"])
+	var pack: Dictionary = tuning["backpack"]
+	_base_slots = int(pack["slots"])
+	_full_message = pack["full_message"]
+	backpack = Backpack.new(_base_slots, pack["stack_limits"])
+	carried = backpack.totals
 	for type: String in types:
-		carried[type] = 0
+		_incoming[type] = 0
 	needs = Needs.new(tuning["needs"], tuning["day"])
 	hud.setup(types, tuning["hud"])
 	hud.sheltered = func() -> bool: return is_sheltered_at(Vector2(position.x, position.z))
@@ -111,19 +141,49 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	_shelter_id = tuning["shelter"]["recipe"]
 	_shelter_radius = tuning["shelter"]["radius"]
 	equipment = Equipment.new(tuning["equipment"])
-	build_menu.setup(recipes, carried, hud, types, equipment, is_indoors)
-	build_menu.equipment_picked.connect(craft_equipment)
+	storage = Storage.new(tuning["storage"], types.keys())
+	machines.machine_added.connect(storage.on_machine_added)
+	machines.machine_removed.connect(storage.on_machine_removed)
+	var locker_at := habitat.locker_position()
+	storage.add_locker(Vector2(locker_at.x, locker_at.z))
+	_storage_prompt = tuning["storage"]["prompt_format"]
+	fabricator = Fabricator.new(tuning["fabricator"], backpack, storage.locker()["box"])
+	_fabricator_prompt = tuning["fabricator"]["prompt"]
+	refresh_available()
+	build_menu.setup(recipes, available, hud, types, tuning["recipes"]["tabs"], _on_inventory_closed)
+	build_menu.backpack_counts = carried
+	build_menu.from_storage_format = tuning["storage"]["from_storage_format"]
 	terminal_panel = TerminalPanel.new()
+	inventory_panel = InventoryPanel.new()
+	transfer_screen = TransferScreen.new()
+	fabricator_screen = FabricatorScreen.new()
 	toasts = ToastStack.new()
-	for overlay: Control in [terminal_panel, toasts]:
+	for overlay: Control in [terminal_panel, inventory_panel, transfer_screen, fabricator_screen, toasts]:
 		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		$Hud.add_child(overlay)
 	terminal_panel.setup(terminal_logs, hud)
+	inventory_panel.setup(backpack, hud, types, _on_inventory_closed, equipment, recipes, available, is_indoors)
+	inventory_panel.craft_requested.connect(craft_equipment)
+	inventory_panel.drop_requested.connect(_on_drop_requested)
+	transfer_screen.setup(backpack, hud, types, _full_message, tuning["storage"]["full_message"], _on_inventory_closed)
+	fabricator_screen.setup(fabricator, hud, types, available, pay, tuning["fabricator"], _on_inventory_closed)
+	item_icons = ItemIcons.new()
+	add_child(item_icons)
+	var icon_ids: Array[String] = []
+	icon_ids.assign(types.keys())
+	icon_ids.append_array(recipes.ids)
+	icon_ids.append_array(equipment.ids)
+	icon_ids.append(InventoryPanel.FIGURE)
+	item_icons.setup(types, icon_ids, int(tuning["grids"]["icon_px"]))
+	build_menu.use_icons(item_icons, tuning["grids"])
+	inventory_panel.use_icons(item_icons, tuning["grids"])
+	transfer_screen.use_icons(item_icons, tuning["grids"])
+	fabricator_screen.use_icons(item_icons, tuning["grids"])
+	backpack.changed.connect(_on_backpack_changed)
 	toasts.setup(tuning["terraform"]["toast_seconds"], int(tuning["hud"]["toast_max_visible"]), tuning["hud"]["toast_max_width"])
 	hud.toasts = toasts
 	_terminal_range = tuning["terraform"]["terminal_range"]
-	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
 	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
 	_fx = tuning["effects"]
@@ -151,17 +211,35 @@ func is_sheltered_at(p: Vector2) -> bool:
 	return _habitat.contains(p) or machines.in_field(_shelter_id, p, _shelter_radius)
 
 
-## Crafts equipment `id` when it can be crafted: takes the cost, applies the piece and shows its install
-## line. Returns false (and changes nothing) when it is owned, locked or short of materials.
+## Recounts `available` for where the player stands.
+func refresh_available() -> void:
+	storage.fill_available(available, backpack, Vector2(position.x, position.z))
+
+
+## Takes `cost` ({material: units}) from the backpack first, then from storage in pull range, nearest first,
+## and recounts `available`. The caller checks `available` covers it.
+func pay(cost: Dictionary) -> void:
+	storage.take(cost, backpack, Vector2(position.x, position.z))
+	refresh_available()
+
+
+## Crafts equipment `id` when it can be crafted: takes the cost (backpack first, then storage in range),
+## applies the piece and shows its install line. Returns false (and changes nothing) when it is owned, locked
+## or short of materials.
 func craft_equipment(id: String) -> bool:
-	if not equipment.can_craft(id, hud.terraform_percent, carried):
+	refresh_available()
+	if not equipment.can_craft(id, hud.terraform_percent, available):
 		return false
-	equipment.craft(id, carried)
-	for material: String in equipment.cost_of(id):
-		hud.set_count(material, carried[material])
+	pay(equipment.cost_of(id))
+	equipment.grant(id)
 	_apply_equipment(id)
 	hud.show_message(install_lines[id], equipment.install_seconds)
 	return true
+
+
+## Shows the "backpack full" line on the visor.
+func show_backpack_full() -> void:
+	hud.show_message(_full_message)
 
 
 ## Gives equipment `id` with no cost and no install line (debug and evidence captures).
@@ -170,11 +248,32 @@ func grant_equipment(id: String) -> void:
 	_apply_equipment(id)
 
 
-## The bigger tank raises the oxygen capacity and keeps the current amount; the boots and the jetpack are
-## read each physics frame.
+## The bigger tank raises the oxygen capacity and keeps the current amount; the cargo rack adds backpack
+## slots; the boots and the jetpack are read each physics frame.
 func _apply_equipment(id: String) -> void:
 	if id == "tank":
 		needs.o2_max = equipment.tank_o2_max
+	elif id == "rack":
+		backpack.set_slot_count(_base_slots + equipment.rack_slots)
+
+
+func _on_backpack_changed() -> void:
+	for type: String in carried:
+		hud.set_count(type, carried[type])
+
+
+func _on_inventory_closed() -> void:
+	capture_mouse()
+	_ignore_mine_until_release = true
+
+
+## Drops the stack in slot `index` as a small cache at the player's feet; ignored while placing.
+func _on_drop_requested(index: int) -> void:
+	if is_placing():
+		return
+	var counts := backpack.drop_slot(index)
+	if not counts.is_empty():
+		stack_dropped.emit(position, counts)
 
 
 ## The first-person camera.
@@ -206,11 +305,18 @@ func set_input_locked(locked: bool) -> void:
 	set_physics_process(not locked)
 	set_process_unhandled_input(not locked)
 	build_menu.set_process_unhandled_input(not locked)
+	inventory_panel.set_process_unhandled_input(not locked)
+	transfer_screen.set_process_unhandled_input(not locked)
+	fabricator_screen.set_process_unhandled_input(not locked)
 	if locked:
+		transfer_screen.close()
+		fabricator_screen.close()
 		build_menu.set_open(false)
 		build_menu.selected_recipe = ""
 		terminal_panel.set_open(false)
+		inventory_panel.set_open(false)
 		hud.refuel_prompt = false
+		hud.storage_prompt = ""
 		hud.terminal_prompt = false
 
 
@@ -244,7 +350,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		refuelled.emit()
 	elif event.is_action_pressed(&"interact") and captured and _terminal_distance() <= _terminal_range:
 		build_menu.set_open(false)
+		inventory_panel.set_open(false)
 		terminal_panel.set_open(true)
+	elif event.is_action_pressed(&"interact") and captured and not _storage_at_hand().is_empty():
+		build_menu.set_open(false)
+		inventory_panel.set_open(false)
+		transfer_screen.open(_storage_at_hand())
+	elif event.is_action_pressed(&"interact") and captured and _fabricator_distance() <= fabricator.interact_range:
+		build_menu.set_open(false)
+		inventory_panel.set_open(false)
+		fabricator_screen.open()
 	elif event is InputEventMouseButton and event.pressed and not captured:
 		capture_mouse()
 		_ignore_mine_until_release = true
@@ -255,6 +370,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch - event.relative.y * float(_move["mouse_sensitivity"]), -max_pitch, max_pitch)
 		rotation.y = _yaw
 		_head.rotation.x = _pitch
+
+
+## Runs the fabricator's queue every frame, whether or not the player is near it or able to act.
+func _process(delta: float) -> void:
+	fabricator.update(delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -271,6 +391,9 @@ func _physics_process(delta: float) -> void:
 	if captured and _grounded and Input.is_action_just_pressed(&"jump"):
 		_velocity_y = _move["jump_speed"]
 		_grounded = false
+	if inventory_panel.is_open and (build_menu.is_open or terminal_panel.is_open or transfer_screen.is_open \
+			or fabricator_screen.is_open):
+		inventory_panel.yield_to_other()
 	_update_jetpack(delta, captured)
 	_show_jet(jet_state == JetState.THRUSTING)
 	_move_horizontal(_velocity_xz * delta)
@@ -278,18 +401,35 @@ func _physics_process(delta: float) -> void:
 	_update_mining(delta, captured)
 	_update_foot_dust(captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
 	var feet := Vector2(position.x, position.z)
+	refresh_available()
 	needs.update(delta, is_sheltered_at(feet), captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
 		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
 	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
 	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
 	hud.terminal_prompt = _terminal_distance() <= _terminal_range and not terminal_panel.is_open
+	var at_hand := _storage_at_hand()
+	hud.storage_prompt = _storage_prompt % str(at_hand["label"]).to_upper() \
+		if not at_hand.is_empty() and not transfer_screen.is_open else ""
+	if at_hand.is_empty() and _fabricator_distance() <= fabricator.interact_range and not fabricator_screen.is_open:
+		hud.storage_prompt = _fabricator_prompt
 	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
 		and to_dispenser.normalized().dot(-_camera.global_basis.z) >= DISPENSER_AIM_DOT
+
+
+## The nearest storage unit within interact range, or empty.
+func _storage_at_hand() -> Dictionary:
+	return storage.nearest(Vector2(position.x, position.z), storage.interact_range)
 
 
 ## Horizontal distance to the log terminal.
 func _terminal_distance() -> float:
 	var at := _habitat.terminal_position()
+	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
+
+
+## Horizontal distance to the fabricator.
+func _fabricator_distance() -> float:
+	var at := _habitat.fabricator_position()
 	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
 
 
@@ -327,7 +467,8 @@ func _resolve_shelters(to: Vector2, from: Vector2, radius: float) -> Vector2:
 		var p := to - centre
 		if absf(p.length() - wall) >= radius or p.length() < 0.0001:
 			continue
-		if p.y > 0.0 and absf(p.x) < MachineModels.SHELTER_DOOR_HALF_WIDTH - radius:
+		var local := p.rotated(int(entry.get("turns", 0)) * PI * 0.5)
+		if local.y > 0.0 and absf(local.x) < MachineModels.SHELTER_DOOR_HALF_WIDTH - radius:
 			continue
 		var target := wall - radius if (from - centre).length() < wall else wall + radius
 		to = centre + p.normalized() * target
@@ -400,8 +541,7 @@ func _update_jetpack(delta: float, captured: bool) -> void:
 	jet_state = JetState.THRUSTING
 	if _jet_burn >= equipment.jet_seconds_per_fuel - BURN_EPSILON:
 		_jet_burn = maxf(_jet_burn - equipment.jet_seconds_per_fuel, 0.0)
-		carried[fuel] -= 1
-		hud.set_count(fuel, carried[fuel])
+		backpack.remove(fuel, 1)
 	if _jet_seconds >= equipment.jet_max_seconds or int(carried[fuel]) <= 0:
 		jet_state = JetState.SPENT
 
@@ -515,7 +655,7 @@ func _tint_spray(color: Color) -> void:
 
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not is_placing() and Input.is_action_pressed(&"mine")
+	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not inventory_panel.is_open and not transfer_screen.is_open and not is_placing() and Input.is_action_pressed(&"mine")
 	if _ignore_mine_until_release:
 		_ignore_mine_until_release = held
 		return
@@ -534,6 +674,9 @@ func _update_mining(delta: float, captured: bool) -> void:
 	if best == null:
 		return
 	_cooldown = _mining["interval"]
+	if backpack.free_for(best.type) - int(_incoming.get(best.type, 0)) <= 0:
+		show_backpack_full()
+		return
 	var hit := origin + aim * best_distance
 	var type := best.type
 	var color := best.color
@@ -547,6 +690,7 @@ func _update_mining(delta: float, captured: bool) -> void:
 	_spray_dust.global_position = hit
 	_spray_dust.restart()
 	if freed:
+		_incoming[type] += 1
 		_throw_pieces(hit, type, color)
 
 
@@ -577,7 +721,10 @@ func _fly_piece(t: float, piece: Node3D, from: Vector3) -> void:
 
 
 func _collect(type: String) -> void:
-	carried[type] += 1
+	_incoming[type] -= 1
+	if backpack.add(type, 1) == 0:
+		show_backpack_full()
+		return
 	unit_collected.emit(type, carried[type])
 
 

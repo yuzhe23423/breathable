@@ -44,7 +44,8 @@
   "equipment": {
     "boots": "ACTUATOR PACKAGE INSTALLED",
     "tank": "COOLANT RESERVOIR EXPANDED",
-    "jetpack": "THRUSTER MODULE INSTALLED"
+    "jetpack": "THRUSTER MODULE INSTALLED",
+    "rack": "CARGO RACK MOUNTED"
   },
   "north_cap": {
     "header": "EREBUS MONTES",

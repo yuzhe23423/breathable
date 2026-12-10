@@ -1,7 +1,8 @@
 class_name Cache
 extends Node3D
 ## The prop left where a suit unit's signal was lost: a low-poly crate with a canister strapped
-## beside it and a tall beacon so it can be found again. Look only; `Respawn` owns its contents.
+## beside it and a tall beacon so it can be found again; a stack dropped from the backpack is a small one
+## with no beacon. Look only; `Respawn` owns its contents.
 ##
 ## Implements: design/game-brief.md (Goal & fail state).
 
@@ -16,6 +17,10 @@ const BEACON_RADIUS := 0.05
 const BEACON_COLOR := Color("7fe8ff")
 const LIGHT_ENERGY := 1.5
 const LIGHT_RANGE := 5.0
+const SMALL_SCALE := 0.6
+
+## A small cache (one dropped stack): smaller, with no beacon. Set before it enters the tree.
+var small: bool = false
 
 
 func _ready() -> void:
@@ -33,6 +38,9 @@ func _ready() -> void:
 	canister.radial_segments = 6
 	canister.rings = 1
 	_add_part(canister, Vector3(CRATE_SIZE.x * 0.5 + CANISTER_RADIUS + 0.05, CANISTER_HEIGHT * 0.5, 0.1), CANISTER_COLOR)
+	if small:
+		scale = Vector3.ONE * SMALL_SCALE
+		return
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = BEACON_COLOR
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
