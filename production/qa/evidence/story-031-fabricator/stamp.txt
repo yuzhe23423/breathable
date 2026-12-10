@@ -1,0 +1,6 @@
+Reviewed-Content-Hash: src/building/fabricator.gd 6f1000ab06c807acc9dda3200a46ac6b0ef36ba1
+Reviewed-Content-Hash: src/ui/fabricator_screen.gd cec5577cf35b64a69e12c304c8e47e45c2b3cccb
+Reviewed-Content-Hash: src/world/habitat.gd 4abe26436d32473335dfefde929e858d3e008f29
+Reviewed-Content-Hash: src/player/player.gd b0d64a9499b10ca995d1e437d64e124cfcbe0f33
+Reviewed-Content-Hash: src/world/crater.gd 93aa277103de837714aab3a760125cdb554823c1
+Reviewed-Content-Hash: src/data/tuning.json 277dbb0aeb2999937c1d56edebf7243e687f2f61
