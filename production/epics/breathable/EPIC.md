@@ -51,3 +51,10 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 031 | Fabricator | Integration | Complete | N/A |
 | 032 | Construction menu | UI | Complete | N/A |
 | 033 | Picture grids | UI | Complete | N/A |
+| 034 | Materials and tiers | Integration | Complete | N/A |
+| 035 | Base building | Integration | Complete | N/A |
+| 036 | Crafted stations | Integration | Complete | N/A |
+| 037 | Food chain | Integration | Complete | N/A |
+| 038 | Drop pod start | Integration | Complete | N/A |
+| 039 | Power grid | Integration | Complete | N/A |
+| 040 | Map | UI | Complete | N/A |

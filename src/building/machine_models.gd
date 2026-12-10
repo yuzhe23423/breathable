@@ -1,7 +1,7 @@
 class_name MachineModels
 extends RefCounted
 ## Low-poly, flat-shaded models of the 12 machines, centred on their footprint with the ground
-## at y = 0. Palette follows the habitat (white shell, orange trim) with one accent per machine.
+## at y = 0. Palette follows the pod (white shell, orange trim) with one accent per machine.
 ## Meshes and materials are built once per machine id and shared by every instance. Fans and rotors
 ## sit under pivots tagged `SPIN_META`, status lights carry `BLINK_META`, and `STEAM_VENTS` lists where
 ## steam rises; `Machine` animates them while the machine runs.
@@ -22,6 +22,7 @@ const LEAF := Color("4fae4a")
 const SPROUT := Color("5ed04a")
 const SULFUR := Color("ecd13c")
 const LIME := Color("8be04e")
+const ALGAE := Color("2f8a3a")
 const SOIL := Color("4a3426")
 const STICK := Color("7a5230")
 ## Local position of the oxygen generator's vent stack top, where vapour rises.
@@ -41,6 +42,15 @@ const MATTRESS := Color("6f7d8c")
 const GROW_PINK := Color("ff7ad9")
 const PANEL_SKY := Color("9cc4ec")
 const STATUS_GREEN := Color("7dff8a")
+const BRICK := Color("6a4034")
+const FURNACE := Color("ff7a2a")
+## Base pieces are modelled for a cell this many metres wide and walls this tall; `BasePieces` scales them to the
+## tuned grid and wall height. Edge pieces run along x, centred on the edge; every piece stands on y = 0 (floor top).
+const PIECE_SIZE := 3.0
+## Meta on the airlock's door pivot; `BasePieces` slides it along x to open the door.
+const DOOR_META := &"door"
+## Width of the airlock's doorway, in model metres.
+const DOOR_WIDTH := 1.3
 ## Meta key on spinning pivots (fans, rotors); its value is the pivot's speed as a multiple of the tuned
 ## fan speed. Each pivot spins about its own y axis.
 const SPIN_META := &"spin"
@@ -221,6 +231,18 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 				_box(parts, Vector3(0.06, 0.06, 2.0), Vector3(sx * 1.55, 3.1, 0.0), ORANGE)
 				_box(parts, Vector3(3.0, 0.04, 0.12), Vector3(0.0, 3.06, sx * 0.5), GROW_PINK, 1.6)
 			_status(parts, Vector3(1.72, 0.6, 0.8))
+		"co2x":
+			_box(parts, Vector3(1.6, 0.4, 1.6), Vector3(0.0, -0.05, 0.0), ORANGE)
+			_box(parts, Vector3(1.3, 1.1, 1.1), Vector3(0.0, 0.7, 0.0), WHITE)
+			_box(parts, Vector3(1.36, 0.1, 1.16), Vector3(0.0, 1.0, 0.0), ORANGE)
+			_cyl(parts, 0.5, 0.5, 0.25, Vector3(0.0, 1.38, 0.0), SHADE, 10)
+			_fan(parts, Vector3(0.0, 1.53, 0.0), Vector3.ZERO, 0.42, "fan", 1.2)
+			for side in [-1.0, 1.0]:
+				for y in [0.45, 0.6, 0.75]:
+					_box(parts, Vector3(0.9, 0.06, 0.04), Vector3(0.0, y, side * 0.56), DARK)
+				_cyl(parts, 0.22, 0.22, 0.9, Vector3(side * 0.82, 0.6, -0.2), GREY, 8)
+				_cyl(parts, 0.23, 0.23, 0.1, Vector3(side * 0.82, 0.75, -0.2), CYAN, 8, 1.2)
+			_status(parts, Vector3(0.45, 1.3, 0.45))
 		"power":
 			_box(parts, Vector3(3.2, 0.5, 3.2), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_cyl(parts, 1.1, 1.2, 1.5, Vector3(0.0, 0.95, 0.0), WHITE, 10)
@@ -239,7 +261,37 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 				_box(parts, Vector3(0.06, 0.12, 0.4), Vector3(cos(a) * 1.13, 1.2, -sin(a) * 1.13), CYAN, 1.5,
 					Vector3(0.0, rad_to_deg(a), 0.0))
 			_cyl(parts, 1.13, 1.13, 0.08, Vector3(0.0, 1.45, 0.0), ORANGE, 10)
+			for side in [-1.0, 1.0]:
+				_box(parts, Vector3(0.5, 0.12, 0.3), Vector3(side * 1.75, 0.9, 0.0), GREY)
+				_box(parts, Vector3(0.06, 1.5, 2.4), Vector3(side * 2.05, 1.55, 0.0), DARK)
+				for k in 5:
+					_box(parts, Vector3(0.1, 1.5, 0.05), Vector3(side * 2.05, 1.55, -1.0 + 0.5 * k), SHADE)
 			_status(parts, Vector3(0.6, 1.95, 0.5))
+		"solar":
+			_box(parts, Vector3(0.7, 0.3, 0.7), Vector3(0.0, 0.05, 0.0), ORANGE)
+			_cyl(parts, 0.1, 0.12, 1.3, Vector3(0.0, 0.8, 0.0), GREY, 6)
+			_box(parts, Vector3(0.5, 0.1, 0.2), Vector3(0.0, 1.45, 0.0), DARK)
+			_box(parts, Vector3(2.3, 0.08, 1.6), Vector3(0.0, 1.55, 0.0), DARK, 0.0, Vector3(-30.0, 0.0, 0.0))
+			_box(parts, Vector3(2.18, 0.05, 1.48), Vector3(0.0, 1.6, -0.03), SOLAR_BLUE, 0.15, Vector3(-30.0, 0.0, 0.0))
+			for k in 3:
+				_box(parts, Vector3(0.03, 0.06, 1.5), Vector3(-0.55 + 0.55 * k, 1.61, -0.03), PANEL_SKY, 0.0,
+					Vector3(-30.0, 0.0, 0.0))
+		"battery":
+			_box(parts, Vector3(1.5, 0.14, 1.1), Vector3(0.0, 0.07, 0.0), DARK)
+			_box(parts, Vector3(1.36, 1.0, 0.96), Vector3(0.0, 0.64, 0.0), WHITE)
+			for y in [0.34, 0.94]:
+				_box(parts, Vector3(1.4, 0.12, 1.0), Vector3(0.0, y, 0.0), ORANGE)
+			_box(parts, Vector3(0.5, 0.14, 0.04), Vector3(0.0, 0.64, 0.49), CYAN, 1.6)
+			for x in [-0.4, 0.4]:
+				_cyl(parts, 0.08, 0.08, 0.14, Vector3(x, 1.2, 0.0), GREY, 6)
+			_status(parts, Vector3(0.45, 1.2, 0.3))
+		"pole":
+			_box(parts, Vector3(0.5, 0.2, 0.5), Vector3(0.0, 0.05, 0.0), GREY)
+			_cyl(parts, 0.07, 0.09, 4.0, Vector3(0.0, 2.1, 0.0), SHADE, 6)
+			_box(parts, Vector3(1.0, 0.08, 0.08), Vector3(0.0, 3.7, 0.0), DARK)
+			for x in [-0.45, 0.45]:
+				_cyl(parts, 0.05, 0.05, 0.2, Vector3(x, 3.82, 0.0), WHITE, 6)
+			_cyl(parts, 0.15, 0.13, 0.25, Vector3(0.0, 4.2, 0.0), ORANGE, 8, 0.6)
 		"sabatier":
 			for sx in [-1.0, 1.0]:
 				for sz in [-1.0, 1.0]:
@@ -275,6 +327,144 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 				_box(parts, Vector3(0.06, 0.08, 0.4), Vector3(sx * 0.83, 0.82, 0.0), GREY)
 				_box(parts, Vector3(0.12, 0.16, 0.05), Vector3(sx * 0.3, 1.0, 0.62), GREY)
 			_box(parts, Vector3(0.42, 0.16, 0.04), Vector3(0.0, 0.76, 0.62), CYAN, 1.2)
+		"foundation":
+			var c := PIECE_SIZE
+			_box(parts, Vector3(c, 1.2, c), Vector3(0.0, -0.6, 0.0), SHADE)
+			_box(parts, Vector3(c - 0.3, 0.04, c - 0.3), Vector3(0.0, 0.02, 0.0), GREY)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(c + 0.02, 0.12, 0.12), Vector3(0.0, -0.1, side * c * 0.5), ORANGE)
+				_box(parts, Vector3(0.12, 0.12, c + 0.02), Vector3(side * c * 0.5, -0.1, 0.0), ORANGE)
+		"wall":
+			var c := PIECE_SIZE
+			_box(parts, Vector3(c, c, 0.2), Vector3(0.0, c * 0.5, 0.0), WHITE)
+			_box(parts, Vector3(c, 0.16, 0.26), Vector3(0.0, 0.08, 0.0), ORANGE)
+			_box(parts, Vector3(c, 0.16, 0.26), Vector3(0.0, c - 0.08, 0.0), ORANGE)
+			_box(parts, Vector3(c - 0.6, 0.06, 0.22), Vector3(0.0, c * 0.5, 0.0), SHADE)
+			for x: float in [-c * 0.5, c * 0.5]:
+				_box(parts, Vector3(0.24, c, 0.26), Vector3(x, c * 0.5, 0.0), ORANGE)
+		"window_wall":
+			var c := PIECE_SIZE
+			_box(parts, Vector3(c, 0.9, 0.2), Vector3(0.0, 0.45, 0.0), WHITE)
+			_box(parts, Vector3(c, 0.6, 0.2), Vector3(0.0, c - 0.3, 0.0), WHITE)
+			for x: float in [-c * 0.5 + 0.2, c * 0.5 - 0.2]:
+				_box(parts, Vector3(0.4, c - 1.5, 0.2), Vector3(x, 1.65, 0.0), WHITE)
+			_box(parts, Vector3(0.08, c - 1.5, 0.22), Vector3(0.0, 1.65, 0.0), GREY)
+			_box(parts, Vector3(c, 0.16, 0.26), Vector3(0.0, 0.08, 0.0), ORANGE)
+			_box(parts, Vector3(c, 0.16, 0.26), Vector3(0.0, c - 0.08, 0.0), ORANGE)
+			for x: float in [-c * 0.5, c * 0.5]:
+				_box(parts, Vector3(0.24, c, 0.26), Vector3(x, c * 0.5, 0.0), ORANGE)
+			_box(parts, Vector3(c - 0.8, c - 1.5, 0.06), Vector3(0.0, 1.65, 0.0), GLASS)
+		"roof":
+			var c := PIECE_SIZE
+			_box(parts, Vector3(c, 0.16, c), Vector3(0.0, c + 0.08, 0.0), WHITE)
+			_box(parts, Vector3(c - 0.4, 0.05, c - 0.4), Vector3(0.0, c + 0.18, 0.0), SHADE)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(c, 0.08, 0.1), Vector3(0.0, c + 0.2, side * (c * 0.5 - 0.05)), ORANGE)
+			_box(parts, Vector3(0.8, 0.04, 0.8), Vector3(0.0, c - 0.02, 0.0), WINDOW_WARM, 2.0)
+		"airlock":
+			var c := PIECE_SIZE
+			var side_w := (c - DOOR_WIDTH) * 0.5
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(side_w, c, 0.3), Vector3(side * (DOOR_WIDTH + side_w) * 0.5, c * 0.5, 0.0), WHITE)
+				_box(parts, Vector3(0.14, 2.3, 0.36), Vector3(side * (DOOR_WIDTH * 0.5 + 0.07), 1.15, 0.0), ORANGE)
+				_box(parts, Vector3(0.24, c, 0.3), Vector3(side * c * 0.5, c * 0.5, 0.0), ORANGE)
+			_box(parts, Vector3(DOOR_WIDTH, c - 2.3, 0.3), Vector3(0.0, 2.3 + (c - 2.3) * 0.5, 0.0), WHITE)
+			_box(parts, Vector3(DOOR_WIDTH + 0.28, 0.14, 0.36), Vector3(0.0, 2.37, 0.0), ORANGE)
+			_box(parts, Vector3(0.5, 0.1, 0.06), Vector3(0.0, 2.65, 0.17), CYAN, 1.5)
+			_box(parts, Vector3(0.5, 0.1, 0.06), Vector3(0.0, 2.65, -0.17), CYAN, 1.5)
+			_box(parts, Vector3(DOOR_WIDTH, 0.12, 0.32), Vector3(0.0, 0.06, 0.0), ORANGE)
+			_box(parts, Vector3(DOOR_WIDTH - 0.02, 2.2, 0.12), Vector3(0.0, 1.22, 0.0), GREY)
+			_box(parts, Vector3(DOOR_WIDTH - 0.3, 0.12, 0.14), Vector3(0.0, 1.5, 0.0), ORANGE)
+			_box(parts, Vector3(0.3, 0.7, 0.14), Vector3(0.0, 1.0, 0.0), DARK)
+			_tag(parts, 3, "door", Transform3D.IDENTITY, DOOR_META, true)
+		"fabricator":
+			_box(parts, Vector3(1.5, 0.1, 0.9), Vector3(0.0, 0.05, 0.0), GREY)
+			_box(parts, Vector3(1.4, 0.8, 0.8), Vector3(0.0, 0.5, 0.0), WHITE)
+			_box(parts, Vector3(1.5, 0.08, 0.9), Vector3(0.0, 0.94, 0.0), ORANGE)
+			_box(parts, Vector3(0.8, 0.05, 0.5), Vector3(0.0, 1.0, 0.05), DARK)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(0.14, 1.0, 0.3), Vector3(side * 0.6, 1.48, -0.2), WHITE)
+				_box(parts, Vector3(0.5, 0.04, 0.02), Vector3(side * 0.33, 0.62, 0.41), DARK)
+			_box(parts, Vector3(1.4, 0.18, 0.36), Vector3(0.0, 2.04, -0.17), ORANGE)
+			_box(parts, Vector3(0.12, 0.35, 0.12), Vector3(0.0, 1.78, 0.0), DARK)
+			_box(parts, Vector3(0.5, 0.14, 0.36), Vector3(0.0, 1.55, 0.02), SHADE)
+			_box(parts, Vector3(0.9, 0.04, 0.08), Vector3(0.0, 1.93, 0.02), WINDOW_WARM, 2.0)
+		"smelter":
+			_box(parts, Vector3(1.4, 0.1, 1.0), Vector3(0.0, 0.05, 0.0), GREY)
+			_box(parts, Vector3(1.3, 0.85, 0.9), Vector3(0.0, 0.52, 0.0), BRICK)
+			_box(parts, Vector3(1.4, 0.1, 1.0), Vector3(0.0, 0.99, 0.0), ORANGE)
+			_box(parts, Vector3(1.0, 0.3, 0.7), Vector3(0.0, 1.19, -0.08), SHADE)
+			_box(parts, Vector3(0.24, 0.9, 0.24), Vector3(0.35, 1.75, -0.2), DARK)
+			_box(parts, Vector3(0.3, 0.06, 0.3), Vector3(0.35, 2.2, -0.2), ORANGE)
+			_box(parts, Vector3(0.7, 0.4, 0.04), Vector3(0.0, 0.55, 0.45), DARK)
+			_box(parts, Vector3(0.56, 0.28, 0.04), Vector3(0.0, 0.55, 0.47), FURNACE, 3.0)
+			_box(parts, Vector3(0.9, 0.05, 0.2), Vector3(0.0, 0.33, 0.52), GREY)
+		"printer":
+			_box(parts, Vector3(1.3, 0.1, 0.9), Vector3(0.0, 0.05, 0.0), GREY)
+			_box(parts, Vector3(1.2, 0.6, 0.8), Vector3(0.0, 0.4, 0.0), WHITE)
+			_box(parts, Vector3(1.2, 0.08, 0.8), Vector3(0.0, 0.74, 0.0), ORANGE)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(0.1, 0.8, 0.7), Vector3(side * 0.55, 1.18, 0.0), WHITE)
+			_box(parts, Vector3(1.2, 0.14, 0.8), Vector3(0.0, 1.62, 0.0), SHADE)
+			_box(parts, Vector3(1.0, 0.04, 0.6), Vector3(0.0, 0.8, 0.0), DARK)
+			_box(parts, Vector3(0.9, 0.06, 0.08), Vector3(0.0, 1.35, 0.0), GREY)
+			_box(parts, Vector3(0.2, 0.2, 0.2), Vector3(0.12, 1.25, 0.0), ORANGE)
+			_cyl(parts, 0.02, 0.05, 0.14, Vector3(0.12, 1.09, 0.0), DARK, 6)
+			_box(parts, Vector3(0.36, 0.05, 0.24), Vector3(0.12, 0.85, 0.0), LIME, 0.8)
+			_cyl(parts, 0.14, 0.14, 0.5, Vector3(-0.4, 1.95, -0.2), LIME, 8, 0.5)
+			_cyl(parts, 0.15, 0.15, 0.06, Vector3(-0.4, 2.2, -0.2), GREY, 8)
+			_box(parts, Vector3(0.7, 0.05, 0.03), Vector3(0.0, 0.5, 0.41), CYAN, 1.5)
+		"bioreactor":
+			_box(parts, Vector3(1.4, 0.14, 1.2), Vector3(0.0, 0.07, 0.0), GREY)
+			_cyl(parts, 0.5, 0.5, 0.12, Vector3(-0.15, 0.2, 0.0), ORANGE, 12)
+			_cyl(parts, 0.4, 0.4, 1.5, Vector3(-0.15, 1.0, 0.0), ALGAE, 12, 0.6)
+			_cyl(parts, 0.47, 0.47, 1.7, Vector3(-0.15, 1.05, 0.0), GLASS, 12)
+			_cyl(parts, 0.5, 0.5, 0.12, Vector3(-0.15, 1.95, 0.0), ORANGE, 12)
+			_cyl(parts, 0.2, 0.3, 0.2, Vector3(-0.15, 2.1, 0.0), GREY, 8)
+			for y: float in [0.6, 1.0, 1.4]:
+				_cyl(parts, 0.06, 0.06, 0.06, Vector3(-0.05, y, 0.3), Color(ALGAE.lightened(0.5), 0.9), 6, 1.0)
+			_box(parts, Vector3(0.4, 0.8, 0.5), Vector3(0.48, 0.54, 0.1), WHITE)
+			_box(parts, Vector3(0.3, 0.12, 0.03), Vector3(0.48, 0.75, 0.36), CYAN, 1.5)
+			_cyl(parts, 0.05, 0.05, 1.5, Vector3(0.48, 1.6, -0.2), DARK, 6, 0.0, Vector3(0.0, 0.0, 0.0))
+			_cyl(parts, 0.05, 0.05, 0.6, Vector3(0.2, 2.3, -0.2), DARK, 6, 0.0, Vector3(0.0, 0.0, 90.0))
+			_cyl(parts, 0.05, 0.05, 0.55, Vector3(0.3, 0.3, 0.25), LIME, 6, 0.4, Vector3(0.0, 0.0, 90.0))
+		"assembler":
+			_box(parts, Vector3(1.5, 0.1, 0.9), Vector3(0.0, 0.05, 0.0), GREY)
+			_box(parts, Vector3(1.4, 0.7, 0.8), Vector3(0.0, 0.45, 0.0), WHITE)
+			_box(parts, Vector3(1.3, 0.05, 0.7), Vector3(0.0, 0.82, 0.0), DARK)
+			_box(parts, Vector3(1.0, 0.06, 0.03), Vector3(0.0, 0.6, 0.41), CYAN, 1.5)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(0.12, 1.5, 0.14), Vector3(side * 0.7, 1.55, -0.3), WHITE)
+			_box(parts, Vector3(1.6, 0.14, 0.2), Vector3(0.0, 2.33, -0.3), ORANGE)
+			_box(parts, Vector3(0.3, 0.24, 0.3), Vector3(0.25, 2.2, -0.2), SHADE)
+			_box(parts, Vector3(0.1, 0.6, 0.1), Vector3(0.25, 1.9, -0.05), DARK, 0.0, Vector3(-28.6, 0.0, 0.0))
+			_box(parts, Vector3(0.08, 0.5, 0.08), Vector3(0.25, 1.45, 0.12), DARK, 0.0, Vector3(20.0, 0.0, 0.0))
+			_box(parts, Vector3(0.22, 0.06, 0.14), Vector3(0.25, 1.2, 0.05), ORANGE)
+			_box(parts, Vector3(0.3, 0.12, 0.25), Vector3(0.25, 0.9, 0.05), SHADE)
+		"storage_locker":
+			_box(parts, Vector3(1.5, 0.1, 0.7), Vector3(0.0, 0.05, 0.0), GREY)
+			_box(parts, Vector3(1.4, 1.95, 0.6), Vector3(0.0, 1.075, 0.0), WHITE)
+			_box(parts, Vector3(1.5, 0.1, 0.7), Vector3(0.0, 2.1, 0.0), ORANGE)
+			_box(parts, Vector3(1.42, 0.1, 0.62), Vector3(0.0, 0.45, 0.0), ORANGE)
+			_box(parts, Vector3(0.03, 1.8, 0.02), Vector3(0.0, 1.1, 0.31), DARK)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(0.05, 0.32, 0.06), Vector3(side * 0.1, 1.15, 0.33), ORANGE)
+				for y: float in [1.72, 1.82]:
+					_box(parts, Vector3(0.4, 0.04, 0.02), Vector3(side * 0.38, y, 0.31), DARK)
+			_box(parts, Vector3(0.26, 0.16, 0.02), Vector3(0.4, 1.35, 0.31), CYAN, 1.0)
+		"terminal":
+			_box(parts, Vector3(1.3, 0.95, 0.7), Vector3(0.0, 0.475, 0.0), GREY)
+			_box(parts, Vector3(1.4, 0.08, 0.8), Vector3(0.0, 0.99, 0.0), ORANGE)
+			_box(parts, Vector3(0.7, 0.04, 0.22), Vector3(0.0, 1.05, 0.2), DARK)
+			_box(parts, Vector3(0.12, 0.5, 0.12), Vector3(0.0, 1.28, -0.15), DARK)
+			_box(parts, Vector3(1.0, 0.65, 0.08), Vector3(0.0, 1.65, -0.1), DARK, 0.0, Vector3(-18.0, 0.0, 0.0))
+			_box(parts, Vector3(0.88, 0.52, 0.03), Vector3(0.0, 1.664, -0.057), CYAN, 1.0, Vector3(-18.0, 0.0, 0.0))
+		"cradle":
+			_box(parts, Vector3(1.6, 0.12, 2.4), Vector3(0.0, 0.06, 0.0), DARK)
+			_box(parts, Vector3(1.8, 2.2, 0.2), Vector3(0.0, 1.1, -1.3), ORANGE)
+			for side: float in [-1.0, 1.0]:
+				_box(parts, Vector3(0.15, 0.9, 2.4), Vector3(side * 0.9, 0.5, 0.0), ORANGE)
+			_box(parts, Vector3(1.2, 0.08, 0.05), Vector3(0.0, 1.9, -1.19), CYAN, 1.5)
 		"shelter":
 			var r := SHELTER_RADIUS
 			_add(parts, _shelter_dome(), Vector3.ZERO, WHITE, 0.0, Vector3.ZERO, true)

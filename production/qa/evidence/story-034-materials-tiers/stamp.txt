@@ -1,0 +1,14 @@
+Reviewed-Content-Hash: src/building/fabricator.gd c17b15cb36dc5f8848f584b61ce8adfb4d74b6bd
+Reviewed-Content-Hash: src/building/machine_models.gd 3cb27858202184403b466606b10d71a85856b1f4
+Reviewed-Content-Hash: src/building/placement.gd 4a9d2e9aa9c308d8f6341f33c9613aa59d265261
+Reviewed-Content-Hash: src/data/tuning.json e091d4841db4ea70a249f7db04bc8b50888114c7
+Reviewed-Content-Hash: src/player/player.gd 4f3de04319543e83d716e4f7fbd21e48aed48307
+Reviewed-Content-Hash: src/player/player_hud.gd 54b6661060cdb8755760ff2d76e301e19d214e2b
+Reviewed-Content-Hash: src/ui/fabricator_screen.gd 4051fd91fab971cab36e38a4c77d25cd6349ec96
+Reviewed-Content-Hash: src/ui/inventory_panel.gd 9f29a2b0f9e761048e59a9b35b1132be10be202e
+Reviewed-Content-Hash: src/ui/item_icons.gd 8a38b87bd22d0678e7d8a742352b43faf18e9fe9
+Reviewed-Content-Hash: src/ui/transfer_screen.gd 711e169a3a3b34ead9a061cb06b5ca63f41ae045
+Reviewed-Content-Hash: src/world/crater.gd b23989e6ab500d4c4ea192ed172e99657c26d539
+Reviewed-Content-Hash: src/world/deposit.gd ec63250c2c35b32c3675ce9a923774f12356ad3b
+Reviewed-Content-Hash: src/world/habitat.gd 0aba96b168624500d2184ef72a92d98248cbb63d
+Reviewed-Content-Hash: src/building/producers.gd e695d67c36620e798528794518635d4727e1d601

@@ -43,6 +43,11 @@ const MESSAGE_SECONDS := 2.5
 const BANNER_PAD := 14.0
 const BANNER_ASCENT := 24.0
 const LINE_HEIGHT := 22.0
+## Materials always listed in the counts panel (ice, iron, rock, sulfur), carried or not.
+const ALWAYS_COUNTS := 4
+## Lowest the counts panel reaches, as a fraction of the screen height (clear of the needs panel).
+const COUNTS_MAX_HEIGHT := 0.66
+const MORE_FORMAT := "+%d more"
 const CAPTION_HEIGHT := 22.0
 const COMPASS_POINTER := 10.0
 ## Keys of tuning.json `hud`, the HUD layout (validated by the crater).
@@ -72,6 +77,10 @@ var node_label: String = ""
 ## How many of the nearest resource nodes get a caption (label and distance); the rest show only the
 ## diamond, as does a node whose caption would overlap one already drawn.
 var node_captions: int = 2
+## Map pins, each [world node, caption]; every one gets a captioned marker in `pin_color`.
+var pin_targets: Array = []
+## Colour of the pin markers (`map.pin_color`).
+var pin_color: Color = MARKER_COLOR
 ## Camera used to project the marker.
 var camera: Camera3D
 ## The needs shown on the bars.
@@ -100,6 +109,10 @@ var deconstruct_progress: float = -1.0
 var objective_hint: String = ""
 ## Shorter form of `objective_hint`, shown instead when the full one needs more than `banner_max_lines` lines.
 var objective_hint_short: String = ""
+## Base room line (SEALED or what is missing) while standing in a room; blank hides it.
+var room_status: String = ""
+## True when `room_status` reports a sealed room (green), false for something missing (red).
+var room_sealed: bool = false
 ## Placement status line under the crosshair; blank hides it.
 var placement_note: String = ""
 ## True when the placement note says the spot is valid (green), false for a reason (red).
@@ -116,9 +129,17 @@ var is_night: bool = false
 var storm_line: String = ""
 ## True while the storm line is the active storm (red) rather than the forecast (orange).
 var storm_line_alert: bool = false
+## Power gauge line near a grid ("POWER 9.0 / 12.0 kW"); blank hides the gauge. `PowerGrid` writes it.
+var power_line: String = ""
+## Battery line under the power gauge ("BATTERY 45%" or "NO BATTERY").
+var battery_line: String = ""
+## Grid battery charge 0..1 drawn as a bar, or -1 with no battery.
+var battery_fill: float = -1.0
+## Message-band warning while the grid's life support is short ("POWER LOW"); blank hides it.
+var power_alert: String = ""
 ## The toast stack, laid out in the free band under the objective banner; markers keep out of its notes.
 var toasts: ToastStack
-## Returns true while the player is under the habitat dome or in a shelter; world markers are hidden then.
+## Returns true while the player is under the pod dome or in a shelter; world markers are hidden then.
 var sheltered: Callable
 
 var _layout: Dictionary = {}
@@ -145,6 +166,16 @@ func setup(types: Dictionary, layout: Dictionary) -> void:
 		_labels[type] = types[type]["label"]
 		_colors[type] = Color(types[type]["color"])
 		_counts[type] = 0
+
+
+## The materials the counts list shows: the first `ALWAYS_COUNTS` (the crater's starting materials) and every
+## other one carried.
+func _shown_counts() -> Array[String]:
+	var shown: Array[String] = []
+	for i in _order.size():
+		if i < ALWAYS_COUNTS or int(_counts[_order[i]]) > 0:
+			shown.append(_order[i])
+	return shown
 
 
 ## Updates one carried count.
@@ -241,17 +272,28 @@ func _draw() -> void:
 		_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
 	if storm_line != "" and not _screen_open:
 		panels.append(_draw_storm_line(font, panels[4]))
+	if power_line != "" and not _screen_open:
+		panels.append(_draw_power(font, panels[-1] if storm_line != "" else panels[4]))
 	if _build_menu_open:
 		panels.append(build_menu_rect)
 	else:
-		var counts := Rect2(Vector2(MARGIN - 16.0, MARGIN - 26.0), Vector2(170.0, 28.0 * _order.size() + 14.0))
+		var shown := _shown_counts()
+		var room := maxi(int((size.y * COUNTS_MAX_HEIGHT - MARGIN) / 28.0), 1)
+		var hidden := 0
+		if shown.size() > room:
+			hidden = shown.size() - room + 1
+			shown.resize(room - 1)
+		var rows := shown.size() + (1 if hidden > 0 else 0)
+		var counts := Rect2(Vector2(MARGIN - 16.0, MARGIN - 26.0), Vector2(170.0, 28.0 * rows + 14.0))
 		panels.append(counts)
 		draw_rect(counts, PANEL)
 		var y := MARGIN
-		for type in _order:
+		for type in shown:
 			draw_diamond(self, Vector2(MARGIN, y - 6.0), 9.0, _colors[type])
 			_text(font, Vector2(MARGIN + 18.0, y), "%s  %d" % [_labels[type], _counts[type]])
 			y += 28.0
+		if hidden > 0:
+			_text(font, Vector2(MARGIN + 18.0, y), MORE_FORMAT % hidden)
 	var gap: float = _layout["band_gap"]
 	var safe := _safe_rect()
 	var column := _top_column(panels, safe)
@@ -271,6 +313,10 @@ func _draw() -> void:
 	var rows: Array = []
 	if _message_left > 0.0:
 		rows.append([_message, CODE_GREEN, _layout["message_y"]])
+	if power_alert != "":
+		rows.append([power_alert, REFUSE_RED, _layout["message_y"]])
+	if room_status != "":
+		rows.append([room_status, CODE_GREEN if room_sealed else REFUSE_RED, _layout["message_y"]])
 	if refuel_prompt:
 		rows.append([refuel_text, INK, _layout["prompt_y"]])
 	if terminal_prompt:
@@ -308,10 +354,13 @@ func _draw() -> void:
 			return from.distance_squared_to(a.global_position) < from.distance_squared_to(b.global_position))
 		for i in nodes.size():
 			markers.append([nodes[i], node_label if i < node_captions else "", true])
+		for pin: Array in pin_targets:
+			markers.insert(0, [pin[0], pin[1], false, pin_color])
 		var occupied: Array[Rect2] = []
 		for marker: Array in markers:
 			if is_instance_valid(marker[0]):
-				_draw_marker(font, panels, safe, marker[0], marker[1], occupied, marker[2])
+				_draw_marker(font, panels, safe, marker[0], marker[1], occupied, marker[2],
+					marker[3] if marker.size() > 3 else MARKER_COLOR)
 
 
 ## The visor's inner opening shrunk by `visor_padding`: every HUD text and marker stays inside it.
@@ -436,6 +485,24 @@ func _draw_storm_line(font: Font, clock: Rect2) -> Rect2:
 	return rect
 
 
+## The power gauge under the panel `above`, same style, right-aligned: supply / demand, then the battery line
+## with its charge bar.
+func _draw_power(font: Font, above: Rect2) -> Rect2:
+	var bar_width := 56.0
+	var width := maxf(CLOCK_WIDTH, maxf(font.get_string_size(power_line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x,
+		font.get_string_size(battery_line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x + bar_width + 10.0) + 28.0)
+	var rect := Rect2(above.end.x - width, above.end.y + STORM_LINE_GAP, width, 58.0)
+	draw_rect(rect, PANEL)
+	_text(font, rect.position + Vector2(14.0, 24.0), power_line, REFUSE_RED if power_alert != "" else INK)
+	_text(font, rect.position + Vector2(14.0, 48.0), battery_line, MARKER_COLOR)
+	if battery_fill >= 0.0:
+		var bar := Rect2(rect.end.x - 14.0 - bar_width, rect.position.y + 37.0, bar_width, 10.0)
+		draw_rect(bar, BAR_BACK)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(battery_fill, 0.0, 1.0), bar.size.y)), CODE_GREEN)
+		draw_rect(bar, INK, false, 1.5)
+	return rect
+
+
 # `at` is the centre of the first line's baseline; the text wraps to `banner_max_lines` lines within
 # `max_width` (panel included), the last one cut with an ellipsis.
 func _draw_banner(font: Font, text: String, at: Vector2, max_width: float, color: Color) -> Rect2:
@@ -452,10 +519,10 @@ func _draw_banner(font: Font, text: String, at: Vector2, max_width: float, color
 
 
 # The marker keeps inside `safe` and out of `panels`; a target behind the camera pins to the side edge it
-# lies towards. `occupied` collects the diamonds and captions drawn so far: with `yields` a marker whose
+# lies towards, its diamond in `color`. `occupied` collects the diamonds and captions drawn so far: with `yields` a marker whose
 # diamond would overlap one is skipped and an overlapping caption is dropped; otherwise the caption moves down.
 func _draw_marker(font: Font, panels: Array[Rect2], safe: Rect2, target: Node3D, label: String,
-		occupied: Array[Rect2], yields: bool) -> void:
+		occupied: Array[Rect2], yields: bool, color: Color = MARKER_COLOR) -> void:
 	var world := target.global_position + Vector3.UP * 5.0
 	var screen := camera.unproject_position(world)
 	if camera.is_position_behind(world):
@@ -484,7 +551,7 @@ func _draw_marker(font: Font, panels: Array[Rect2], safe: Rect2, target: Node3D,
 			if tries < 0 or box.end.y > safe.end.y or panels.any(func(panel: Rect2) -> bool: return panel.intersects(box)):
 				text = ""
 				break
-	draw_diamond(self, screen, MARKER_SIZE, MARKER_COLOR)
+	draw_diamond(self, screen, MARKER_SIZE, color)
 	occupied.append(diamond)
 	if text != "":
 		occupied.append(box)

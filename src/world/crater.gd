@@ -1,5 +1,5 @@
 extends Node3D
-## Main scene: reads tuning.json, builds the crater (terrain, habitat, deposits, sky and
+## Main scene: reads tuning.json, builds the crater (terrain, drop pod, deposits, sky and
 ## light), spawns the player and points a marker at the first ice outcrop.
 ##
 ## Implements: design/game-brief.md (First minute, Look and references).
@@ -11,19 +11,26 @@ const CLUES_PATH := "res://src/data/clues.json"
 const ENDING_PATH := "res://src/data/ending.json"
 const ENDING_TEXT_KEYS := ["not_installed", "decommission", "final", "results_title", "clues_format", "unit_format",
 	"time_format", "results_prompt", "title", "tagline", "title_prompt", "paused", "pause_resume", "pause_restart"]
-const CLUE_TEXT_KEYS := ["nameplates", "refuel_prompt", "refuel_message", "fall_format"]
+## Keys of the `pod` tuning block (the drop pod, its supply locker, starter kit and the kit and canister items).
+const POD_KEYS := ["radius", "height", "door_half_width", "door_height", "cradle_z", "ramp_length", "scorch_radius",
+	"locker_slots", "starter_kit", "stencil_format", "manifest_text", "refuel_text", "kit_id", "canister_id",
+	"canister_o2", "canister_message", "kit_pod_message", "kit_room_message", "kit_reason", "kit_taken_message"]
+const CLUE_TEXT_KEYS := ["refuel_prompt", "refuel_message", "fall_format"]
 const GROUND_SHADER := preload("res://src/terraform/ground.gdshader")
 const PLAYER_SCENE := preload("res://src/player/player.tscn")
 const ENDING_SCENE := preload("res://src/story/ending.tscn")
 ## Canvas layer of the title, pause and results screens (above the HUD and the ending overlay).
 const SCREENS_LAYER := 10
 const REQUIRED_KEYS := {
+	"pod": POD_KEYS,
+	"base": BasePieces.CFG_KEYS,
+	"map": MapScreen.KEYS,
 	"player": ["walk_speed", "sprint_multiplier", "jump_speed", "gravity", "ground_accel", "air_accel",
 		"step_height", "step_probe", "body_radius", "eye_height", "fov", "max_pitch_deg",
 		"mouse_sensitivity"],
-	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_hab", "hunger_drain",
+	"needs": ["o2_drain", "o2_sprint_mult", "o2_hungry_mult", "o2_refill_pod", "hunger_drain",
 		"o2_low_threshold", "dispenser_range", "o2gen_refill", "o2gen_radius", "heater_refill", "heater_radius",
-			"stage_relief", "warmth_refill_hab"],
+			"stage_relief", "warmth_refill_pod"],
 	"day": ["day_seconds", "night_fraction", "start_time", "warmth_drain_day", "warmth_drain_night", "o2_night_mult",
 		"drain_ramp", "sky_fade", "sun_fade", "look_epsilon", "night", "dusk_sun", "dusk_mix", "stars", "moon_distance",
 		"moons", "lamp"],
@@ -34,9 +41,9 @@ const REQUIRED_KEYS := {
 	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost", "off_node_reason",
 		"inside_rim_reason"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
-	"deposits": ["types", "min_spacing", "fixed", "areas", "ring", "respawn_seconds", "nodes"],
+	"deposits": ["types", "min_spacing", "fixed", "areas", "ring", "respawn_seconds", "nodes", "after_nodes_seed_offset"],
 	"world": ["terrain_seed", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
-		"pad_blend", "basin", "mesa", "habitat", "volumetric_fog", "regions",
+		"pad_blend", "basin", "mesa", "volumetric_fog", "regions",
 		"rim_shape", "highlands", "boundary"],
 	"recipes": ["cost_growth", "where_found", "list"],
 	"light": ["sun_energy", "ambient_energy", "exposure", "fog_density", "fog_sky_affect", "fog_aerial_perspective",
@@ -55,7 +62,9 @@ const REQUIRED_KEYS := {
 	"deconstruct": Placement.DECONSTRUCT_KEYS,
 	"equipment": Equipment.KEYS,
 	"backpack": Backpack.KEYS,
-	"fabricator": Fabricator.KEYS,
+	"stations": [],
+	"producers": Producers.KEYS,
+	"food": ["foods", "restore", "auto_below", "eaten_format", "not_hungry_message", "bioreactor"],
 	"title": ["orbit_radius", "orbit_height", "orbit_seconds", "look_height"],
 	"storm": ["first_after", "interval", "forecast_seconds", "clearing_seconds", "ramp_seconds", "forecast_fog",
 		"machine_rate_mult", "indoor_fade_seconds", "indoor_wind", "fog_color", "sky_affect", "sizes", "dust", "wall", "machine_tint", "grit", "wind"],
@@ -116,12 +125,14 @@ const SHADOW_MODES := {1: DirectionalLight3D.SHADOW_ORTHOGONAL, 2: DirectionalLi
 
 var _tuning: Dictionary
 var _terrain: Terrain
-var _habitat: Habitat
+var _pod: DropPod
 ## The only generator that may affect gameplay (deposit placement and respawns).
 var _rng := RandomNumberGenerator.new()
 ## Look-only variation (deposit shapes, scenery layout); never feeds gameplay.
 var _visual_rng := RandomNumberGenerator.new()
 var _respawn: DepositRespawn
+## Places and respawns the `after_nodes` deposit areas with its own generator, so they never shift a gameplay draw.
+var _late_respawn: DepositRespawn
 var _first_ice: Deposit
 var _env: Environment
 var _sky_material: ProceduralSkyMaterial
@@ -134,6 +145,7 @@ var _terraform: Terraform
 var _paint: TerrainPaint
 var _placement: Placement
 var _power_grid: PowerGrid
+var _bioreactors: Bioreactors
 var _player: Player
 var _look: WorldLook
 var _day_night: DayNight
@@ -164,7 +176,7 @@ func _ready() -> void:
 	_visual_rng.seed = int(_tuning["seed"]) + 1000
 	Machine.setup_effects(_tuning["effects"])
 	_build_terrain()
-	_build_habitat()
+	_build_pod()
 	_build_sky_and_light()
 	_build_water()
 	_place_deposits()
@@ -173,6 +185,7 @@ func _ready() -> void:
 	for entry: Dictionary in _player.machines.list:
 		_placement.claim_node(entry)
 	_scatter_rocks()
+	_build_map(_player)
 	_build_screens(load_as == Title.Load.TITLE or (load_as == Title.Load.LAUNCH and (_args.is_empty() or _args.has("--title"))))
 
 
@@ -217,6 +230,8 @@ func _load_tuning() -> bool:
 		return false
 	if not _validate_items():
 		return false
+	if not _validate_pod():
+		return false
 	var items: Dictionary = _tuning["items"]
 	for type: String in types.keys() + items.keys():
 		if not _tuning["recipes"]["where_found"].has(type):
@@ -234,7 +249,53 @@ func _load_tuning() -> bool:
 	if float(_tuning["death"]["signal_lost_seconds"]) <= 0.0 or float(_tuning["death"]["pickup_radius"]) <= 0.0:
 		push_error("tuning.json: death.signal_lost_seconds and death.pickup_radius must be > 0")
 		return false
-	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_fabricator() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_effects() and _validate_hud() and _validate_build() and _validate_grids() and _load_texts()
+	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_stations() and _validate_producers() and _validate_food() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_effects() and _validate_hud() and _validate_build() and _validate_base() and _validate_grids() and _validate_map() and _load_texts()
+
+
+## The map's keys name real keys, its counts and sizes are positive, the zoom range is ordered, every colour is
+## valid, a `tab_colors` entry names a `recipes.tabs` label, and the pin label and pins line take their numbers.
+func _validate_map() -> bool:
+	var cfg: Dictionary = _tuning["map"]
+	for key: String in ["key", "centre_key"]:
+		if OS.find_keycode_from_string(str(cfg[key])) == KEY_NONE:
+			push_error("tuning.json: map.%s must name a key, got '%s'" % [key, cfg[key]])
+			return false
+	for key: String in ["resolution", "max_pins"]:
+		if int(cfg[key]) < 1:
+			push_error("tuning.json: map.%s must be >= 1" % key)
+			return false
+	for key: String in ["panel_width", "reveal_radius", "reveal_step", "fog_feather", "zoom_min", "drag_threshold",
+			"pin_pick_px", "relief", "light_elevation_deg", "icon_px", "pole_px", "deposit_px", "arrow_px"]:
+		if float(cfg[key]) <= 0.0:
+			push_error("tuning.json: map.%s must be > 0" % key)
+			return false
+	if float(cfg["panel_width"]) > 1.0 or float(cfg["hillshade"]) < 0.0 or float(cfg["hillshade"]) > 1.0:
+		push_error("tuning.json: map.panel_width must be in (0, 1] and map.hillshade in [0, 1]")
+		return false
+	if float(cfg["zoom_step"]) <= 1.0 or float(cfg["zoom_max"]) < float(cfg["zoom_min"]) \
+			or float(cfg["open_zoom"]) < float(cfg["zoom_min"]) or float(cfg["open_zoom"]) > float(cfg["zoom_max"]):
+		push_error("tuning.json: map needs zoom_step > 1 and zoom_min <= open_zoom <= zoom_max")
+		return false
+	if not cfg["tab_colors"] is Dictionary:
+		push_error("tuning.json: map.tab_colors must be an object of recipes.tabs label -> colour")
+		return false
+	var labels: Array = _tuning["recipes"]["tabs"].map(func(tab: Dictionary) -> String: return tab["label"])
+	var colors: Array = ["pin_color", "low_color", "high_color", "fog_color", "outside_color", "pod_color",
+		"player_color", "floor_color", "station_color", "machine_color", "pole_color", "outpost_color"].map(
+			func(key: String) -> Variant: return cfg[key])
+	for label: String in cfg["tab_colors"]:
+		if not labels.has(label):
+			push_error("tuning.json: map.tab_colors.%s is not a recipes.tabs label" % label)
+			return false
+		colors.append(cfg["tab_colors"][label])
+	for value: Variant in colors:
+		if not value is String or not Color.html_is_valid(value):
+			push_error("tuning.json: map colour '%s' is not a valid colour" % [value])
+			return false
+	if str(cfg["pin_label"]).count("%d") != 1 or str(cfg["pins_format"]).count("%d") != 2:
+		push_error("tuning.json: map.pin_label needs one %d and map.pins_format two")
+		return false
+	return true
 
 
 ## Every `effects` block and key is present; particle counts are at least 1, times and energies positive,
@@ -384,6 +445,14 @@ func _validate_equipment() -> bool:
 		errors.append("tank_o2_max must be at least %d" % Needs.MAX)
 	if int(cfg["rack_slots"]) <= 0:
 		errors.append("rack_slots must be > 0")
+	if float(cfg["craft_seconds"]) <= 0.0:
+		errors.append("craft_seconds must be > 0")
+	for key: String in ["slot_text", "owned_message", "rack_busy_message", "locked_format"]:
+		if not cfg[key] is String or str(cfg[key]).is_empty():
+			errors.append("%s must be a non-empty string" % key)
+	for id: String in Equipment.IDS:
+		if not _tuning["items"].has(id) or int(_tuning["backpack"]["stack_limits"].get(id, 0)) != 1:
+			errors.append("piece '%s' must be an item with backpack stack limit 1" % id)
 	if not errors.is_empty():
 		push_error("tuning.json: equipment: " + "; ".join(errors))
 		return false
@@ -454,6 +523,31 @@ func _validate_build() -> bool:
 
 
 ## Checks `grids`: the render size and the menus' tile sizes in px, and their column counts.
+## `base`: the grid cell and the numbers > 0, the texts strings, and every base piece a recipe in the tab list.
+func _validate_base() -> bool:
+	var errors: Array[String] = []
+	var cfg: Dictionary = _tuning["base"]
+	for key: String in BasePieces.CFG_KEYS:
+		var value: Variant = cfg[key]
+		if key.ends_with("_text") or key.ends_with("_reason"):
+			if not value is String or str(value).is_empty():
+				errors.append("base.%s must be a non-empty string" % key)
+		elif not (value is float or value is int) or float(value) <= 0.0:
+			errors.append("base.%s must be a number > 0" % key)
+	if errors.is_empty() and (float(cfg["grid"]) < 2.5 or float(cfg["grid"]) > 4.0):
+		errors.append("base.grid must lie within 2.5-4 m (the cradle fits one cell)")
+	for id: String in BasePieces.STATION_KINDS:
+		if BasePieces.STATION_KINDS[id] == "queue" and not _tuning["stations"].has(id):
+			errors.append("crafted station '%s' needs a 'stations.%s' block for its queue" % [id, id])
+	for id: String in BasePieces.ROLES:
+		if not _tuning["recipes"]["list"].any(func(recipe: Dictionary) -> bool: return recipe["id"] == id):
+			errors.append("base piece '%s' must be a recipe" % id)
+	if not errors.is_empty():
+		push_error("tuning.json: " + "; ".join(errors))
+		return false
+	return true
+
+
 func _validate_grids() -> bool:
 	var cfg: Variant = _tuning.get("grids")
 	if not cfg is Dictionary:
@@ -525,16 +619,30 @@ func _validate_storage() -> bool:
 	return true
 
 
-## Every key present, a positive queue size, interact range and per-recipe time and units, each recipe a
-## made item with a positive whole cost in deposit materials, and the lines set (the missing format with one `%s`).
-func _validate_fabricator() -> bool:
-	var cfg: Dictionary = _tuning["fabricator"]
+## `stations` holds the fabricator and maps each station id to its block; each must pass `_validate_station`.
+func _validate_stations() -> bool:
+	if not _tuning["stations"] is Dictionary or not _tuning["stations"].has("fabricator"):
+		push_error("tuning.json: stations must be an object with a 'fabricator' entry")
+		return false
+	for station: String in _tuning["stations"]:
+		if not _validate_station(station):
+			return false
+	return true
+
+
+## Every key present, a crafted queue station, a positive queue size, interact range and per-recipe time
+## and units, unique recipe ids each making an item from `items` (`makes`, else the id) for a positive whole
+## cost in deposit materials or items, and the lines set (the missing format with one `%s`).
+func _validate_station(station: String) -> bool:
+	var cfg: Dictionary = _tuning["stations"][station]
 	var errors: Array[String] = []
+	if BasePieces.STATION_KINDS.get(station, "") != "queue":
+		errors.append("not a crafted queue station in BasePieces.STATION_KINDS")
 	for key: String in Fabricator.KEYS:
 		if not cfg.has(key):
 			errors.append("missing '%s'" % key)
 	if not errors.is_empty():
-		push_error("tuning.json: fabricator: " + "; ".join(errors))
+		push_error("tuning.json: stations.%s: " % station + "; ".join(errors))
 		return false
 	if int(cfg["queue_size"]) <= 0:
 		errors.append("queue_size must be > 0")
@@ -548,65 +656,217 @@ func _validate_fabricator() -> bool:
 	if not cfg["recipes"] is Array or cfg["recipes"].is_empty():
 		errors.append("recipes must be a non-empty list")
 	else:
+		var ids: Array[String] = []
 		for entry: Variant in cfg["recipes"]:
 			if not entry is Dictionary or not Fabricator.RECIPE_KEYS.all(func(key: String) -> bool: return entry.has(key)):
 				errors.append("each recipe needs %s" % ", ".join(Fabricator.RECIPE_KEYS))
 				continue
 			var id: String = entry["id"]
-			if not _tuning["items"].has(id):
-				errors.append("recipe '%s' is not a made item in 'items'" % id)
+			if ids.has(id):
+				errors.append("recipe id '%s' is used twice" % id)
+			ids.append(id)
+			if not _tuning["items"].has(entry.get("makes", id)):
+				errors.append("recipe '%s' does not make an item in 'items'" % id)
 			if float(entry["seconds"]) <= 0.0 or int(entry["units"]) <= 0:
 				errors.append("recipe '%s': seconds and units must be > 0" % id)
 			if not entry["cost"] is Dictionary or entry["cost"].is_empty():
 				errors.append("recipe '%s': cost must be a non-empty object" % id)
 				continue
 			for material: String in entry["cost"]:
-				if not _tuning["deposits"]["types"].has(material) or int(entry["cost"][material]) <= 0:
-					errors.append("recipe '%s': cost '%s' must be a deposit material with a positive amount" % [id, material])
+				if not (_tuning["deposits"]["types"].has(material) or _tuning["items"].has(material)) \
+						or int(entry["cost"][material]) <= 0:
+					errors.append("recipe '%s': cost '%s' must be a material or item with a positive amount" % [id, material])
 	if not errors.is_empty():
-		push_error("tuning.json: fabricator: " + "; ".join(errors))
+		push_error("tuning.json: stations.%s: " % station + "; ".join(errors))
 		return false
 	return true
 
 
-## Made items (methalox) need a label and colour and must not share a name with a deposit type.
+## Every key present, a positive collect range and font size, the formats set, and each entry a recipe
+## machine making an item from `items`, with positive seconds per unit, store size and label height.
+func _validate_producers() -> bool:
+	var cfg: Dictionary = _tuning["producers"]
+	var errors: Array[String] = []
+	for key: String in Producers.KEYS:
+		if not cfg.has(key):
+			errors.append("missing '%s'" % key)
+	if errors.is_empty():
+		if float(cfg["collect_range"]) <= 0.0 or int(cfg["label_font_size"]) <= 0:
+			errors.append("collect_range and label_font_size must be > 0")
+		for key: String in ["store_format", "full_format", "prompt_format", "collected_format"]:
+			if not cfg[key] is String or cfg[key] == "":
+				errors.append("%s must be a non-empty string" % key)
+		var ids: Array = _tuning["recipes"]["list"].map(func(entry: Dictionary) -> String: return entry["id"])
+		for entry: Variant in cfg["list"]:
+			if not entry is Dictionary or not Producers.ENTRY_KEYS.all(func(key: String) -> bool: return entry.has(key)):
+				errors.append("each list entry needs %s" % ", ".join(Producers.ENTRY_KEYS))
+				continue
+			if not ids.has(entry["machine"]):
+				errors.append("machine '%s' is not a recipe" % entry["machine"])
+			if not _tuning["items"].has(entry["item"]):
+				errors.append("item '%s' is not in 'items'" % entry["item"])
+			if float(entry["seconds_per_unit"]) <= 0.0 or int(entry["store_max"]) <= 0 or float(entry["label_height"]) <= 0.0:
+				errors.append("'%s': seconds_per_unit, store_max and label_height must be > 0" % entry["machine"])
+	if not errors.is_empty():
+		push_error("tuning.json: producers: " + "; ".join(errors))
+		return false
+	return true
+
+
+## Foods are items, the restore and auto-eat threshold lie within (0, 100], the eat message takes a name and a
+## whole number, and the bioreactor block holds every `Bioreactors.KEYS` key: a crafted station of kind
+## "bioreactor", positive whole inputs of materials or items, an item made, positive units, seconds, store and
+## sizes, and its formats and lines set.
+func _validate_food() -> bool:
+	var cfg: Dictionary = _tuning["food"]
+	var errors: Array[String] = []
+	if not cfg["foods"] is Array or cfg["foods"].is_empty() \
+			or not cfg["foods"].all(func(id: Variant) -> bool: return _tuning["items"].has(str(id))):
+		errors.append("foods must be a non-empty list of items")
+	for key: String in ["restore", "auto_below"]:
+		if not (cfg[key] is float or cfg[key] is int) or float(cfg[key]) <= 0.0 or float(cfg[key]) > Needs.MAX:
+			errors.append("%s must be a number within (0, %d]" % [key, int(Needs.MAX)])
+	if not cfg["eaten_format"] is String or cfg["eaten_format"].count("%s") != 1 or cfg["eaten_format"].count("%d") != 1:
+		errors.append("eaten_format must be a string with one %s and one %d")
+	if not cfg["not_hungry_message"] is String or cfg["not_hungry_message"] == "":
+		errors.append("not_hungry_message must be a non-empty string")
+	var bio: Variant = cfg["bioreactor"]
+	if not bio is Dictionary or not Bioreactors.KEYS.all(func(key: String) -> bool: return bio.has(key)):
+		errors.append("bioreactor needs %s" % ", ".join(Bioreactors.KEYS))
+	else:
+		if BasePieces.STATION_KINDS.get(str(bio["id"]), "") != "bioreactor":
+			errors.append("bioreactor.id must be a crafted station of kind 'bioreactor'")
+		if not _tuning["items"].has(str(bio["item"])):
+			errors.append("bioreactor.item must be in 'items'")
+		if not bio["inputs"] is Dictionary or bio["inputs"].is_empty():
+			errors.append("bioreactor.inputs must be a non-empty object")
+		else:
+			for material: String in bio["inputs"]:
+				if not (_tuning["deposits"]["types"].has(material) or _tuning["items"].has(material)) \
+						or int(bio["inputs"][material]) <= 0:
+					errors.append("bioreactor.inputs.%s must be a material or item with a positive amount" % material)
+		for key: String in ["units", "seconds", "store_max", "label_height", "label_font_size", "collect_range"]:
+			if not (bio[key] is float or bio[key] is int) or float(bio[key]) <= 0.0:
+				errors.append("bioreactor.%s must be a number > 0" % key)
+		if errors.is_empty() and int(bio["units"]) > int(bio["store_max"]):
+			errors.append("bioreactor.units must not exceed store_max")
+		for key: String in ["store_format", "full_format"]:
+			if not bio[key] is String or bio[key].count("%s") != 1 or bio[key].count("%d") != 2:
+				errors.append("bioreactor.%s must be a string with one %%s and two %%d" % key)
+		for key: String in ["prompt_format", "collected_format"]:
+			if not bio[key] is String or bio[key].count("%s") != 1 or bio[key].count("%d") != 1:
+				errors.append("bioreactor.%s must be a string with one %%d and one %%s" % key)
+		for key: String in ["needs_text", "no_power_text"]:
+			if not bio[key] is String or bio[key] == "":
+				errors.append("bioreactor.%s must be a non-empty string" % key)
+	if not errors.is_empty():
+		push_error("tuning.json: food: " + "; ".join(errors))
+		return false
+	return true
+
+
+## Positive pod sizes (the door narrower than the pod, the cradle inside it), locker slots and canister O₂; every
+## text set (the stencil format with one integer slot); the kit and canister ids made items; a starter kit of
+## known materials or items in positive whole counts that fits the locker.
+func _validate_pod() -> bool:
+	var cfg: Dictionary = _tuning["pod"]
+	var errors: Array[String] = []
+	for key: String in ["radius", "height", "door_half_width", "door_height", "ramp_length", "scorch_radius", "canister_o2"]:
+		if not (cfg[key] is float or cfg[key] is int) or float(cfg[key]) <= 0.0:
+			errors.append("%s must be a number > 0" % key)
+	if errors.is_empty():
+		if float(cfg["door_half_width"]) >= float(cfg["radius"]) or float(cfg["door_height"]) >= float(cfg["height"]):
+			errors.append("the door must be narrower and lower than the pod")
+		if float(cfg["scorch_radius"]) <= float(cfg["radius"]):
+			errors.append("scorch_radius must be wider than radius")
+		if not (cfg["cradle_z"] is float or cfg["cradle_z"] is int) or absf(float(cfg["cradle_z"])) >= float(cfg["radius"]):
+			errors.append("cradle_z must be a number inside the pod")
+	if int(cfg["locker_slots"]) <= 0:
+		errors.append("locker_slots must be > 0")
+	for key: String in ["manifest_text", "refuel_text", "canister_message", "kit_pod_message", "kit_room_message",
+			"kit_reason", "kit_taken_message"]:
+		if not cfg[key] is String or cfg[key] == "":
+			errors.append("%s must be a non-empty string" % key)
+	if not cfg["stencil_format"] is String or cfg["stencil_format"].count("%") != 1 or not "d" in cfg["stencil_format"]:
+		errors.append("stencil_format must be a string with one %d")
+	for key: String in ["kit_id", "canister_id"]:
+		if not _tuning["items"].has(cfg[key]):
+			errors.append("%s '%s' is not in items" % [key, cfg[key]])
+	var kit = cfg["starter_kit"]
+	if not kit is Dictionary or kit.size() > int(cfg["locker_slots"]):
+		errors.append("starter_kit must be an object with at most locker_slots entries")
+	else:
+		for item: String in kit:
+			if not _tuning["items"].has(item) and not _tuning["deposits"]["types"].has(item):
+				errors.append("starter_kit: unknown item '%s'" % item)
+			elif not (kit[item] is float or kit[item] is int) or int(kit[item]) != float(kit[item]) or int(kit[item]) <= 0 \
+					or int(kit[item]) > int(_tuning["backpack"]["stack_limits"].get(item, _tuning["storage"]["stack_limit"])):
+				errors.append("starter_kit.%s must be a whole count > 0 within its stack limit" % item)
+	if not errors.is_empty():
+		push_error("tuning.json: pod: " + "; ".join(errors))
+		return false
+	return true
+
+
+## Made items need a label, colour and tier (0 to 3) and must not share a name with a deposit type.
 func _validate_items() -> bool:
 	for item: String in _tuning["items"]:
 		if _tuning["deposits"]["types"].has(item):
 			push_error("tuning.json: item '%s' is also a deposit type" % item)
 			return false
-		for key: String in ["label", "color"]:
+		for key: String in ["label", "color", "tier"]:
 			if not _tuning["items"][item] is Dictionary or not _tuning["items"][item].has(key):
 				push_error("tuning.json: missing 'items.%s.%s'" % [item, key])
 				return false
-	return true
-
-
-## The power block names a power unit recipe, a node-only plant recipe and a made item, with positive
-## range, slots, interval, store and collect range.
-func _validate_power() -> bool:
-	var cfg: Dictionary = _tuning["power"]
-	var ids: Array = _tuning["recipes"]["list"].map(func(entry: Dictionary) -> String: return entry["id"])
-	if not ids.has(cfg["power_id"]) or not ids.has(cfg["plant_id"]):
-		push_error("tuning.json: power.power_id and power.plant_id must be recipe ids")
-		return false
-	var plant: Dictionary = _tuning["recipes"]["list"][ids.find(cfg["plant_id"])]
-	if not plant.get("on_node", false):
-		push_error("tuning.json: recipe '%s' (power.plant_id) needs \"on_node\": true" % cfg["plant_id"])
-		return false
-	if not _tuning["items"].has(cfg["item"]):
-		push_error("tuning.json: power.item '%s' is not in 'items'" % cfg["item"])
-		return false
-	for key: String in ["radius", "plants_per_unit", "seconds_per_unit", "store_max", "collect_range", "label_font_size"]:
-		if float(cfg[key]) <= 0.0:
-			push_error("tuning.json: power.%s must be > 0" % key)
+		if int(_tuning["items"][item]["tier"]) < 0 or int(_tuning["items"][item]["tier"]) > 3:
+			push_error("tuning.json: items.%s.tier must be 0 to 3" % item)
 			return false
 	return true
 
 
+## The power block names a node-only plant recipe, a made item, solar, battery and pole recipes, source and load
+## recipes (stations for station loads) and positive numbers; storm factors lie in 0..1.
+func _validate_power() -> bool:
+	var cfg: Dictionary = _tuning["power"]
+	var ids: Array = _tuning["recipes"]["list"].map(func(entry: Dictionary) -> String: return entry["id"])
+	var errors: Array[String] = []
+	for key: String in ["plant_id", "solar_id", "battery_id", "pole_id"]:
+		if not ids.has(cfg[key]):
+			errors.append("power.%s '%s' must be a recipe id" % [key, cfg[key]])
+	for block: String in ["sources", "loads"]:
+		for id: String in cfg[block]:
+			if not ids.has(id) or float(cfg[block][id]) <= 0.0:
+				errors.append("power.%s.%s must be a recipe id with kW > 0" % [block, id])
+	for id: String in cfg["station_loads"]:
+		if not _tuning["stations"].has(id) or float(cfg["station_loads"][id]) <= 0.0:
+			errors.append("power.station_loads.%s must be a station with kW > 0" % id)
+	for id: String in cfg["placed_station_loads"]:
+		if not BasePieces.STATION_KINDS.has(id) or float(cfg["placed_station_loads"][id]) < 0.0:
+			errors.append("power.placed_station_loads.%s must be a crafted station with kW >= 0" % id)
+	for id: String in BasePieces.STATION_KINDS:
+		if not cfg["placed_station_loads"].has(id):
+			errors.append("power.placed_station_loads needs crafted station '%s'" % id)
+	if not cfg["sources"].has(cfg["solar_id"]):
+		errors.append("power.sources must give power.solar_id its full-sun kW")
+	for size: String in cfg["storm_factor"]:
+		if not _tuning["storm"]["sizes"].has(size) or float(cfg["storm_factor"][size]) < 0.0 or float(cfg["storm_factor"][size]) > 1.0:
+			errors.append("power.storm_factor.%s must be a storm size with a factor in 0..1" % size)
+	for key: String in ["seconds_per_unit", "store_max", "collect_range", "label_font_size", "link_range",
+			"hours_per_sol", "cell_kw", "battery_kwh", "battery_kw", "life_support_kw"]:
+		if float(cfg[key]) <= 0.0:
+			errors.append("power.%s must be > 0" % key)
+	if errors.is_empty() and not _tuning["recipes"]["list"][ids.find(cfg["plant_id"])].get("on_node", false):
+		errors.append("recipe '%s' (power.plant_id) needs \"on_node\": true" % cfg["plant_id"])
+	if not _tuning["items"].has(cfg["item"]):
+		errors.append("power.item '%s' is not in 'items'" % cfg["item"])
+	for error in errors:
+		push_error("tuning.json: " + error)
+	return errors.is_empty()
+
+
 ## Per-area `respawn_seconds` must be > 0, and a type marked `cap_only` (deep ice) may appear
 ## only in areas lying wholly inside one region's disc (`world.regions`), never among the fixed
-## deposits (those respawn in the habitat ring).
+## deposits (those respawn in the pod ring).
 func _validate_deposit_regions() -> bool:
 	var deposits: Dictionary = _tuning["deposits"]
 	var errors: Array[String] = []
@@ -615,6 +875,8 @@ func _validate_deposit_regions() -> bool:
 	for type: String in deposits["types"]:
 		if int(deposits["types"][type]["units"]) < 1:
 			errors.append("deposits.types.%s.units must be >= 1" % type)
+		if int(deposits["types"][type].get("tier", -1)) < 0 or int(deposits["types"][type].get("tier", -1)) > 3:
+			errors.append("deposits.types.%s.tier must be 0 to 3" % type)
 	for entry: Dictionary in deposits["fixed"]:
 		if deposits["types"][entry["type"]].get("cap_only", false):
 			errors.append("deposits.fixed: '%s' is cap_only and cannot be a fixed deposit" % entry["type"])
@@ -1090,9 +1352,6 @@ func _load_texts() -> bool:
 		if not _clue_texts.has(key):
 			push_error("clues.json: missing '%s'" % key)
 			return false
-	if _clue_texts["nameplates"].size() != Habitat.BUNK_ANGLES_DEG.size():
-		push_error("clues.json: needs %d nameplates, one per bunk" % Habitat.BUNK_ANGLES_DEG.size())
-		return false
 	if float(_tuning["clues"]["fall_speed"]) <= 0.0 or float(_tuning["clues"]["look_range"]) <= 0.0:
 		push_error("tuning.json: clues.fall_speed and clues.look_range must be > 0")
 		return false
@@ -1223,10 +1482,10 @@ func _build_terrain() -> void:
 		add_child(ground)
 
 
-func _build_habitat() -> void:
-	_habitat = Habitat.new()
-	add_child(_habitat)
-	_habitat.setup(_tuning["world"]["habitat"], _clue_texts["nameplates"])
+func _build_pod() -> void:
+	_pod = DropPod.new()
+	add_child(_pod)
+	_pod.setup(_tuning["pod"])
 
 
 func _build_sky_and_light() -> void:
@@ -1300,14 +1559,21 @@ func _build_water() -> void:
 	add_child(_water)
 
 
-## Fixed deposits come back in the `deposits.ring` around the habitat; area deposits in their own area.
+## Fixed deposits come back in the `deposits.ring` around the pod; area deposits in their own area.
 ## Areas in the crater and the first region are drawn here; later regions' areas are drawn with
-## their nodes (`_place_resource_nodes`), so appending a region never moves an earlier layout.
+## their nodes (`_place_resource_nodes`), so appending a region never moves an earlier layout. Areas
+## marked `after_nodes` are drawn after every node from their own generator (`_late_respawn`), so adding one
+## never moves a node, a deposit or any later gameplay draw.
 func _place_deposits() -> void:
 	var cfg: Dictionary = _tuning["deposits"]
 	_respawn = DepositRespawn.new()
 	add_child(_respawn)
-	_respawn.setup(cfg, _rng, _habitat, _spawn_deposit)
+	_respawn.setup(cfg, _rng, _pod, _spawn_deposit)
+	var late_rng := RandomNumberGenerator.new()
+	late_rng.seed = int(_tuning["seed"]) + int(cfg["after_nodes_seed_offset"])
+	_late_respawn = DepositRespawn.new()
+	add_child(_late_respawn)
+	_late_respawn.setup(cfg, late_rng, _pod, _spawn_deposit)
 	for entry: Dictionary in cfg["fixed"]:
 		var deposit := _spawn_deposit(entry["type"], Vector2(entry["x"], entry["z"]))
 		var ring: Dictionary = cfg["ring"].duplicate()
@@ -1316,7 +1582,7 @@ func _place_deposits() -> void:
 		if _first_ice == null and entry["type"] == "ice":
 			_first_ice = deposit
 	for area: Dictionary in cfg["areas"]:
-		if _region_of(area) <= 0:
+		if _region_of(area) <= 0 and not area.get("after_nodes", false):
 			_respawn.fill(area)
 
 
@@ -1327,16 +1593,17 @@ func _place_resource_nodes() -> void:
 	var cfg: Dictionary = _tuning["deposits"]["nodes"]
 	var type_cfg: Dictionary = _tuning["deposits"]["types"][cfg["type"]]
 	var regions: Array = _tuning["world"]["regions"]
+	var early: Array = _tuning["deposits"]["areas"].filter(func(area: Dictionary) -> bool: return not area.get("after_nodes", false))
 	for index in regions.size():
 		var region: Dictionary = regions[index]
 		if index > 0:
 			for area: Dictionary in _tuning["deposits"]["areas"]:
-				if _region_of(area) == index:
+				if _region_of(area) == index and not area.get("after_nodes", false):
 					_respawn.fill(area)
 		var count := int(cfg["counts"][region["id"]])
 		if count == 0:
 			continue
-		var spots := ResourceNode.pick_spots(cfg, region, count, _tuning["deposits"]["areas"], _rng)
+		var spots := ResourceNode.pick_spots(cfg, region, count, early, _rng)
 		if spots.size() < count:
 			push_warning("deposits.nodes: placed only %d of %d nodes in '%s'; loosen spacing or clearance" % [spots.size(), count, region["id"]])
 		for at in spots:
@@ -1345,6 +1612,9 @@ func _place_resource_nodes() -> void:
 			add_child(node)
 			node.setup_node(cfg, type_cfg, _visual_rng)
 			_player.hud.node_targets.append(node)
+	for area: Dictionary in _tuning["deposits"]["areas"]:
+		if area.get("after_nodes", false):
+			_late_respawn.fill(area)
 	_player.hud.node_label = cfg["label"]
 	_player.hud.node_captions = int(cfg["captions"])
 
@@ -1361,7 +1631,7 @@ func _spawn_player() -> void:
 	var player := PLAYER_SCENE.instantiate() as Player
 	_player = player
 	add_child(player)
-	player.setup(_tuning, _terrain, _habitat, _terminal_logs)
+	player.setup(_tuning, _terrain, _pod, _terminal_logs)
 	player.install_lines = _toast_data["equipment"]
 	_build_terraform(player)
 	_day_night = DayNight.new()
@@ -1372,7 +1642,7 @@ func _spawn_player() -> void:
 	add_child(_storm)
 	_storm.setup(_tuning["storm"], _toast_data["storm"], _rng, _visual_rng, _look, player.needs, _terraform,
 		player.get_camera())
-	_storm.habitat = _habitat
+	_storm.pod = _pod
 	_storm.sheltered = player.is_sheltered_at
 	var grit := VisorGrit.new()
 	grit.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1387,20 +1657,42 @@ func _spawn_player() -> void:
 		player.hud.storm_line = line
 		player.hud.storm_line_alert = alert)
 	_respawn.machines = player.machines
+	_late_respawn.machines = player.machines
 	_unit_respawn = Respawn.new()
 	add_child(_unit_respawn)
 	_unit_respawn.setup(_tuning["death"], player)
 	_unit_respawn.shelter_id = _tuning["shelter"]["recipe"]
+	_pod.set_unit(_unit_respawn.unit_number)
+	_unit_respawn.unit_respawned.connect(_pod.set_unit)
 	_clues = Clues.new()
 	add_child(_clues)
-	_clues.setup(_tuning["clues"], _clue_texts, player, _habitat, _unit_respawn)
+	_clues.setup(_tuning["clues"], _clue_texts, player, _pod, _unit_respawn)
 	_placement = Placement.new()
 	add_child(_placement)
-	_placement.setup(player, _terrain, _habitat, _terraform, _tuning["placement"], _tuning["deconstruct"])
+	_placement.setup(player, _terrain, _pod, _terraform, _tuning["placement"], _tuning["deconstruct"])
 	_placement.growth = _tuning["scenery"]
+	var base := BasePieces.new()
+	add_child(base)
+	base.setup(_tuning["base"], _terrain, player)
+	player.base = base
+	base.piece_added.connect(player.on_piece_added)
+	base.piece_removed.connect(player.on_piece_removed)
+	player.needs.room_o2_refill = float(_tuning["base"]["o2_refill"])
+	player.needs.room_warmth_refill = float(_tuning["base"]["warmth_refill"])
+	_placement.base = base
 	_power_grid = PowerGrid.new()
 	add_child(_power_grid)
-	_power_grid.setup(_tuning["power"], _tuning["items"], player, _terraform, _terrain)
+	_power_grid.setup(_tuning["power"], _tuning["items"], player, _terraform, _terrain, _pod, _day_night, _storm,
+		_tuning["day"])
+	for arg in _args:
+		if arg.begins_with("--battery="):
+			_power_grid.battery_start = arg.trim_prefix("--battery=").to_float()
+	var producers := Producers.new()
+	add_child(producers)
+	producers.setup(_tuning["producers"], _tuning["items"], player, _terraform, _terrain)
+	_bioreactors = Bioreactors.new()
+	add_child(_bioreactors)
+	_bioreactors.setup(_tuning["food"]["bioreactor"], _tuning["items"], player, base)
 	player.stack_dropped.connect(_unit_respawn.drop_stack)
 	_apply_start_arg(player)
 	_apply_equip_args(player)
@@ -1514,7 +1806,10 @@ func _start_ending(from: float) -> void:
 	_player.hud.node_targets.clear()
 	var ending := ENDING_SCENE.instantiate() as Ending
 	add_child(ending)
-	ending.setup(_tuning["ending"], _ending_texts, _player, _terrain, _day_night, _unit_respawn.unit_number)
+	var feet := Vector2(_player.position.x, _player.position.z)
+	var in_room := _player.base != null and _player.base.sealed_at(feet, _player.position.y)
+	ending.setup(_tuning["ending"], _ending_texts, _player, _terrain, _day_night, _unit_respawn.unit_number,
+		feet if in_room else Vector2.INF)
 	ending.finished.connect(_show_results)
 	ending.play(from)
 
@@ -1604,11 +1899,54 @@ func _apply_equip_args(player: Player) -> void:
 			if not player.equipment.has(id):
 				push_error("--craft: unknown equipment '%s'" % id)
 			else:
-				get_tree().process_frame.connect(func() -> void: player.craft_equipment(id), CONNECT_ONE_SHOT)
+				get_tree().process_frame.connect(func() -> void: player.equip(id), CONNECT_ONE_SHOT)
+
+
+## The full-screen map over the play disc, on the player's HUD layer above the other screens, then its debug
+## arguments.
+func _build_map(player: Player) -> void:
+	var map := MapScreen.new()
+	map.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	player.get_node("Hud").add_child(map)
+	player.map_screen = map
+	map.outpost_id = _tuning["shelter"]["recipe"]
+	map.setup(_tuning["map"], player.hud, player, _pod, _terrain, float(_tuning["world"]["boundary"]["radius"]),
+		_tuning["recipes"]["tabs"], self, player._on_inventory_closed)
+	_apply_map_args(map)
+
+
+## Evidence/debug aids for the map: `-- --reveal=<m>` clears the fog that far around the start, `-- --reveal_all`
+## clears it all, `-- --pins=x:z,x:z` drops pins, `-- --open=map` opens the map, then `-- --map_zoom=<n>` and
+## `-- --map_centre=<x>,<z>` set its view.
+func _apply_map_args(map: MapScreen) -> void:
+	for arg in _args:
+		if arg.begins_with("--reveal="):
+			map.reveal(Vector2(_player.position.x, _player.position.z), arg.trim_prefix("--reveal=").to_float())
+		elif arg == "--reveal_all":
+			map.reveal_all()
+		elif arg.begins_with("--pins="):
+			for item in arg.trim_prefix("--pins=").split(",", false):
+				var parts := item.split(":")
+				if parts.size() != 2 or not parts[0].is_valid_float() or not parts[1].is_valid_float():
+					push_error("--pins needs x:z entries, got: " + item)
+					continue
+				map.add_pin(Vector2(parts[0].to_float(), parts[1].to_float()))
+	if _args.has("--open=map"):
+		map.set_open(true)
+	for arg in _args:
+		if arg.begins_with("--map_zoom="):
+			map.set_view(map.view_centre(), arg.trim_prefix("--map_zoom=").to_float())
+		elif arg.begins_with("--map_centre="):
+			var parts := arg.trim_prefix("--map_centre=").split_floats(",")
+			if parts.size() != 2:
+				push_error("--map_centre needs <x>,<z>, got: " + arg)
+				continue
+			map.set_view(Vector2(parts[0], parts[1]), map.view_zoom())
 
 
 ## Evidence/debug aids for the build menu: `-- --menu` or `-- --open=build` opens it, `-- --build_tab=<n>` shows its
-## n-th tab (from 0), `-- --terminal` opens the habitat log,
+## n-th tab (from 0), `-- --terminal` opens the terminal log, `-- --unit=<n>` makes the unit in use number n,
 ## `-- --open=inventory` opens the backpack panel,
 ## `-- --terraform=<pct>` sets the terraform percent and applies the world look at once without toasts,
 ## `-- --carry=ice:3,iron:2` sets carried counts (as much as fits in the backpack), `-- --built=o2gen:2` sets built copies per recipe and
@@ -1621,6 +1959,9 @@ func _apply_build_args(player: Player) -> void:
 			player.build_menu.set_tab(arg.trim_prefix("--build_tab=").to_int())
 		elif arg == "--terminal":
 			player.terminal_panel.set_open(true)
+		elif arg.begins_with("--unit="):
+			_unit_respawn.unit_number = arg.trim_prefix("--unit=").to_int()
+			_pod.set_unit(_unit_respawn.unit_number)
 		elif arg == "--open=inventory":
 			player.inventory_panel.set_open(true)
 		elif arg.begins_with("--terraform="):
@@ -1646,16 +1987,19 @@ func _apply_build_args(player: Player) -> void:
 ## cost or checks, `-- --select=<id>` starts with that recipe selected so its ghost is active (and the menu on its
 ## tab), `-- --rotate=<n>` turns the ghost n quarter turns and
 ## `-- --patch_age=<seconds>` makes the `--place` machines start that old (green patches and
-## nursery saplings already grown) and `-- --plant_store=<n>` starts every placed Sabatier plant with n in store.
+## nursery saplings already grown) and `-- --plant_store=<n>` starts every placed Sabatier plant with n in store, `-- --bio_store=<n>` every placed bioreactor; `-- --battery=<kWh>` pre-charges
+## every placed battery bank.
 ## `-- --store=locker:iron:30,ice:10` or `-- --store=crate0:iron:6` fills the locker or the n-th placed crate
 ## (as much as fits) and `-- --open=transfer` opens the transfer screen on the nearest storage.
-## `-- --fab_queue=iron_plate,glass_panel` queues fabricator jobs at no cost and `-- --open=fabricator` opens
-## the fabricator screen.
+## `-- --pod_fab` fits the fabricator kit in the pod, `-- --fab_queue=iron_plate,glass_panel` queues pod fabricator jobs at no cost and `-- --open=fabricator` (or any
+## other station id: `smelter`, `assembler`) opens that station's screen.
 func _apply_place_args(player: Player) -> void:
 	for arg in _args:
 		if arg.begins_with("--patch_age="):
 			_paint.start_age = arg.trim_prefix("--patch_age=").to_float()
 			_placement.start_age = _paint.start_age
+		elif arg == "--pod_fab":
+			player.add_pod_fabricator()
 	for arg in _args:
 		if arg.begins_with("--place="):
 			for item in arg.trim_prefix("--place=").split(",", false):
@@ -1663,7 +2007,23 @@ func _apply_place_args(player: Player) -> void:
 				if parts.size() != 3 or not player.recipes.has(parts[0]) or not parts[1].is_valid_float() or not parts[2].is_valid_float():
 					push_error("--place needs id:x:z entries of known recipes, got: " + item)
 					continue
+				if BasePieces.is_piece(parts[0]):
+					var spot := player.base.snap(parts[0], Vector3(parts[1].to_float(), 0.0, parts[2].to_float()), _placement.turns)
+					if player.base.check(spot) != "":
+						push_error("--place: %s refused: %s" % [item, player.base.check(spot)])
+						continue
+					player.base.add(spot)
+					player.recipes.add_built(parts[0])
+					continue
 				player.machines.add(parts[0], parts[1].to_float(), parts[2].to_float())
+		elif arg.begins_with("--room="):
+			var parts := arg.trim_prefix("--room=").split(",")
+			if parts.size() < 4 or not (parts[0].is_valid_float() and parts[1].is_valid_float() and parts[2].is_valid_int() and parts[3].is_valid_int()):
+				push_error("--room needs <x>,<z>,<w>,<d>[,open] (metres, then cells), got: " + arg)
+				continue
+			var corner := player.base.cell_at(parts[0].to_float(), parts[1].to_float())
+			for id in player.base.build_room(corner, Vector2i(parts[2].to_int(), parts[3].to_int()), parts.size() > 4 and parts[4] == "open"):
+				player.recipes.add_built(id)
 		elif arg.begins_with("--select="):
 			var id := arg.trim_prefix("--select=")
 			if player.recipes.has(id):
@@ -1675,6 +2035,8 @@ func _apply_place_args(player: Player) -> void:
 			for i in arg.trim_prefix("--rotate=").to_int():
 				_placement.rotate_ghost()
 	for arg in _args:
+		if arg.begins_with("--bio_store="):
+			_bioreactors.set_store(arg.trim_prefix("--bio_store=").to_int())
 		if arg.begins_with("--plant_store="):
 			for i in _power_grid.plants.size():
 				_power_grid.set_store(i, arg.trim_prefix("--plant_store=").to_int())
@@ -1701,10 +2063,19 @@ func _apply_place_args(player: Player) -> void:
 				player.transfer_screen.open(unit)
 		elif arg.begins_with("--fab_queue="):
 			for id in arg.trim_prefix("--fab_queue=").split(",", false):
-				if not player.fabricator.ids.has(id) or not player.fabricator.enqueue(id, {}):
+				if player.fabricator == null or not player.fabricator.ids.has(id) or not player.fabricator.enqueue(id, {}):
 					push_error("--fab_queue: unknown part or queue full: " + id)
-		elif arg == "--open=fabricator":
-			player.fabricator_screen.open()
+		elif arg.begins_with("--station_queue="):
+			var parts := arg.trim_prefix("--station_queue=").split(":")
+			var entry := player.nearest_placed(parts[0])
+			for id in (parts[1].split(",", false) if parts.size() > 1 else PackedStringArray()):
+				if entry.is_empty() or not player.stations.has(entry["key"]) or not player.stations[entry["key"]].enqueue(id, {}):
+					push_error("--station_queue: no placed %s queue, unknown part or queue full: %s" % [parts[0], id])
+		elif arg.begins_with("--open=") and player.open_placed(arg.trim_prefix("--open=")):
+			pass
+		elif arg.begins_with("--open=") and player.station_screens.has(arg.trim_prefix("--open=")):
+			player.refresh_available()
+			player.station_screens[arg.trim_prefix("--open=")].open()
 	_paint.start_age = 0.0
 	_placement.start_age = 0.0
 
@@ -1758,7 +2129,7 @@ func _apply_death_args(player: Player) -> void:
 
 
 ## Evidence/debug aids for the clues: `-- --fall=<height_m>` lifts the player that far above the
-## ground (after `--start`) so the landing can catch the fall clue, and `-- --clues=bunks,refuel`
+## ground (after `--start`) so the landing can catch the fall clue, and `-- --clues=manifest,refuel`
 ## starts with those clues already caught.
 func _apply_clue_args(player: Player) -> void:
 	for arg in _args:

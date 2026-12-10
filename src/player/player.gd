@@ -4,7 +4,7 @@ extends Node3D
 ## and chips deposits while mining is held. Movement is kinematic against the analytic
 ## ground (`Terrain.height_at`), so a step taller than `step_height` blocks the way.
 ##
-## Equipment crafted at the habitat changes movement: the servo boots raise the walk speed and the jetpack
+## Equipment, made at a fabricator and equipped from the backpack, changes movement: the servo boots raise the walk speed and the jetpack
 ## thrusts up while jump is held in the air.
 ##
 ## Effects (`effects` tuning): dust at the feet while walking on open ground, chips and a dust puff in the
@@ -18,6 +18,9 @@ signal unit_collected(type: String, count: int)
 signal stack_dropped(at: Vector3, counts: Dictionary)
 ## Emitted after the player refuels at the dispenser.
 signal refuelled
+
+## Station key of the fabricator fitted in the pod from the fabricator kit.
+const POD_FABRICATOR := "fabricator"
 ## Emitted when the player touches down after falling, with the downward speed in m/s.
 signal landed(speed: float)
 
@@ -40,17 +43,29 @@ var carried: Dictionary = {}
 var backpack: Backpack
 ## The backpack panel (Tab).
 var inventory_panel: InventoryPanel
-## Storage crates and the habitat locker.
+## Storage crates and the pod locker.
 var storage: Storage
 ## Units of each material the player can spend here: the backpack plus every storage in pull range. Refreshed
 ## each physics frame and after every payment; read it, never write it.
 var available: Dictionary = {}
 ## The storage transfer screen (E at a crate or the locker).
 var transfer_screen: TransferScreen
-## The habitat fabricator's queue.
+## The full-screen map (built by the crater once the world is placed).
+var map_screen: MapScreen
+## The pod fabricator's queue (`stations[POD_FABRICATOR]`), null until the fabricator kit is fitted in the pod.
 var fabricator: Fabricator
-## The fabricator screen (E at the fabricator).
+## The fabricator screen (`station_screens["fabricator"]`).
 var fabricator_screen: FabricatorScreen
+## Every station's queue by station key: the pod fabricator under `POD_FABRICATOR`, placed ones by
+## `BasePieces.station_key`.
+var stations: Dictionary[String, Fabricator] = {}
+## Share of power each station gets from its grid (0..1), written by `PowerGrid`; a station runs at that speed.
+var station_share: Dictionary[String, float] = {}
+## Every station's screen by station id (E at the station).
+var station_screens: Dictionary[String, FabricatorScreen] = {}
+## Stations placed on base floors by `BasePieces.station_key`: their base entries. A placed fabricator, smelter or
+## assembler also has its queue and screen under that key in `stations` and `station_screens`.
+var placed: Dictionary[String, Dictionary] = {}
 ## Renders of every machine, material and equipment piece shared by the menus.
 var item_icons: ItemIcons
 ## Oxygen, warmth and hunger.
@@ -59,6 +74,8 @@ var needs: Needs
 var recipes: Recipes
 ## Placed machines (plain data).
 var machines: Machines
+## The base pieces and their sealed rooms (set by the crater); null before that.
+var base: BasePieces
 ## Equipment owned by the body; the player node is reused by every unit, so it survives death.
 var equipment: Equipment
 ## Visor lines shown when a piece is installed, by equipment id (the `equipment` block of toast_notes.json).
@@ -69,7 +86,7 @@ var jet_state: JetState = JetState.IDLE
 @onready var hud: PlayerHud = $Hud/PlayerHud
 ## The build menu; mining is ignored while it is open.
 @onready var build_menu: BuildMenu = $Hud/BuildMenu
-## The habitat terminal's log panel; mining is ignored while it is open.
+## The pod terminal's log panel; mining is ignored while it is open.
 var terminal_panel: TerminalPanel
 ## Terraform toast notes at top centre.
 var toasts: ToastStack
@@ -86,11 +103,17 @@ var _base_slots: int
 var _full_message: String
 var _incoming: Dictionary = {}
 var _terrain: Terrain
-var _habitat: Habitat
+var _pod: DropPod
 var _shelter_id: String
+var _pod_cfg: Dictionary
+var _no_room := Backpack.new(0, {})
 var _shelter_radius: float
 var _storage_prompt: String
-var _fabricator_prompt: String
+var _station_cfg: Dictionary
+var _base_cfg: Dictionary
+var _types: Dictionary
+var _grids_cfg: Dictionary
+var _food: Dictionary
 var _yaw: float = PI
 var _pitch: float = 0.0
 var _velocity_xz: Vector2 = Vector2.ZERO
@@ -113,12 +136,13 @@ var _jet_light: OmniLight3D
 
 ## Places the player in the airlock cradle facing the door and applies tuning. `terminal_logs` is the
 ## parsed terminal_logs.json.
-func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs: Dictionary) -> void:
+func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Dictionary) -> void:
 	_move = tuning["player"]
 	_mining = tuning["mining"]
 	_terrain = terrain
-	_habitat = habitat
-	position = habitat.spawn_position()
+	_pod = pod
+	_pod_cfg = tuning["pod"]
+	position = pod.spawn_position()
 	_head.position.y = _move["eye_height"]
 	_camera.fov = _move["fov"]
 	rotation.y = _yaw
@@ -144,11 +168,16 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	storage = Storage.new(tuning["storage"], types.keys())
 	machines.machine_added.connect(storage.on_machine_added)
 	machines.machine_removed.connect(storage.on_machine_removed)
-	var locker_at := habitat.locker_position()
-	storage.add_locker(Vector2(locker_at.x, locker_at.z))
+	var locker_at := pod.locker_position()
+	var locker: Backpack = storage.add_locker(Vector2(locker_at.x, locker_at.z), int(_pod_cfg["locker_slots"]))["box"]
+	for item: String in _pod_cfg["starter_kit"]:
+		locker.add(item, int(_pod_cfg["starter_kit"][item]))
 	_storage_prompt = tuning["storage"]["prompt_format"]
-	fabricator = Fabricator.new(tuning["fabricator"], backpack, storage.locker()["box"])
-	_fabricator_prompt = tuning["fabricator"]["prompt"]
+	_station_cfg = tuning["stations"]
+	_base_cfg = tuning["base"]
+	_types = types
+	_grids_cfg = tuning["grids"]
+	_food = tuning["food"]
 	refresh_available()
 	build_menu.setup(recipes, available, hud, types, tuning["recipes"]["tabs"], _on_inventory_closed)
 	build_menu.backpack_counts = carried
@@ -156,18 +185,27 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	terminal_panel = TerminalPanel.new()
 	inventory_panel = InventoryPanel.new()
 	transfer_screen = TransferScreen.new()
-	fabricator_screen = FabricatorScreen.new()
 	toasts = ToastStack.new()
-	for overlay: Control in [terminal_panel, inventory_panel, transfer_screen, fabricator_screen, toasts]:
+	var overlays: Array[Control] = [terminal_panel, inventory_panel, transfer_screen]
+	for screen: FabricatorScreen in station_screens.values():
+		overlays.append(screen)
+	overlays.append(toasts)
+	for overlay: Control in overlays:
 		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		$Hud.add_child(overlay)
 	terminal_panel.setup(terminal_logs, hud)
-	inventory_panel.setup(backpack, hud, types, _on_inventory_closed, equipment, recipes, available, is_indoors)
-	inventory_panel.craft_requested.connect(craft_equipment)
+	inventory_panel.setup(backpack, hud, types, _on_inventory_closed, equipment, recipes, available)
+	inventory_panel.equip_requested.connect(equip)
+	inventory_panel.unequip_requested.connect(unequip)
 	inventory_panel.drop_requested.connect(_on_drop_requested)
+	inventory_panel.foods = _food["foods"]
+	inventory_panel.eat_requested.connect(eat)
+	inventory_panel.usables = [_pod_cfg["kit_id"], _pod_cfg["canister_id"]]
+	inventory_panel.use_requested.connect(use_item)
 	transfer_screen.setup(backpack, hud, types, _full_message, tuning["storage"]["full_message"], _on_inventory_closed)
-	fabricator_screen.setup(fabricator, hud, types, available, pay, tuning["fabricator"], _on_inventory_closed)
+	for id: String in stations:
+		station_screens[id].setup(stations[id], hud, types, available, pay, _station_cfg[id], _on_inventory_closed)
 	item_icons = ItemIcons.new()
 	add_child(item_icons)
 	var icon_ids: Array[String] = []
@@ -179,7 +217,8 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	build_menu.use_icons(item_icons, tuning["grids"])
 	inventory_panel.use_icons(item_icons, tuning["grids"])
 	transfer_screen.use_icons(item_icons, tuning["grids"])
-	fabricator_screen.use_icons(item_icons, tuning["grids"])
+	for screen: FabricatorScreen in station_screens.values():
+		screen.use_icons(item_icons, tuning["grids"])
 	backpack.changed.connect(_on_backpack_changed)
 	toasts.setup(tuning["terraform"]["toast_seconds"], int(tuning["hud"]["toast_max_visible"]), tuning["hud"]["toast_max_width"])
 	hud.toasts = toasts
@@ -200,15 +239,198 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	capture_mouse()
 
 
-## True while the player stands inside the habitat dome.
+## True while the player stands inside the pod dome.
 func is_indoors() -> bool:
-	return _habitat.contains(Vector2(position.x, position.z))
+	return _pod.contains(Vector2(position.x, position.z))
 
 
-## True when the ground position `p` (x, z) is under the habitat dome or within `shelter.radius` of a built
-## outpost shelter: oxygen and warmth refill there and the storm is shut out.
+## A queue for station `id` from its `stations` block; a fabricator also makes every equipment piece, each locked
+## until its unlock percent.
+func _make_station(id: String, key: String) -> Fabricator:
+	var cfg: Dictionary = _station_cfg[id]
+	var overflow := func() -> Backpack: return _overflow_box(key)
+	if id != "fabricator":
+		return Fabricator.new(cfg, backpack, overflow)
+	cfg = cfg.duplicate()
+	var list: Array = cfg["recipes"].duplicate()
+	for piece: String in equipment.ids:
+		list.append({"id": piece, "cost": equipment.cost_of(piece), "seconds": equipment.craft_seconds, "units": 1})
+	cfg["recipes"] = list
+	var fab := Fabricator.new(cfg, backpack, overflow)
+	for piece: String in equipment.ids:
+		fab.unlocks[piece] = equipment.unlock_percent(piece)
+	fab.locked_format = equipment.locked_format
+	return fab
+
+
+## Sets up the placed station `entry` when base piece `entry` is one: a queue and screen, or a storage locker
+## unit; connect it to `BasePieces.piece_added`.
+func on_piece_added(entry: Dictionary) -> void:
+	var kind: String = BasePieces.STATION_KINDS.get(entry["id"], "")
+	if kind == "":
+		return
+	var key := BasePieces.station_key(entry)
+	entry["key"] = key
+	placed[key] = entry
+	if kind == "locker":
+		storage.add_station_locker(entry, _base_cfg["locker_label_text"])
+	elif kind == "queue":
+		_add_station(entry["id"], key)
+
+
+## Fits the fabricator in the pod's slot (what the fabricator kit does there): its queue, screen and model.
+func add_pod_fabricator() -> void:
+	if stations.has(POD_FABRICATOR):
+		return
+	_add_station("fabricator", POD_FABRICATOR)
+	fabricator = stations[POD_FABRICATOR]
+	fabricator_screen = station_screens[POD_FABRICATOR]
+	_pod.show_fabricator()
+
+
+## Uses one `type` from the backpack: the O₂ canister refills oxygen by `pod.canister_o2`, the fabricator kit fits
+## a fabricator in the pod's slot or on the sealed-room floor underfoot for free. Returns false, using nothing,
+## when it cannot be used here.
+func use_item(type: String) -> bool:
+	if backpack.count(type) <= 0:
+		return false
+	if type == _pod_cfg["canister_id"]:
+		needs.o2 = minf(needs.o2 + float(_pod_cfg["canister_o2"]), needs.o2_max)
+		hud.show_message(_pod_cfg["canister_message"])
+	elif type != _pod_cfg["kit_id"] or not _fit_kit():
+		return false
+	backpack.remove(type, 1)
+	return true
+
+
+func _fit_kit() -> bool:
+	var feet := Vector2(position.x, position.z)
+	if _pod.contains(feet):
+		if stations.has(POD_FABRICATOR):
+			hud.show_message(_pod_cfg["kit_taken_message"])
+			return false
+		add_pod_fabricator()
+		hud.show_message(_pod_cfg["kit_pod_message"])
+		return true
+	if base == null or not base.sealed_at(feet, position.y):
+		hud.show_message(_pod_cfg["kit_reason"])
+		return false
+	var spot := base.snap("fabricator", position, 0)
+	var reason := base.check(spot)
+	if reason != "":
+		hud.show_message(reason.to_upper())
+		return false
+	base.add(spot)
+	hud.show_message(_pod_cfg["kit_room_message"])
+	return true
+
+
+func _add_station(id: String, key: String) -> void:
+	stations[key] = _make_station(id, key)
+	var screen := FabricatorScreen.new()
+	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$Hud.add_child(screen)
+	$Hud.move_child(screen, toasts.get_index())
+	screen.setup(stations[key], hud, _types, available, pay, _station_cfg[id], _on_inventory_closed)
+	screen.use_icons(item_icons, _grids_cfg)
+	station_screens[key] = screen
+
+
+## The box of the storage unit nearest station `key` within `storage.pull_range`, where its finished parts go when
+## the backpack is full; a box with no slots when none is in range, so the station holds its output.
+func _overflow_box(key: String) -> Backpack:
+	var at := station_position(key)
+	var near := storage.in_range(Vector2(at.x, at.z), storage.pull_range)
+	return near[0]["box"] if not near.is_empty() else _no_room
+
+
+## Takes down the placed station `entry`: what its queued jobs were paid goes to the entry's `queued` (refunded
+## with it) and a locker's contents to its `spill`; connect it to `BasePieces.piece_removed`.
+func on_piece_removed(entry: Dictionary) -> void:
+	var key: String = entry.get("key", "")
+	if not placed.has(key):
+		return
+	placed.erase(key)
+	if stations.has(key):
+		var queued: Dictionary = entry.get_or_add("queued", {})
+		for job: Dictionary in stations[key].jobs:
+			for material: String in job["paid"]:
+				queued[material] = int(queued.get(material, 0)) + int(job["paid"][material])
+		station_screens[key].close()
+		station_screens[key].queue_free()
+		stations.erase(key)
+		station_screens.erase(key)
+		station_share.erase(key)
+	storage.on_machine_removed(entry)
+
+
+## Station id of station key `key` (the pod fabricator's key is its id).
+func kind_of(key: String) -> String:
+	return placed[key]["id"] if placed.has(key) else key
+
+
+## World position of the base of station `key`, placed or in the pod.
+func station_position(key: String) -> Vector3:
+	if placed.has(key):
+		return Vector3(placed[key]["x"], placed[key]["y"], placed[key]["z"])
+	return _pod.fabricator_position()
+
+
+## The nearest placed station whose kind is in `kinds` within `base.station_range` of the player, or empty.
+func _placed_at_hand(kinds: Array) -> Dictionary:
+	var feet := Vector2(position.x, position.z)
+	var best := float(_base_cfg.get("station_range", 0.0))
+	var found := {}
+	for entry: Dictionary in placed.values():
+		var distance := feet.distance_to(Vector2(entry["x"], entry["z"]))
+		if BasePieces.STATION_KINDS[entry["id"]] in kinds and distance <= best:
+			best = distance
+			found = entry
+	return found
+
+
+## The base entry of the nearest placed station of id `id`, or empty.
+func nearest_placed(id: String) -> Dictionary:
+	var feet := Vector2(position.x, position.z)
+	var found := {}
+	for entry: Dictionary in placed.values():
+		if entry["id"] == id and (found.is_empty() or feet.distance_to(Vector2(entry["x"], entry["z"])) \
+				< feet.distance_to(Vector2(found["x"], found["z"]))):
+			found = entry
+	return found
+
+
+## Opens the nearest placed station of id `id` (debug `--open`); false when none is placed.
+func open_placed(id: String) -> bool:
+	var found := nearest_placed(id)
+	if found.is_empty():
+		return false
+	refresh_available()
+	_use_placed(found)
+	return true
+
+
+func _use_placed(entry: Dictionary) -> void:
+	build_menu.set_open(false)
+	match BasePieces.STATION_KINDS[entry["id"]]:
+		"queue":
+			inventory_panel.set_open(false)
+			station_screens[entry["key"]].open()
+		"locker":
+			inventory_panel.set_open(false)
+			transfer_screen.open(storage.unit_of(entry))
+		"terminal":
+			inventory_panel.set_open(false)
+			terminal_panel.set_open(true)
+
+
+## True when the ground position `p` (x, z) is under the pod dome or within `shelter.radius` of a built
+## outpost shelter, or inside a sealed base room at the player's height: oxygen and warmth refill there and the
+## storm is shut out.
 func is_sheltered_at(p: Vector2) -> bool:
-	return _habitat.contains(p) or machines.in_field(_shelter_id, p, _shelter_radius)
+	return _pod.contains(p) or machines.in_field(_shelter_id, p, _shelter_radius) \
+		or (base != null and base.sealed_at(p, position.y))
 
 
 ## Recounts `available` for where the player stands.
@@ -223,23 +445,67 @@ func pay(cost: Dictionary) -> void:
 	refresh_available()
 
 
-## Crafts equipment `id` when it can be crafted: takes the cost (backpack first, then storage in range),
-## applies the piece and shows its install line. Returns false (and changes nothing) when it is owned, locked
-## or short of materials.
-func craft_equipment(id: String) -> bool:
-	refresh_available()
-	if not equipment.can_craft(id, hud.terraform_percent, available):
+## Equips piece `id` from the backpack: it leaves the backpack, takes effect and shows its install line. Returns
+## false (and changes nothing) when it is already equipped or not carried.
+func equip(id: String) -> bool:
+	if equipment.owns(id):
+		hud.show_message(equipment.owned_message)
 		return false
-	pay(equipment.cost_of(id))
-	equipment.grant(id)
-	_apply_equipment(id)
+	if backpack.remove(id, 1) < 1:
+		return false
+	grant_equipment(id)
 	hud.show_message(install_lines[id], equipment.install_seconds)
+	return true
+
+
+## Takes equipped piece `id` off into a free backpack slot. Refused with a message when the backpack has no room
+## for it or, for the cargo rack, while its extra slots hold anything.
+func unequip(id: String) -> bool:
+	if not equipment.owns(id):
+		return false
+	if id == "rack":
+		for i in range(_base_slots, backpack.slot_count()):
+			if backpack.slots[i]["type"] != "":
+				hud.show_message(equipment.rack_busy_message)
+				return false
+		backpack.set_slot_count(_base_slots)
+	if backpack.add(id, 1) < 1:
+		if id == "rack":
+			backpack.set_slot_count(_base_slots + equipment.rack_slots)
+		hud.show_message(_full_message)
+		return false
+	equipment.revoke(id)
+	if id == "tank":
+		needs.o2_max = Needs.MAX
+		needs.o2 = minf(needs.o2, needs.o2_max)
 	return true
 
 
 ## Shows the "backpack full" line on the visor.
 func show_backpack_full() -> void:
 	hud.show_message(_full_message)
+
+
+## Eats one `type` (a `food.foods` id) from the backpack, restoring `food.restore` hunger and showing the eat
+## message; refuses, with a message, when hunger is already full. Returns true when one was eaten.
+func eat(type: String) -> bool:
+	if not _food["foods"].has(type) or backpack.count(type) <= 0:
+		return false
+	if needs.hunger >= Needs.MAX:
+		hud.show_message(_food["not_hungry_message"])
+		return false
+	backpack.remove(type, 1)
+	needs.eat(float(_food["restore"]))
+	hud.show_message(_food["eaten_format"] % [str(_types[type]["label"]).to_upper(), int(_food["restore"])])
+	return true
+
+
+## The first `food.foods` id with one in the backpack, or "".
+func _carried_food() -> String:
+	for type: String in _food["foods"]:
+		if backpack.count(type) > 0:
+			return type
+	return ""
 
 
 ## Gives equipment `id` with no cost and no install line (debug and evidence captures).
@@ -299,7 +565,7 @@ func place(at: Vector2, yaw_deg: float, pitch_deg: float) -> void:
 	_grounded = true
 
 
-## Locks or unlocks all player input (movement, look, mining, building, the habitat panels) while a
+## Locks or unlocks all player input (movement, look, mining, building, the pod panels) while a
 ## unit's signal is lost; locking also closes the menus and drops a selected recipe.
 func set_input_locked(locked: bool) -> void:
 	set_physics_process(not locked)
@@ -307,14 +573,20 @@ func set_input_locked(locked: bool) -> void:
 	build_menu.set_process_unhandled_input(not locked)
 	inventory_panel.set_process_unhandled_input(not locked)
 	transfer_screen.set_process_unhandled_input(not locked)
-	fabricator_screen.set_process_unhandled_input(not locked)
+	if map_screen != null:
+		map_screen.set_process_unhandled_input(not locked)
+	for screen: FabricatorScreen in station_screens.values():
+		screen.set_process_unhandled_input(not locked)
 	if locked:
 		transfer_screen.close()
-		fabricator_screen.close()
+		for screen: FabricatorScreen in station_screens.values():
+			screen.close()
 		build_menu.set_open(false)
 		build_menu.selected_recipe = ""
 		terminal_panel.set_open(false)
 		inventory_panel.set_open(false)
+		if map_screen != null:
+			map_screen.set_open(false)
 		hud.refuel_prompt = false
 		hud.storage_prompt = ""
 		hud.terminal_prompt = false
@@ -322,7 +594,9 @@ func set_input_locked(locked: bool) -> void:
 
 ## A new unit: back in the airlock cradle facing the door with full needs and input unlocked.
 func wake(at: Vector2 = Vector2.INF) -> void:
-	position = _habitat.spawn_position() if not at.is_finite() else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
+	position = _pod.spawn_position() if not at.is_finite() else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
+	if at.is_finite() and base != null:
+		position.y = maxf(position.y, base.floor_top(at))
 	_yaw = PI
 	_pitch = 0.0
 	rotation.y = _yaw
@@ -348,18 +622,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"interact") and captured and _dispenser_distance() <= needs.dispenser_range:
 		needs.refuel()
 		refuelled.emit()
-	elif event.is_action_pressed(&"interact") and captured and _terminal_distance() <= _terminal_range:
-		build_menu.set_open(false)
-		inventory_panel.set_open(false)
-		terminal_panel.set_open(true)
 	elif event.is_action_pressed(&"interact") and captured and not _storage_at_hand().is_empty():
 		build_menu.set_open(false)
 		inventory_panel.set_open(false)
 		transfer_screen.open(_storage_at_hand())
-	elif event.is_action_pressed(&"interact") and captured and _fabricator_distance() <= fabricator.interact_range:
+	elif event.is_action_pressed(&"interact") and captured and _station_at_hand() != "":
 		build_menu.set_open(false)
 		inventory_panel.set_open(false)
-		fabricator_screen.open()
+		station_screens[_station_at_hand()].open()
+	elif event.is_action_pressed(&"interact") and captured and not inventory_panel.is_open and not terminal_panel.is_open \
+			and not _placed_at_hand(["terminal"]).is_empty():
+		_use_placed(_placed_at_hand(["terminal"]))
+	elif event.is_action_pressed(&"interact") and captured and needs.hunger < Needs.MAX and _carried_food() != "":
+		eat(_carried_food())
 	elif event is InputEventMouseButton and event.pressed and not captured:
 		capture_mouse()
 		_ignore_mine_until_release = true
@@ -372,9 +647,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_head.rotation.x = _pitch
 
 
-## Runs the fabricator's queue every frame, whether or not the player is near it or able to act.
+## Runs every station's queue every frame, whether or not the player is near it or able to act.
 func _process(delta: float) -> void:
-	fabricator.update(delta)
+	for id: String in stations:
+		stations[id].update(delta * station_share.get(id, 1.0))
+
+
+## True while any station's screen is open.
+func station_open() -> bool:
+	return station_screens.values().any(func(screen: FabricatorScreen) -> bool: return screen.is_open)
 
 
 func _physics_process(delta: float) -> void:
@@ -392,7 +673,7 @@ func _physics_process(delta: float) -> void:
 		_velocity_y = _move["jump_speed"]
 		_grounded = false
 	if inventory_panel.is_open and (build_menu.is_open or terminal_panel.is_open or transfer_screen.is_open \
-			or fabricator_screen.is_open):
+			or station_open()):
 		inventory_panel.yield_to_other()
 	_update_jetpack(delta, captured)
 	_show_jet(jet_state == JetState.THRUSTING)
@@ -402,16 +683,26 @@ func _physics_process(delta: float) -> void:
 	_update_foot_dust(captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
 	var feet := Vector2(position.x, position.z)
 	refresh_available()
-	needs.update(delta, is_sheltered_at(feet), captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
-		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
+	var room: Dictionary = base.room_at(feet, position.y) if base != null else {}
+	var in_room: bool = not room.is_empty() and room["status"] == Rooms.Status.SEALED
+	hud.room_status = base.status_text(room) if not room.is_empty() else ""
+	hud.room_sealed = in_room
+	needs.room_share = float(room.get("share", 1.0)) if in_room else 1.0
+	needs.update(delta, is_sheltered_at(feet) and not in_room, captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
+		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius), in_room)
+	if needs.hunger < float(_food["auto_below"]) and _carried_food() != "":
+		eat(_carried_food())
 	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
-	var to_dispenser := _habitat.dispenser_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
-	hud.terminal_prompt = _terminal_distance() <= _terminal_range and not terminal_panel.is_open
+	var to_dispenser := _pod.refuel_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
+	hud.terminal_prompt = false
 	var at_hand := _storage_at_hand()
 	hud.storage_prompt = _storage_prompt % str(at_hand["label"]).to_upper() \
 		if not at_hand.is_empty() and not transfer_screen.is_open else ""
-	if at_hand.is_empty() and _fabricator_distance() <= fabricator.interact_range and not fabricator_screen.is_open:
-		hud.storage_prompt = _fabricator_prompt
+	var station := _station_at_hand()
+	if at_hand.is_empty() and station != "" and not station_screens[station].is_open:
+		hud.storage_prompt = _station_cfg[kind_of(station)]["prompt"]
+	if hud.storage_prompt == "" and not _placed_at_hand(["terminal"]).is_empty():
+		hud.terminal_prompt = not terminal_panel.is_open
 	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
 		and to_dispenser.normalized().dot(-_camera.global_basis.z) >= DISPENSER_AIM_DOT
 
@@ -421,21 +712,24 @@ func _storage_at_hand() -> Dictionary:
 	return storage.nearest(Vector2(position.x, position.z), storage.interact_range)
 
 
-## Horizontal distance to the log terminal.
-func _terminal_distance() -> float:
-	var at := _habitat.terminal_position()
-	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
 
-
-## Horizontal distance to the fabricator.
-func _fabricator_distance() -> float:
-	var at := _habitat.fabricator_position()
-	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
+## Id of the nearest station within its interact range, or "" for none.
+func _station_at_hand() -> String:
+	var feet := Vector2(position.x, position.z)
+	var best := INF
+	var found := ""
+	for id: String in stations:
+		var at := station_position(id)
+		var distance := feet.distance_to(Vector2(at.x, at.z))
+		if distance <= stations[id].interact_range and distance < best:
+			best = distance
+			found = id
+	return found
 
 
 ## Horizontal distance to the nutrient dispenser.
 func _dispenser_distance() -> float:
-	var at := _habitat.dispenser_position()
+	var at := _pod.refuel_position()
 	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
 
 
@@ -477,8 +771,10 @@ func _resolve_shelters(to: Vector2, from: Vector2, radius: float) -> Vector2:
 
 func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
 	var radius: float = _move["body_radius"]
-	to = _habitat.resolve(to, from, radius)
+	to = _pod.resolve(to, from, radius)
 	to = _resolve_shelters(to, from, radius)
+	if base != null:
+		to = base.resolve(to, from, radius, position.y)
 	for node in get_tree().get_nodes_in_group(&"deposits"):
 		var deposit := node as Deposit
 		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
@@ -506,6 +802,8 @@ func _can_step(from: Vector2, to: Vector2) -> bool:
 
 func _move_vertical(delta: float) -> void:
 	var ground := _terrain.height_at(position.x, position.z)
+	if base != null:
+		ground = maxf(ground, base.ground_at(Vector2(position.x, position.z), position.y, float(_move["step_height"])))
 	if _grounded and position.y - ground > float(_move["step_height"]):
 		_grounded = false
 	if _grounded:
@@ -632,7 +930,7 @@ func _show_jet(on: bool) -> void:
 		flame.emitting = on
 
 
-## Dust rises at the feet while walking on open ground (not under the habitat or a shelter); sprinting
+## Dust rises at the feet while walking on open ground (not under the pod or a shelter); sprinting
 ## runs it `sprint_scale` times faster, so it kicks up more.
 func _update_foot_dust(sprinting: bool) -> void:
 	var cfg: Dictionary = _fx["foot_dust"]

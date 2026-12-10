@@ -26,6 +26,8 @@ const SELECT_FILL := Color(1.0, 0.6, 0.24, 0.22)
 const TILE_FILL := Color(1.0, 1.0, 1.0, 0.07)
 const EMPTY_FILL := Color(1.0, 1.0, 1.0, 0.025)
 const BAR_BACK := Color(0.0, 0.0, 0.0, 0.5)
+const CLOSE_TEXT := "E / Esc close"
+const FOOTER_TEXT := "Click move stack    Shift-click move all of it    Enter all into storage"
 
 ## True while the screen is showing.
 var is_open: bool = false
@@ -121,6 +123,14 @@ func _update_rect() -> void:
 		if _tile <= _min_tile or (panel.x <= area.size.x and panel.y <= area.size.y):
 			break
 		_tile = maxf(_tile - 2.0, _min_tile)
+	# A small store (the pod's 8-slot locker) leaves the grids narrower than the header and footer text.
+	var font := ThemeDB.fallback_font
+	var store_header := "%s  %d/%d" % [str(unit["label"]).to_upper(), _box().slot_count(), _box().slot_count()]
+	var header_end := PAD + _columns[0] * (_tile + TILE_GAP) - TILE_GAP + GAP \
+		+ font.get_string_size(store_header, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x + GAP \
+		+ font.get_string_size(CLOSE_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x + PAD
+	var footer_end := 2.0 * PAD + font.get_string_size(FOOTER_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x
+	panel.x = minf(maxf(panel.x, maxf(header_end, footer_end)), area.size.x)
 	_rect = PlayerHud.place_screen(area, panel)
 	_hud.build_menu_rect = _rect
 
@@ -212,7 +222,7 @@ func _draw() -> void:
 		NAME_SIZE), PlayerHud.INK, NAME_SIZE)
 	PlayerHud.draw_label(self, font, Vector2(store_x, _rect.position.y + 25.0),
 		"%s  %d/%d" % [str(unit["label"]).to_upper(), used, box.slot_count()], PlayerHud.INK, NAME_SIZE)
-	PlayerHud.draw_label(self, font, _rect.position + Vector2(PAD, 24.0), "E / Esc close", GREY, SMALL_SIZE,
+	PlayerHud.draw_label(self, font, _rect.position + Vector2(PAD, 24.0), CLOSE_TEXT, GREY, SMALL_SIZE,
 		HORIZONTAL_ALIGNMENT_RIGHT, _rect.size.x - 2.0 * PAD)
 	_hud.draw_vitals(self, font, Rect2(_rect.position.x + PAD, _rect.position.y + HEADER_HEIGHT - 6.0,
 		_rect.size.x - 2.0 * PAD, PlayerHud.VITALS_ROW))
@@ -230,7 +240,7 @@ func _draw() -> void:
 		PlayerHud.draw_label(self, font, Vector2(_cell(_hover.x, 0).position.x, name_y), text,
 			GREY if type == "" else PlayerHud.INK, NAME_SIZE)
 	PlayerHud.draw_label(self, font, Vector2(_rect.position.x + PAD, _rect.end.y - 10.0),
-		PlayerHud.fit_text(font, "Click move stack    Shift-click move all of it    Enter all into storage",
+		PlayerHud.fit_text(font, FOOTER_TEXT,
 		_rect.size.x - 2.0 * PAD, SMALL_SIZE), GREY, SMALL_SIZE)
 
 
@@ -247,6 +257,7 @@ func _draw_slot(font: Font, side: int, i: int, box: Backpack) -> void:
 		return
 	if _icons != null:
 		_icons.draw_icon(self, type, cell.grow(-4.0))
+		_icons.draw_tier(self, type, cell.grow(-4.0))
 	var limit := maxi(box.limit_of(type), 1)
 	var bar := Rect2(cell.position.x + 3.0, cell.end.y - BAR_HEIGHT - 2.0, cell.size.x - 6.0, BAR_HEIGHT)
 	draw_rect(bar, BAR_BACK)

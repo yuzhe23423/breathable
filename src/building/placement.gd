@@ -11,7 +11,8 @@ extends Node3D
 ## boost. Placed machines are plain data in `Machines`; this node builds a `Machine` node for every entry that is
 ## added and frees it when the entry is removed.
 ## With no recipe selected, aiming at a built machine within the `deconstruct` reach shows the hold prompt; holding X
-## for `hold_seconds` removes it and refunds its cost (see `deconstruct`).
+## for `hold_seconds` removes it and refunds its cost (see `deconstruct`). Base pieces (`BasePieces`) snap to the base
+## grid instead, give no terraform boost and are deconstructed the same way.
 ##
 ## Implements: design/game-brief.md (Features items 4, 31, First minute); design/gdd/inventory-crafting.md (Core Rule 10).
 
@@ -28,12 +29,15 @@ const DECONSTRUCT_KEYS := ["hold_seconds", "reach", "aim_height", "prompt_format
 var growth: Dictionary
 ## Age in seconds given to machines added while it is set (debug `--patch_age`).
 var start_age: float = 0.0
-## Quarter turns the ghost, and the next machine placed, is turned (0-3).
+## Quarter turns the ghost, and the next machine placed, is turned (0-3). For a wall-like base piece an odd
+## count puts it on an edge running along z.
 var turns: int = 0
+## The base pieces; base piece recipes snap to its grid instead of the machine grid.
+var base: BasePieces
 
 var _player: Player
 var _terrain: Terrain
-var _habitat: Habitat
+var _pod: DropPod
 var _cfg: Dictionary
 var _machines: Machines
 var _menu: BuildMenu
@@ -47,6 +51,7 @@ var _shown_id: String = ""
 var _spot := Vector2.ZERO
 var _reason: String = ""
 var _node: ResourceNode = null
+var _piece: Dictionary = {}
 var _dc: Dictionary
 var _target: Dictionary = {}
 var _hold: float = 0.0
@@ -54,13 +59,13 @@ var _hold: float = 0.0
 
 ## Wires the placement to the player's data and the world. `cfg` is the `placement` tuning block and
 ## `deconstruct` the `deconstruct` block.
-func setup(player: Player, terrain: Terrain, habitat: Habitat, terraform: Terraform, cfg: Dictionary,
+func setup(player: Player, terrain: Terrain, pod: DropPod, terraform: Terraform, cfg: Dictionary,
 		deconstruct_cfg: Dictionary) -> void:
 	_dc = deconstruct_cfg
 	_player = player
 	_terraform = terraform
 	_terrain = terrain
-	_habitat = habitat
+	_pod = pod
 	_cfg = cfg
 	_machines = player.machines
 	_menu = player.build_menu
@@ -141,12 +146,20 @@ func _process(delta: float) -> void:
 	var label := _player.recipes.label_of(id)
 	if _player.is_indoors():
 		_ghost.visible = false
-		_reason = "can't build inside the habitat — step outside"
+		_reason = "can't build inside the pod — step outside"
 		_show_note(label)
 		return
 	if not hit.is_finite():
 		_ghost.visible = false
 		_reason = "not aimed at the ground"
+		_show_note(label)
+		return
+	_piece = {}
+	if base != null and BasePieces.is_piece(id):
+		_piece = base.snap(id, hit, turns)
+		_spot = Vector2(_piece["x"], _piece["z"])
+		_reason = _check_piece(origin.distance_to(hit))
+		_show_ghost(id)
 		_show_note(label)
 		return
 	var grid: float = _cfg["grid"]
@@ -170,20 +183,27 @@ func _show_ghost(id: String) -> void:
 			_ghost_models[_shown_id].visible = false
 		if not _ghost_models.has(id):
 			var model := MachineModels.build(id, _ghost_material)
-			var pad := MeshInstance3D.new()
-			var plate := BoxMesh.new()
-			plate.size = Vector3(_machines.size_of(id), PAD_HEIGHT, _machines.size_of(id))
-			pad.mesh = plate
-			pad.material_override = _ghost_material
-			pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			model.add_child(pad)
 			_ghost.add_child(model)
 			_ghost_models[id] = model
+			if BasePieces.is_piece(id):
+				model.scale = base.model_scale(id)
+			else:
+				var pad := MeshInstance3D.new()
+				var plate := BoxMesh.new()
+				plate.size = Vector3(_machines.size_of(id), PAD_HEIGHT, _machines.size_of(id))
+				pad.mesh = plate
+				pad.material_override = _ghost_material
+				pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				model.add_child(pad)
 		_ghost_models[id].visible = true
 		_shown_id = id
 	_ghost_material.albedo_color = GHOST_VALID if _reason == "" else GHOST_INVALID
-	_ghost.position = Vector3(_spot.x, _terrain.height_at(_spot.x, _spot.y), _spot.y)
-	_ghost.rotation.y = turns * PI * 0.5
+	if _piece.is_empty():
+		_ghost.position = Vector3(_spot.x, _terrain.height_at(_spot.x, _spot.y), _spot.y)
+		_ghost.rotation.y = turns * PI * 0.5
+	else:
+		_ghost.position = Vector3(_piece["x"], _piece["y"], _piece["z"])
+		_ghost.rotation.y = BasePieces.yaw_of(_piece)
 	_ghost.visible = true
 
 
@@ -232,8 +252,8 @@ func _check(id: String, distance: float) -> String:
 			high = maxf(high, h)
 	if _node == null and high - low > float(_cfg["max_slope_spread"]):
 		return "too steep — find flatter ground"
-	if _habitat.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
-		return "inside the habitat — build outside"
+	if _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
+		return "inside the pod — build outside"
 	if _machines.overlaps(id, _spot):
 		return "overlaps another machine"
 	for node in get_tree().get_nodes_in_group(&"deposits"):
@@ -247,8 +267,39 @@ func _check(id: String, distance: float) -> String:
 	return _menu.reason(id, -1.0)
 
 
+## Why the base piece in `_piece` cannot go there, or "" when it can: the base rules, then (for a foundation) the
+## pod, machines and deposits on its cell, then the build menu's lock and cost.
+func _check_piece(distance: float) -> String:
+	if distance > float(_cfg["reach"]):
+		return "too far — step closer"
+	var reason := base.check(_piece)
+	if reason != "":
+		return reason
+	if BasePieces.ROLES[_piece["id"]] == "foundation":
+		var half := base.grid * 0.5
+		if _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
+			return "inside the pod — build outside"
+		for entry: Dictionary in _machines.list:
+			var reach := half + _machines.size_of(entry["id"]) * 0.5
+			if absf(_spot.x - float(entry["x"])) < reach and absf(_spot.y - float(entry["z"])) < reach:
+				return "overlaps another machine"
+		for node in get_tree().get_nodes_in_group(&"deposits"):
+			var deposit := node as Deposit
+			var at := Vector2(deposit.global_position.x, deposit.global_position.z)
+			var nearest := Vector2(clampf(at.x, _spot.x - half, _spot.x + half), clampf(at.y, _spot.y - half, _spot.y + half))
+			if nearest.distance_to(at) < deposit.collide_radius:
+				return "overlaps a deposit"
+	return _menu.reason(_piece["id"], -1.0)
+
+
 func _place(id: String) -> void:
 	if _reason != "":
+		return
+	if not _piece.is_empty():
+		_player.pay(_player.recipes.cost_of(id))
+		_player.recipes.add_built(id)
+		base.add(_piece)
+		_hud.show_message("%s built" % _player.recipes.label_of(id))
 		return
 	_player.pay(_player.recipes.cost_of(id))
 	_player.recipes.add_built(id)
@@ -263,7 +314,7 @@ func _update_deconstruct(delta: float) -> void:
 	var target := {}
 	if delta >= 0.0 and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _player.is_processing_unhandled_input() \
 			and not (_menu.is_open or _player.terminal_panel.is_open or _player.transfer_screen.is_open \
-			or _player.inventory_panel.is_open or _player.fabricator_screen.is_open):
+			or _player.inventory_panel.is_open or _player.station_open()):
 		target = aimed_machine()
 	if not is_same(target, _target):
 		_target = target
@@ -304,18 +355,34 @@ func aimed_machine() -> Dictionary:
 		if distance <= best:
 			best = distance
 			found = entry
+	if base != null:
+		var piece := base.aimed(origin, aim, best)
+		if not piece.is_empty():
+			found = piece
 	return found
 
 
 ## Removes machine `entry` and refunds its full recipe cost (what the next copy would cost once it is gone): into
 ## the backpack first, then storage in pull range of the player, nearest first, and what is left, with anything
 ## the machine held (a crate's contents, a Sabatier plant's store), as a small cache where it stood. The terraform
-## boost its placing gave is taken back.
+## boost its placing gave is taken back. A placed station also refunds what its queued jobs were paid, and a
+## storage locker's contents drop with the cache.
 func deconstruct(entry: Dictionary) -> void:
 	var id: String = entry["id"]
-	_machines.remove(entry)
+	var piece := BasePieces.is_piece(id)
+	if piece:
+		var refusal := base.remove_reason(entry, _machines)
+		if refusal != "":
+			_hud.show_message(refusal)
+			return
+		base.remove(entry)
+	else:
+		_machines.remove(entry)
 	_player.recipes.remove_built(id)
-	var refund := _player.recipes.cost_of(id)
+	var refund := _player.recipes.cost_of(id).duplicate()
+	var queued: Dictionary = entry.get("queued", {})
+	for material: String in queued:
+		refund[material] = int(refund.get(material, 0)) + int(queued[material])
 	var left: Dictionary = entry.get("spill", {}).duplicate()
 	var near := _player.storage.in_range(Vector2(_player.position.x, _player.position.z), _player.storage.pull_range)
 	for material: String in refund:
@@ -327,8 +394,9 @@ func deconstruct(entry: Dictionary) -> void:
 		if rest > 0:
 			left[material] = int(left.get(material, 0)) + rest
 	if not left.is_empty():
-		_player.stack_dropped.emit(Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]), entry["z"]), left)
+		var ground := float(entry["y"]) if piece else _terrain.height_at(entry["x"], entry["z"])
+		_player.stack_dropped.emit(Vector3(entry["x"], ground, entry["z"]), left)
 	_player.refresh_available()
-	if id != _player.storage.crate_recipe:
+	if id != _player.storage.crate_recipe and not piece:
 		_terraform.add(-float(_cfg["terraform_boost"]))
 	_hud.show_message(str(_dc["done_format"]) % _player.recipes.label_of(id))

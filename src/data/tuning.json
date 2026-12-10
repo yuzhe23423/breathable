@@ -25,7 +25,7 @@
     "o2_drain": 1.8,
     "o2_sprint_mult": 1.5,
     "o2_hungry_mult": 1.6,
-    "o2_refill_hab": 30.0,
+    "o2_refill_pod": 30.0,
     "hunger_drain": 0.17,
     "o2_low_threshold": 25.0,
     "dispenser_range": 2.0,
@@ -34,7 +34,7 @@
     "heater_refill": 15.0,
     "heater_radius": 8.0,
     "stage_relief": 0.15,
-    "warmth_refill_hab": 15.0
+    "warmth_refill_pod": 15.0
   },
   "day": {
     "day_seconds": 180.0,
@@ -57,6 +57,28 @@
       { "name": "Deimos", "radius": 4.0, "stretch": [1.1, 0.95, 1.0], "lumpiness": 0.15, "color": "#857868", "laps": 1.0, "peak_time": 0.03, "heading_deg": 255.0, "peak_deg": 24.0 }
     ],
     "lamp": { "energy": 2.2, "range": 40.0, "angle_deg": 30.0, "attenuation": 0.8, "color": "#fff1dc", "tilt_deg": -6.0, "offset": [0.2, -0.2, 0.0] }
+  },
+  "pod": {
+    "radius": 2.5,
+    "height": 2.6,
+    "door_half_width": 0.9,
+    "door_height": 2.1,
+    "cradle_z": -1.2,
+    "ramp_length": 1.6,
+    "scorch_radius": 5.5,
+    "locker_slots": 8,
+    "starter_kit": { "fabricator_kit": 1, "iron_plate": 6, "glass_panel": 4, "nutrient_pack": 4, "o2_canister": 1 },
+    "stencil_format": "UNIT %02d",
+    "manifest_text": "MANIFEST\nUNITS 01\u201312",
+    "refuel_text": "REFUEL",
+    "kit_id": "fabricator_kit",
+    "canister_id": "o2_canister",
+    "canister_o2": 100.0,
+    "canister_message": "O\u2082 REFILLED",
+    "kit_pod_message": "FABRICATOR FITTED IN THE POD",
+    "kit_room_message": "FABRICATOR SET UP",
+    "kit_reason": "FIT THE KIT IN THE POD OR A SEALED ROOM",
+    "kit_taken_message": "THE POD FABRICATOR IS ALREADY FITTED"
   },
   "death": {
     "signal_lost_seconds": 2.8,
@@ -111,14 +133,18 @@
   },
   "deposits": {
     "types": {
-      "ice": { "label": "Ice", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#bfe3f2", "accent": "#eef6ff" },
-      "iron": { "label": "Iron", "units": 3, "radius": 1.1, "collide_radius": 0.9, "height": 0.7, "color": "#b5502c", "accent": "#ff6a28" },
-      "rock": { "label": "Rock", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.6, "color": "#7d736c", "accent": "#4f4640" },
-      "sulfur": { "label": "Sulfur", "units": 3, "radius": 0.9, "collide_radius": 0.6, "height": 0.6, "color": "#ecd13c", "accent": "#d9cfb8" },
-      "deep_ice": { "label": "Glacier ice", "units": 3, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#1f5bd8", "accent": "#3a2e28", "cap_only": true }
+      "ice": { "tier": 0, "label": "Ice", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#bfe3f2", "accent": "#eef6ff" },
+      "iron": { "tier": 0, "label": "Iron", "units": 3, "radius": 1.1, "collide_radius": 0.9, "height": 0.7, "color": "#b5502c", "accent": "#ff6a28" },
+      "rock": { "tier": 0, "label": "Rock", "units": 4, "radius": 1.0, "collide_radius": 0.8, "height": 0.6, "color": "#7d736c", "accent": "#4f4640" },
+      "sulfur": { "tier": 0, "label": "Sulfur", "units": 3, "radius": 0.9, "collide_radius": 0.6, "height": 0.6, "color": "#ecd13c", "accent": "#d9cfb8" },
+      "deep_ice": { "tier": 0, "label": "Glacier ice", "units": 3, "radius": 1.0, "collide_radius": 0.8, "height": 0.9, "color": "#1f5bd8", "accent": "#3a2e28", "cap_only": true },
+      "silica_sand": { "tier": 0, "label": "Silica sand", "units": 4, "radius": 1.1, "collide_radius": 0.8, "height": 0.4, "color": "#e3cfa2", "accent": "#f6ecd2" },
+      "al_ore": { "tier": 0, "label": "Aluminium ore", "units": 3, "radius": 1.0, "collide_radius": 0.8, "height": 0.7, "color": "#a59eba", "accent": "#e6e2f2" },
+      "perchlorate": { "tier": 0, "label": "Perchlorate", "units": 3, "radius": 1.0, "collide_radius": 0.6, "height": 0.3, "color": "#f0cdd6", "accent": "#fbf6f4" }
     },
     "min_spacing": 4.0,
     "respawn_seconds": 75.0,
+    "after_nodes_seed_offset": 3400,
     "nodes": {
       "type": "deep_ice", "label": "Glacier ice node", "counts": { "north": 3, "west": 2, "south": 0 }, "captions": 2,
       "seconds_per_unit": 6.0,
@@ -126,7 +152,7 @@
       "dome_radius": 3.2, "dome_height": 2.0, "sink": 0.35, "pick_radius": 2.9, "collide_radius": 3.0, "center_height": 1.0,
       "color": "#5fb4ff", "apron_color": "#8a7766", "glow": 1.4, "light_energy": 1.5, "light_range": 9.0, "shards": 5
     },
-    "ring": { "name": "habitat ring", "x": 0.0, "z": 0.0, "inner_radius": 14.0, "radius": 28.0 },
+    "ring": { "name": "pod ring", "x": 0.0, "z": 0.0, "inner_radius": 14.0, "radius": 28.0 },
     "fixed": [
       { "type": "ice", "x": 2.0, "z": 17.0 },
       { "type": "iron", "x": -6.5, "z": 22.0 },
@@ -141,7 +167,10 @@
       { "name": "north cap iron", "type": "iron", "x": 30.0, "z": -212.0, "radius": 12.0, "count": 5 },
       { "name": "north cap deep ice", "type": "deep_ice", "x": -10.0, "z": -262.0, "radius": 16.0, "count": 6, "respawn_seconds": 120.0 },
       { "name": "west cap deep ice", "type": "deep_ice", "x": -236.0, "z": -10.0, "radius": 14.0, "count": 4, "respawn_seconds": 120.0 },
-      {"name": "amazonis iron", "type": "iron", "x": 8.0, "z": 248.0, "radius": 20.0, "count": 10}
+      {"name": "amazonis iron", "type": "iron", "x": 8.0, "z": 248.0, "radius": 20.0, "count": 10},
+      { "name": "amazonis silica dunes", "type": "silica_sand", "x": -32.0, "z": 214.0, "radius": 16.0, "count": 8, "after_nodes": true },
+      { "name": "phlegra anorthosite", "type": "al_ore", "x": -182.0, "z": 8.0, "radius": 12.0, "count": 6, "after_nodes": true },
+      { "name": "ice basin salts", "type": "perchlorate", "x": -55.0, "z": 48.0, "radius": 8.0, "count": 5, "after_nodes": true }
     ]
   },
   "recipes": {
@@ -149,10 +178,18 @@
     "tabs": [
       {"label": "Life support", "ids": ["o2gen", "heater", "shelter"]},
       {"label": "Terraform", "ids": ["melter", "mirror", "greenhouse", "processor", "seeder", "nursery"]},
-      {"label": "Industry", "ids": ["power", "sabatier"]},
-      {"label": "Storage", "ids": ["crate"]}
+      {"label": "Industry", "ids": ["co2x", "solar", "battery", "pole", "power", "sabatier"]},
+      {"label": "Storage", "ids": ["crate"]},
+      {"label": "Base", "ids": ["foundation", "wall", "window_wall", "roof", "airlock", "cradle"]},
+      {"label": "Stations", "ids": ["fabricator", "storage_locker", "terminal", "smelter", "assembler", "printer", "bioreactor"]}
     ],
     "where_found": {
+      "fabricator_kit": "Drop pod supply locker (first unit only)",
+      "o2_canister": "Drop pod supply locker (first unit only)",
+      "boots": "made at the fabricator",
+      "tank": "made at the fabricator",
+      "jetpack": "made at the fabricator",
+      "rack": "made at the fabricator",
       "ice": "blue-white outcrops",
       "iron": "rust-brown boulders",
       "rock": "dark basalt flats",
@@ -161,28 +198,84 @@
       "methalox": "made by a Sabatier plant",
       "iron_plate": "made at the fabricator",
       "glass_panel": "made at the fabricator",
-      "sulfur_concrete": "made at the fabricator"
+      "sulfur_concrete": "made at the fabricator",
+      "silica_sand": "pale dune mounds in Amazonis Planitia, south of the crater",
+      "al_ore": "pale lavender-grey boulders in the Phlegra Montes, west of the crater",
+      "perchlorate": "white-pink salt crusts at the edge of the crater ice basin",
+      "co2": "made by a CO₂ extractor",
+      "biomass": "grown in a greenhouse",
+      "brick": "made at the smelter or the fabricator",
+      "al_sheet": "made at the smelter",
+      "wire": "made at the fabricator",
+      "polymer": "made at the assembler",
+      "circuit": "made at the assembler",
+      "seal": "made at the assembler",
+      "motor": "made at the assembler",
+      "solar_cell": "made at the assembler",
+      "ptank": "made at the assembler",
+      "reactor": "made at the assembler",
+      "nozzle": "made at the assembler",
+      "nutrient_pack": "packed in the drop pod",
+      "paste": "printed at the nutrient printer"
     },
     "list": [
       { "id": "o2gen", "footprint": 1, "label": "Oxygen generator", "unlock_percent": 0, "cost": { "ice": 3, "iron": 2 } },
       { "id": "heater", "footprint": 1, "label": "Heater", "unlock_percent": 0, "cost": { "iron": 4, "rock": 3 } },
       { "id": "melter", "footprint": 2, "label": "Ice melter", "unlock_percent": 5, "cost": { "ice": 4, "iron": 3, "rock": 3 } },
-      { "id": "mirror", "footprint": 2, "label": "Solar mirror", "unlock_percent": 12, "cost": { "iron": 3, "rock": 4 } },
+      { "id": "mirror", "footprint": 2, "label": "Solar mirror", "unlock_percent": 12, "cost": { "solar_cell": 1, "iron": 3, "rock": 4 } },
       { "id": "greenhouse", "footprint": 3, "label": "Greenhouse", "unlock_percent": 20, "cost": { "glass_panel": 2, "rock": 2, "ice": 2, "iron": 3 } },
-      { "id": "processor", "footprint": 2, "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "iron_plate": 2, "sulfur": 4, "iron": 2, "ice": 4, "rock": 3 } },
-      { "id": "seeder", "footprint": 1, "label": "Microbe seeder", "unlock_percent": 55, "cost": { "ice": 4, "rock": 3, "sulfur": 1 } },
+      { "id": "processor", "footprint": 2, "label": "Atmosphere processor", "unlock_percent": 40, "cost": { "motor": 1, "iron_plate": 2, "sulfur": 4, "iron": 2, "ice": 4, "rock": 3 } },
+      { "id": "seeder", "footprint": 1, "label": "Microbe seeder", "unlock_percent": 55, "cost": { "circuit": 1, "ice": 4, "rock": 3, "sulfur": 1 } },
       { "id": "nursery", "footprint": 2, "label": "Tree nursery", "unlock_percent": 70, "cost": { "ice": 5, "rock": 5, "iron": 2 } },
-      { "id": "power", "footprint": 2, "label": "Power unit", "unlock_percent": 55, "cost": { "iron_plate": 3, "iron": 4, "deep_ice": 4, "sulfur": 3 } },
-      { "id": "sabatier", "footprint": 4, "label": "Sabatier plant", "unlock_percent": 60, "on_node": true, "cost": { "iron_plate": 3, "iron": 2, "deep_ice": 6, "sulfur": 2 } },
+      { "id": "solar", "footprint": 1.5, "label": "Solar panel", "unlock_percent": 10, "cost": { "solar_cell": 2, "al_sheet": 1 } },
+      { "id": "battery", "footprint": 1, "label": "Battery bank", "unlock_percent": 10, "cost": { "ptank": 1, "wire": 2, "sulfur": 1 } },
+      { "id": "pole", "footprint": 0.5, "label": "Power pole", "unlock_percent": 0, "cost": { "iron_plate": 1, "wire": 1 } },
+      { "id": "power", "footprint": 2, "label": "Fission reactor", "unlock_percent": 55, "cost": { "reactor": 1, "iron_plate": 4, "sulfur_concrete": 2 } },
+      { "id": "sabatier", "footprint": 4, "label": "Sabatier plant", "unlock_percent": 60, "on_node": true, "cost": { "ptank": 2, "motor": 1, "deep_ice": 2 } },
+      { "id": "co2x", "footprint": 1, "label": "CO₂ extractor", "unlock_percent": 10, "cost": { "iron_plate": 3, "glass_panel": 1 } },
       { "id": "shelter", "footprint": 3, "label": "Outpost shelter", "unlock_percent": 30, "outside_rim": true, "cost": { "sulfur_concrete": 2, "iron": 12, "rock": 4 } },
-      { "id": "crate", "footprint": 1, "label": "Storage crate", "unlock_percent": 5, "cost": { "iron": 4, "rock": 4 } }
+      { "id": "crate", "footprint": 1, "label": "Storage crate", "unlock_percent": 5, "cost": { "iron": 4, "rock": 4 } },
+      { "id": "foundation", "footprint": 1.5, "label": "Foundation", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "brick": 2 } },
+      { "id": "wall", "footprint": 1.5, "label": "Wall", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "sulfur_concrete": 2 } },
+      { "id": "window_wall", "footprint": 1.5, "label": "Window wall", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "glass_panel": 1, "al_sheet": 1 } },
+      { "id": "roof", "footprint": 1.5, "label": "Roof", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "al_sheet": 1, "brick": 1 } },
+      { "id": "airlock", "footprint": 1.5, "label": "Airlock door", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "iron_plate": 3, "glass_panel": 1 } },
+      { "id": "cradle", "footprint": 1.5, "label": "Cradle", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "iron_plate": 2, "polymer": 1 } },
+      {"id": "fabricator", "footprint": 1.5, "label": "Fabricator", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"iron_plate": 4, "glass_panel": 2}},
+      {"id": "storage_locker", "footprint": 1.5, "label": "Storage locker", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"iron_plate": 2, "brick": 2}},
+      {"id": "terminal", "footprint": 1.5, "label": "Terminal", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"iron_plate": 2, "circuit": 1, "glass_panel": 1}},
+      {"id": "smelter", "footprint": 1.5, "label": "Smelter", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"brick": 4, "iron_plate": 2}},
+      {"id": "assembler", "footprint": 1.5, "label": "Assembler", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"iron_plate": 4, "wire": 4, "glass_panel": 2}},
+      {"id": "printer", "footprint": 1.5, "label": "Nutrient printer", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"iron_plate": 3, "glass_panel": 1}},
+      {"id": "bioreactor", "footprint": 1.5, "label": "Algae bioreactor", "unlock_percent": 0, "cost_growth": 1.0, "cost": {"glass_panel": 2, "iron_plate": 2, "seal": 1}}
     ]
   },
   "items": {
-    "methalox": { "label": "Methalox", "color": "#9fd8ff" },
-    "iron_plate": { "label": "Iron plate", "color": "#a3adb8" },
-    "glass_panel": { "label": "Glass panel", "color": "#6fd6c0" },
-    "sulfur_concrete": { "label": "Sulfur concrete", "color": "#c4a46a" }
+    "boots": {"tier": 1, "label": "Servo boots", "color": "#e0742a"},
+    "tank": {"tier": 2, "label": "Bigger O₂ tank", "color": "#e8e4dc"},
+    "jetpack": {"tier": 3, "label": "Jetpack", "color": "#5d5e66"},
+    "rack": {"tier": 1, "label": "Cargo rack", "color": "#e0742a"},
+    "methalox": { "tier": 1, "label": "Methalox", "color": "#9fd8ff" },
+    "iron_plate": { "tier": 1, "label": "Iron plate", "color": "#a3adb8" },
+    "glass_panel": { "tier": 1, "label": "Glass panel", "color": "#6fd6c0" },
+    "sulfur_concrete": { "tier": 1, "label": "Sulfur concrete", "color": "#c4a46a" },
+    "co2": { "tier": 0, "label": "CO₂", "color": "#c9d3dc" },
+    "biomass": { "tier": 1, "label": "Biomass", "color": "#5ea84a" },
+    "brick": { "tier": 1, "label": "Regolith brick", "color": "#a8644a" },
+    "al_sheet": { "tier": 1, "label": "Aluminium sheet", "color": "#cfcfdc" },
+    "wire": { "tier": 1, "label": "Wire", "color": "#d9773a" },
+    "polymer": { "tier": 1, "label": "Polymer", "color": "#e8e0c0" },
+    "circuit": { "tier": 2, "label": "Circuit board", "color": "#2f8f55" },
+    "seal": { "tier": 2, "label": "Seal", "color": "#3d3d46" },
+    "motor": { "tier": 2, "label": "Motor", "color": "#5d6b7a" },
+    "solar_cell": { "tier": 2, "label": "Solar cell", "color": "#2b4c9a" },
+    "ptank": { "tier": 2, "label": "Pressure tank", "color": "#e8e4dc" },
+    "reactor": { "tier": 3, "label": "Reactor core", "color": "#7dffb0" },
+    "nozzle": { "tier": 3, "label": "Rocket nozzle", "color": "#8a8f99" },
+    "nutrient_pack": { "tier": 1, "label": "Nutrient pack", "color": "#c8ccd2" },
+    "fabricator_kit": { "tier": 2, "label": "Fabricator kit", "color": "#e8e4dc" },
+    "o2_canister": { "tier": 1, "label": "O\u2082 canister", "color": "#9fd8ff" },
+    "paste": { "tier": 1, "label": "Nutrient paste", "color": "#b9c46a" }
   },
   "grids": {
     "icon_px": 160,
@@ -203,31 +296,84 @@
     "min_tile": 48,
     "panel_max_width": 0.75
   },
-  "fabricator": {
-    "queue_size": 5,
-    "interact_range": 2.0,
-    "label": "Fabricator",
-    "prompt": "E  OPEN FABRICATOR",
-    "waiting_message": "WAITING FOR SPACE",
-    "queue_full_message": "QUEUE FULL",
-    "no_room_message": "NO ROOM FOR THE REFUND",
-    "missing_format": "NEED %s",
-    "recipes": [
-      { "id": "iron_plate", "cost": { "iron": 2 }, "seconds": 3.0, "units": 1 },
-      { "id": "glass_panel", "cost": { "rock": 2, "ice": 1 }, "seconds": 4.0, "units": 1 },
-      { "id": "sulfur_concrete", "cost": { "sulfur": 1, "rock": 2 }, "seconds": 4.0, "units": 1 }
-    ]
+  "stations": {
+    "fabricator": {
+      "queue_size": 5,
+      "interact_range": 2.0,
+      "label": "Fabricator",
+      "prompt": "E  OPEN FABRICATOR",
+      "waiting_message": "WAITING FOR SPACE",
+      "queue_full_message": "QUEUE FULL",
+      "no_room_message": "NO ROOM FOR THE REFUND",
+      "missing_format": "NEED %s",
+      "recipes": [
+        { "id": "iron_plate", "cost": { "iron": 2 }, "seconds": 3.0, "units": 1 },
+        { "id": "glass_panel", "cost": { "rock": 2, "ice": 1 }, "seconds": 4.0, "units": 1 },
+        { "id": "glass_panel_silica", "makes": "glass_panel", "cost": { "silica_sand": 1 }, "seconds": 3.0, "units": 1 },
+        { "id": "sulfur_concrete", "cost": { "sulfur": 1, "rock": 2 }, "seconds": 4.0, "units": 1 },
+        { "id": "brick", "cost": { "rock": 2 }, "seconds": 6.0, "units": 1 },
+        { "id": "wire", "cost": { "al_sheet": 1 }, "seconds": 3.0, "units": 2 },
+        { "id": "al_sheet_fab", "makes": "al_sheet", "cost": { "al_ore": 3 }, "seconds": 10.0, "units": 1 }
+      ]
+    },
+    "smelter": {
+      "queue_size": 5,
+      "interact_range": 2.0,
+      "label": "Smelter",
+      "prompt": "E  OPEN SMELTER",
+      "waiting_message": "WAITING FOR SPACE",
+      "queue_full_message": "QUEUE FULL",
+      "no_room_message": "NO ROOM FOR THE REFUND",
+      "missing_format": "NEED %s",
+      "recipes": [
+        { "id": "brick", "cost": { "rock": 2 }, "seconds": 3.0, "units": 1 },
+        { "id": "al_sheet", "cost": { "al_ore": 2 }, "seconds": 5.0, "units": 1 }
+      ]
+    },
+    "assembler": {
+      "queue_size": 5,
+      "interact_range": 2.0,
+      "label": "Assembler",
+      "prompt": "E  OPEN ASSEMBLER",
+      "waiting_message": "WAITING FOR SPACE",
+      "queue_full_message": "QUEUE FULL",
+      "no_room_message": "NO ROOM FOR THE REFUND",
+      "missing_format": "NEED %s",
+      "recipes": [
+        { "id": "polymer", "cost": { "biomass": 1, "co2": 1 }, "seconds": 6.0, "units": 1 },
+        { "id": "circuit", "cost": { "silica_sand": 1, "wire": 2 }, "seconds": 6.0, "units": 1 },
+        { "id": "seal", "cost": { "polymer": 2 }, "seconds": 4.0, "units": 1 },
+        { "id": "motor", "cost": { "iron_plate": 1, "wire": 2 }, "seconds": 6.0, "units": 1 },
+        { "id": "solar_cell", "cost": { "silica_sand": 1, "glass_panel": 1 }, "seconds": 5.0, "units": 1 },
+        { "id": "ptank", "cost": { "iron_plate": 2, "seal": 1 }, "seconds": 6.0, "units": 1 },
+        { "id": "reactor", "cost": { "circuit": 2, "ptank": 1, "deep_ice": 4, "perchlorate": 2 }, "seconds": 12.0, "units": 1 },
+        { "id": "nozzle", "cost": { "al_sheet": 2, "ptank": 1, "perchlorate": 2 }, "seconds": 10.0, "units": 1 }
+      ]
+    },
+    "printer": {
+      "queue_size": 5,
+      "interact_range": 2.0,
+      "label": "Nutrient printer",
+      "prompt": "E  OPEN NUTRIENT PRINTER",
+      "waiting_message": "WAITING FOR SPACE",
+      "queue_full_message": "QUEUE FULL",
+      "no_room_message": "NO ROOM FOR THE REFUND",
+      "missing_format": "NEED %s",
+      "recipes": [
+        { "id": "paste", "cost": { "biomass": 1 }, "seconds": 5.0, "units": 1 }
+      ]
+    }
   },
   "equipment": {
     "list": [
       { "id": "boots", "label": "Servo boots", "unlock_percent": 15, "cost": { "iron": 6, "rock": 4 } },
-      { "id": "tank", "label": "Bigger O₂ tank", "unlock_percent": 30, "cost": { "ice": 4, "iron": 6, "sulfur": 2 } },
-      { "id": "jetpack", "label": "Jetpack", "unlock_percent": 65, "cost": { "iron": 8, "deep_ice": 4, "methalox": 3 } },
+      { "id": "tank", "label": "Bigger O₂ tank", "unlock_percent": 30, "cost": { "ptank": 1, "iron_plate": 2 } },
+      { "id": "jetpack", "label": "Jetpack", "unlock_percent": 65, "cost": { "nozzle": 1, "iron_plate": 2, "methalox": 3 } },
       { "id": "rack", "label": "Cargo rack", "unlock_percent": 25, "cost": { "iron": 8, "rock": 4 } }
     ],
     "boots_walk_speed": 6.5,
     "tank_o2_max": 175.0,
-    "install_seconds": 4.0,
+    "install_seconds": 4.0, "craft_seconds": 8.0, "slot_text": "craft at a fabricator", "owned_message": "ALREADY EQUIPPED", "rack_busy_message": "EMPTY THE RACK SLOTS FIRST", "locked_format": "UNLOCKS AT %d%% TERRAFORM",
     "jetpack": { "thrust": 9.0, "max_seconds": 2.5, "seconds_per_fuel": 2.0, "fuel": "methalox" },
     "rack_slots": 4
   },
@@ -239,22 +385,22 @@
     "pull_range": 20.0,
     "interact_range": 2.2,
     "crate_label": "Storage crate",
-    "locker_label": "Habitat locker",
+    "locker_label": "Supply locker",
     "prompt_format": "E  OPEN %s",
     "from_storage_format": " — %s from storage",
     "full_message": "STORAGE FULL"
   },
   "backpack": {
     "slots": 8,
-    "stack_limits": { "ice": 20, "iron": 20, "rock": 20, "sulfur": 20, "deep_ice": 10, "methalox": 10, "iron_plate": 10, "glass_panel": 10, "sulfur_concrete": 10 },
+    "stack_limits": { "boots": 1, "tank": 1, "jetpack": 1, "rack": 1, "ice": 20, "iron": 20, "rock": 20, "sulfur": 20, "deep_ice": 10, "methalox": 10, "iron_plate": 10, "glass_panel": 10, "sulfur_concrete": 10,
+      "silica_sand": 20, "al_ore": 20, "perchlorate": 20, "co2": 10, "biomass": 10, "brick": 10, "al_sheet": 10, "wire": 10,
+      "polymer": 10, "circuit": 10, "seal": 10, "motor": 10, "solar_cell": 10, "ptank": 10, "reactor": 10, "nozzle": 10,
+      "nutrient_pack": 10, "fabricator_kit": 1, "o2_canister": 5, "paste": 10 },
     "full_message": "BACKPACK FULL"
   },
   "power": {
-    "power_id": "power",
     "plant_id": "sabatier",
     "item": "methalox",
-    "radius": 25.0,
-    "plants_per_unit": 2,
     "seconds_per_unit": 20.0,
     "store_max": 10,
     "collect_range": 5.5,
@@ -264,7 +410,50 @@
     "store_format": "METHALOX %d/%d",
     "full_format": "FULL %d/%d",
     "prompt_format": "E  COLLECT %d METHALOX",
-    "collected_format": "+%d %s"
+    "collected_format": "+%d %s",
+    "link_range": 15.0,
+    "hours_per_sol": 24.0,
+    "cell_kw": 5.0,
+    "sources": { "solar": 4.0, "power": 30.0 },
+    "solar_id": "solar",
+    "storm_factor": { "light": 0.5, "normal": 0.375, "heavy": 0.25 },
+    "battery_id": "battery",
+    "battery_kwh": 40.0,
+    "battery_kw": 10.0,
+    "pole_id": "pole",
+    "loads": { "o2gen": 2.0, "co2x": 2.0, "processor": 5.0, "sabatier": 5.0 },
+    "station_loads": { "fabricator": 1.0, "assembler": 2.0, "smelter": 4.0 },
+    "placed_station_loads": {"fabricator": 1.0, "assembler": 2.0, "smelter": 4.0, "terminal": 1.0, "storage_locker": 0.0, "printer": 1.0, "bioreactor": 2.0},
+    "life_support_kw": 1.0,
+    "gauge_format": "POWER %.1f / %.1f kW",
+    "battery_format": "BATTERY %d%%",
+    "no_battery_text": "NO BATTERY",
+    "low_text": "POWER LOW"
+  },
+  "food": {
+    "foods": ["paste", "nutrient_pack"],
+    "restore": 40.0,
+    "auto_below": 20.0,
+    "eaten_format": "ATE %s +%d",
+    "not_hungry_message": "NOT HUNGRY",
+    "bioreactor": {
+      "id": "bioreactor", "item": "biomass", "inputs": { "ice": 1, "co2": 1 }, "units": 2, "seconds": 30.0,
+      "store_max": 10, "label_height": 2.1, "label_font_size": 40, "collect_range": 2.5,
+      "store_format": "%s %d/%d", "full_format": "%s FULL %d/%d", "needs_text": "NEEDS ICE + CO₂",
+      "no_power_text": "NO POWER", "prompt_format": "E  COLLECT %d %s", "collected_format": "+%d %s"
+    }
+  },
+  "producers": {
+    "collect_range": 4.0,
+    "label_font_size": 56,
+    "store_format": "%s %d/%d",
+    "full_format": "%s FULL %d/%d",
+    "prompt_format": "E  COLLECT %d %s",
+    "collected_format": "+%d %s",
+    "list": [
+      { "machine": "co2x", "item": "co2", "seconds_per_unit": 15.0, "store_max": 10, "label_height": 2.6 },
+      { "machine": "greenhouse", "item": "biomass", "seconds_per_unit": 60.0, "store_max": 5, "label_height": 4.2 }
+    ]
   },
   "world": {
     "terrain_seed": 7,
@@ -589,12 +778,6 @@
       "ramp_length": 34.0,
       "ramp_half_width": 3.5
     },
-    "habitat": {
-      "radius": 7.0,
-      "door_half_width": 1.5,
-      "door_height": 3.2,
-      "cradle_z": -3.2
-    },
     "volumetric_fog": true,
     "surface": {
       "macro_frequency": 0.025,
@@ -807,8 +990,18 @@
       "seeder": 0.02,
       "nursery": 0.025,
       "power": 0.0,
+      "solar": 0.0,
+      "battery": 0.0,
+      "pole": 0.0,
       "sabatier": 0.03,
-      "crate": 0.0
+      "co2x": 0.0,
+      "crate": 0.0,
+      "foundation": 0.0,
+      "wall": 0.0,
+      "window_wall": 0.0,
+      "roof": 0.0,
+      "airlock": 0.0,
+      "cradle": 0.0, "fabricator": 0.0, "storage_locker": 0.0, "terminal": 0.0, "smelter": 0.0, "assembler": 0.0, "printer": 0.0, "bioreactor": 0.0
     },
     "resistance": 0.6,
     "stage_thresholds": [25, 50, 75],
@@ -913,6 +1106,29 @@
     "orbit_seconds": 150.0,
     "look_height": 1.5
   },
+  "base": {
+    "grid": 3.0,
+    "wall_height": 3.0,
+    "floor_lift": 0.15,
+    "max_slope_spread": 0.9,
+    "o2_refill": 20.0,
+    "warmth_refill": 10.0,
+    "door_range": 1.5,
+    "door_speed": 2.5,
+    "aim_depth": 0.3,
+    "sealed_text": "SEALED",
+    "missing_wall_text": "MISSING WALL",
+    "missing_roof_text": "MISSING ROOF",
+    "no_airlock_text": "NO AIRLOCK",
+    "occupied_reason": "already built here",
+    "need_foundation_reason": "needs a foundation",
+    "station_reason": "remove the station first",
+    "sealed_room_reason": "only inside a sealed room",
+    "station_range": 2.2,
+    "locker_label_text": "Storage locker",
+    "roof_reason": "remove the roof first",
+    "walls_reason": "remove the walls on it first"
+  },
   "storm": {
     "first_after": [240.0, 360.0],
     "interval": [240.0, 420.0],
@@ -973,5 +1189,48 @@
       "gust_interval": [3.0, 8.0],
       "gust_seconds": 1.6
     }
+  },
+  "map": {
+    "key": "M",
+    "centre_key": "C",
+    "resolution": 256,
+    "panel_width": 0.97,
+    "reveal_radius": 55.0,
+    "reveal_step": 4.0,
+    "fog_feather": 8.0,
+    "zoom_min": 1.0,
+    "zoom_max": 12.0,
+    "zoom_step": 1.25,
+    "open_zoom": 2.5,
+    "drag_threshold": 5.0,
+    "max_pins": 5,
+    "pin_pick_px": 12.0,
+    "pin_label": "PIN %d",
+    "pin_color": "#4fe0ff",
+    "low_color": "#5c2618",
+    "high_color": "#e8c49a",
+    "relief": 6.0,
+    "hillshade": 0.75,
+    "light_deg": 315.0,
+    "light_elevation_deg": 40.0,
+    "fog_color": "#0d0806",
+    "outside_color": "#060403",
+    "pod_color": "#ffffff",
+    "pod_label": "POD",
+    "player_color": "#ff9a3c",
+    "floor_color": "#e9dfcf",
+    "station_color": "#b48cff",
+    "machine_color": "#d0d0d0",
+    "pole_color": "#ffe45c",
+    "outpost_color": "#7dffb0",
+    "tab_colors": {"Life support": "#7dffb0", "Terraform": "#6fd36a", "Industry": "#ffb347", "Storage": "#c9a27a", "Stations": "#b48cff"},
+    "icon_px": 8.0,
+    "pole_px": 4.0,
+    "deposit_px": 6.0,
+    "arrow_px": 12.0,
+    "title": "MAP",
+    "legend": "Wheel zoom  Drag pan  C centre  Click pin / remove  M / Esc close",
+    "pins_format": "PINS %d/%d",
+    "full_text": "(full: click a pin to remove it)"
   }
 }

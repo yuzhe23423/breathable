@@ -1,8 +1,8 @@
 class_name Fabricator
 extends RefCounted
-## The habitat fabricator: turns raw materials into parts, one job at a time from a short queue. The caller
+## A station (fabricator, smelter, assembler): turns materials into parts, one job at a time from a short queue. The caller
 ## pays a job's cost when it is queued; the job records what was paid so removing it refunds exactly that.
-## A finished job's parts go to the backpack, else the habitat locker; when neither has room the job waits
+## A finished job's parts go to the backpack, else the pod locker; when neither has room the job waits
 ## (and the queue behind it) until one does. Jobs run whether or not anyone is watching. Plain data only, so
 ## it is unit-testable.
 ##
@@ -11,17 +11,17 @@ extends RefCounted
 ## Emitted after the queue changes: a job queued, removed or finished.
 signal changed
 
-## Keys of the `fabricator` tuning block.
+## Keys of each `stations` tuning block.
 const KEYS := ["queue_size", "interact_range", "label", "prompt", "waiting_message", "queue_full_message",
 	"no_room_message", "missing_format", "recipes"]
-## Keys of each entry of `fabricator.recipes`.
+## Keys of each recipe of a station (`makes`, the item made, is optional and defaults to `id`).
 const RECIPE_KEYS := ["id", "cost", "seconds", "units"]
 
-## Part ids in menu order.
+## Recipe ids in menu order.
 var ids: Array[String] = []
 ## Most jobs the queue holds, the running one included.
 var queue_size: int
-## Metres within which the interact key opens the fabricator.
+## Metres within which the interact key opens the station.
 var interact_range: float
 ## Queued jobs, the running one first, each {id: String, paid: Dictionary}.
 var jobs: Array[Dictionary] = []
@@ -30,17 +30,22 @@ var elapsed: float = 0.0
 ## True while the running job is done but neither the backpack nor the locker has room for its parts.
 var waiting: bool = false
 
+## Terraform percent each locked recipe needs, by recipe id (the equipment pieces at a fabricator).
+var unlocks: Dictionary = {}
+## Refusal for a recipe still locked, with its unlock percent.
+var locked_format: String = ""
 var _entries: Dictionary = {}
 var _backpack: Backpack
-var _locker: Backpack
+var _locker_of: Callable
 
 
-## Takes the `fabricator` tuning block, the backpack and the locker's box (finished parts go to them).
-func _init(cfg: Dictionary, backpack: Backpack, locker: Backpack) -> void:
+## Takes the station's `stations` tuning block, the backpack and `locker`, a `func() -> Backpack` giving the box
+## finished parts and refunds go to when the backpack is full.
+func _init(cfg: Dictionary, backpack: Backpack, locker: Callable) -> void:
 	queue_size = int(cfg["queue_size"])
 	interact_range = cfg["interact_range"]
 	_backpack = backpack
-	_locker = locker
+	_locker_of = locker
 	for entry: Dictionary in cfg["recipes"]:
 		ids.append(entry["id"])
 		_entries[entry["id"]] = entry
@@ -52,6 +57,11 @@ func cost_of(id: String) -> Dictionary:
 	for material: String in _entries[id]["cost"]:
 		cost[material] = int(_entries[id]["cost"][material])
 	return cost
+
+
+## Item one job of recipe `id` makes: its `makes`, else the id itself.
+func item_of(id: String) -> String:
+	return _entries[id].get("makes", id)
 
 
 ## Seconds one job of part `id` takes.
@@ -92,7 +102,7 @@ func can_refund_last() -> bool:
 		return false
 	var paid: Dictionary = jobs[-1]["paid"]
 	for material: String in paid:
-		if _backpack.free_for(material) + _locker.free_for(material) < int(paid[material]):
+		if _backpack.free_for(material) + _locker().free_for(material) < int(paid[material]):
 			return false
 	return true
 
@@ -105,7 +115,7 @@ func remove_last() -> bool:
 	var job: Dictionary = jobs.pop_back()
 	for material: String in job["paid"]:
 		var left: int = int(job["paid"][material]) - _backpack.add(material, int(job["paid"][material]))
-		_locker.add(material, left)
+		_locker().add(material, left)
 	if jobs.is_empty():
 		elapsed = 0.0
 		waiting = false
@@ -122,10 +132,15 @@ func update(delta: float) -> void:
 	if elapsed < seconds_of(id):
 		return
 	var units := units_of(id)
-	waiting = _backpack.free_for(id) + _locker.free_for(id) < units
+	var item := item_of(id)
+	waiting = _backpack.free_for(item) + _locker().free_for(item) < units
 	if waiting:
 		return
-	_locker.add(id, units - _backpack.add(id, units))
+	_locker().add(item, units - _backpack.add(item, units))
 	jobs.pop_front()
 	elapsed = 0.0
 	changed.emit()
+
+
+func _locker() -> Backpack:
+	return _locker_of.call()

@@ -56,6 +56,12 @@ func setup(deposit_type: String, cfg: Dictionary, visual_rng: RandomNumberGenera
 			_build_sulfur(visual_rng)
 		"deep_ice":
 			_build_deep_ice(visual_rng)
+		"silica_sand":
+			_build_dunes(visual_rng)
+		"al_ore":
+			_build_anorthosite(visual_rng)
+		"perchlorate":
+			_build_salt(visual_rng)
 	rotation.y = visual_rng.randf() * TAU
 
 
@@ -280,3 +286,50 @@ func _build_deep_ice(rng: RandomNumberGenerator) -> void:
 			var crust := BoxMesh.new()
 			crust.size = Vector3(slab.size.x * 1.1, 0.1, slab.size.z * 1.15)
 			_add_mesh(_jagged(crust, rng, 0.03), accent, 0.0, _on_part(at, tilt, Vector3.UP * slab.size.y * 0.5), tilt, 0.95)
+
+
+## Low pale dune mounds of silica sand.
+func _build_dunes(rng: RandomNumberGenerator) -> void:
+	for i in 3:
+		var angle := i * TAU / 3.0 + rng.randf() * 0.8
+		var radius := 0.8 if i == 0 else rng.randf_range(0.42, 0.6)
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * (0.0 if i == 0 else rng.randf_range(0.45, 0.65))
+		var mound := _add_mesh(_jagged(_ball(radius, 8, 4), rng, radius * 0.06), color.lerp(accent, rng.randf_range(0.0, 0.45)),
+			0.0, at, Vector3(0.0, rng.randf() * TAU, 0.0), 0.98)
+		mound.scale = Vector3(1.3, 0.42, 1.0)
+
+
+## Pale lavender-grey anorthosite boulders with glassy feldspar crystals breaking through their faces.
+func _build_anorthosite(rng: RandomNumberGenerator) -> void:
+	var count := 3
+	for i in count:
+		var size := rng.randf_range(0.38, 0.55)
+		var angle := i * TAU / count + rng.randf() * 0.7
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.2, 0.4) + Vector3.UP * size * 0.5
+		var block := BoxMesh.new()
+		block.size = Vector3.ONE * size * 1.5
+		var boulder := _add_mesh(_jagged(block, rng, size * 0.25), color.lightened(rng.randf_range(0.0, 0.12)), 0.0, at,
+			Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3)), 0.8)
+		boulder.scale = Vector3(1.0, rng.randf_range(0.7, 0.95), rng.randf_range(0.85, 1.1))
+		for k in 2:
+			var turn := rng.randf() * TAU
+			var out := Vector3(cos(turn), rng.randf_range(0.4, 0.9), sin(turn)).normalized()
+			_add_mesh(_crystal(rng.randf_range(0.06, 0.1), rng.randf_range(0.25, 0.4), 4), accent, 0.25,
+				at + out * size * 0.7, _lean(out, 0.9), 0.3)
+
+
+## Flat white-pink perchlorate salt crusts on the ground, studded with small cubic crystals.
+func _build_salt(rng: RandomNumberGenerator) -> void:
+	for i in 4:
+		var angle := i * TAU / 4.0 + rng.randf() * 0.6
+		var radius := 0.75 if i == 0 else rng.randf_range(0.3, 0.45)
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * (0.0 if i == 0 else rng.randf_range(0.4, 0.65)) + Vector3.UP * 0.05
+		_add_mesh(_jagged(_slab(radius, radius * 0.8, 0.12, 6), rng, 0.05), accent.lerp(color, rng.randf_range(0.2, 0.9)),
+			0.0, at, Vector3(0.0, rng.randf() * TAU, 0.0), 0.9)
+	for k in 9:
+		var turn := rng.randf() * TAU
+		var cube := BoxMesh.new()
+		cube.size = Vector3.ONE * rng.randf_range(0.08, 0.17)
+		_add_mesh(cube, color.lerp(Color.WHITE, rng.randf_range(0.0, 0.6)), 0.2,
+			Vector3(cos(turn), 0.0, sin(turn)) * rng.randf_range(0.0, 0.6) + Vector3.UP * 0.15,
+			Vector3(rng.randf(), rng.randf() * TAU, rng.randf()), 0.4)

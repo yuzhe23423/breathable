@@ -16,13 +16,18 @@ const FOOTER_HEIGHT := 32.0
 const QUEUE_HEADER := 36.0
 const TILE_GAP := 8.0
 ## Recipe tile height beyond its width: name and cost line under the render.
-const RECIPE_EXTRA := 16.0
+const RECIPE_EXTRA := 32.0
 ## Room under a recipe render for the name and cost line.
-const RECIPE_TEXT := 52.0
+const RECIPE_TEXT := 68.0
+const WRAP_SHRINK := 0.85
+const MAX_RECIPE_ROWS := 3
 ## Narrowest the panel gets, so the header and key hint keep their room.
 const MIN_WIDTH := 520.0
 const BAR_HEIGHT := 6.0
 const COST_ICON := 20.0
+## Smallest cost icon and count size a long cost shrinks to so it stays on one line in its tile.
+const MIN_COST_ICON := 12.0
+const MIN_COST_SIZE := 11
 const NAME_SIZE := 20
 const SMALL_SIZE := 15
 const PANEL := Color(0.08, 0.05, 0.04, 0.88)
@@ -55,12 +60,13 @@ var _queue_tile: float = 96.0
 var _base_recipe_tile: float = 150.0
 var _base_queue_tile: float = 96.0
 var _min_tile: float = 48.0
+var _recipe_columns: int = 1
 var _max_width: float = 0.75
 
 
 ## Takes the fabricator, the HUD (for its layout band and messages), the material table (labels and colours),
 ## the player's `available` counts (backpack plus storage in range, kept current by the player), a callable
-## that pays a cost the same way building does, the `fabricator` tuning block (its lines) and a callable run
+## that pays a cost the same way building does, the station's `stations` tuning block (its title and lines) and a callable run
 ## after the screen closes (recaptures the mouse).
 func setup(fab: Fabricator, hud: PlayerHud, types: Dictionary, available: Dictionary, pay: Callable,
 		cfg: Dictionary, closed: Callable) -> void:
@@ -110,6 +116,9 @@ func close() -> void:
 ## Queues one job of part `id` when there is room and its cost is available, paying for it at once; shows
 ## why not otherwise. Returns true when queued.
 func queue_part(id: String) -> bool:
+	if _hud.terraform_percent < float(_fab.unlocks.get(id, 0.0)):
+		_hud.show_message(_fab.locked_format % roundi(float(_fab.unlocks[id])))
+		return false
 	if _fab.is_full():
 		_hud.show_message(_cfg["queue_full_message"])
 		return false
@@ -143,38 +152,67 @@ func _short_of(id: String) -> Dictionary:
 	return short
 
 
+func _recipe_rows() -> int:
+	return ceili(float(_fab.ids.size()) / _recipe_columns)
+
+
+func _recipes_height() -> float:
+	return _recipe_rows() * (_recipe_tile + RECIPE_EXTRA + TILE_GAP) - TILE_GAP
+
+
 func _panel_size() -> Vector2:
-	var recipes := _fab.ids.size() * (_recipe_tile + TILE_GAP) - TILE_GAP
+	var recipes := _recipe_columns * (_recipe_tile + TILE_GAP) - TILE_GAP
 	var queue := _fab.queue_size * (_queue_tile + TILE_GAP) - TILE_GAP
-	return Vector2(2.0 * PAD + maxf(recipes, queue), HEADER_HEIGHT + PlayerHud.VITALS_ROW + _recipe_tile + RECIPE_EXTRA
+	return Vector2(2.0 * PAD + maxf(recipes, queue), HEADER_HEIGHT + PlayerHud.VITALS_ROW + _recipes_height()
 		+ QUEUE_HEADER + _queue_tile + 8.0 + FOOTER_HEIGHT)
 
 
 # Both tile sizes shrink together from `fab_tile` / `queue_tile` until the panel fits the space under the compass.
+# Long recipe lists wrap onto more rows rather than shrinking the tiles below `WRAP_SHRINK` of their size.
 func _update_rect() -> void:
 	var area := _hud.screen_area(_max_width)
-	var shrink := 1.0
-	while true:
-		_recipe_tile = floorf(_base_recipe_tile * shrink)
-		_queue_tile = floorf(_base_queue_tile * shrink)
-		var need := _panel_size()
-		if (need.x <= area.size.x and need.y <= area.size.y) or minf(_recipe_tile, _queue_tile) <= _min_tile:
+	var best_columns := maxi(_fab.ids.size(), 1)
+	var best_shrink := 0.0
+	for rows in range(1, MAX_RECIPE_ROWS + 1):
+		_recipe_columns = maxi(ceili(float(_fab.ids.size()) / rows), 1)
+		var shrink := _fitting_shrink(area)
+		if shrink > best_shrink + 0.001:
+			best_shrink = shrink
+			best_columns = _recipe_columns
+		if shrink >= WRAP_SHRINK:
 			break
-		shrink -= 0.02
+	_recipe_columns = best_columns
+	_fitting_shrink(area)
 	var panel := _panel_size()
 	panel.x = maxf(panel.x, minf(MIN_WIDTH, area.size.x))
 	_rect = PlayerHud.place_screen(area, panel)
 	_hud.build_menu_rect = _rect
 
 
+# Sets both tile sizes for the current column count and returns the scale they ended at.
+func _fitting_shrink(area: Rect2) -> float:
+	var shrink := 1.0
+	while true:
+		_recipe_tile = floorf(_base_recipe_tile * shrink)
+		_queue_tile = floorf(_base_queue_tile * shrink)
+		var need := _panel_size()
+		if (need.x <= area.size.x and need.y <= area.size.y) or minf(_recipe_tile, _queue_tile) <= _min_tile:
+			return shrink
+		shrink -= 0.02
+	return shrink
+
+
 func _recipe_cell(i: int) -> Rect2:
-	return Rect2(_rect.position.x + PAD + i * (_recipe_tile + TILE_GAP), _rect.position.y + HEADER_HEIGHT + PlayerHud.VITALS_ROW,
+	var col := i % _recipe_columns
+	var row := floori(float(i) / _recipe_columns)
+	return Rect2(_rect.position.x + PAD + col * (_recipe_tile + TILE_GAP),
+		_rect.position.y + HEADER_HEIGHT + PlayerHud.VITALS_ROW + row * (_recipe_tile + RECIPE_EXTRA + TILE_GAP),
 		_recipe_tile,
 		_recipe_tile + RECIPE_EXTRA)
 
 
 func _queue_top() -> float:
-	return _rect.position.y + HEADER_HEIGHT + PlayerHud.VITALS_ROW + _recipe_tile + RECIPE_EXTRA + QUEUE_HEADER
+	return _rect.position.y + HEADER_HEIGHT + PlayerHud.VITALS_ROW + _recipes_height() + QUEUE_HEADER
 
 
 func _queue_cell(i: int) -> Rect2:
@@ -262,15 +300,21 @@ func _draw_recipe(font: Font, i: int) -> void:
 	var picture := Rect2(cell.position.x + (cell.size.x - art) * 0.5, cell.position.y + 3.0, art, art)
 	var tint := Color.WHITE if short.is_empty() else QUEUED_TINT
 	if _icons != null:
-		_icons.draw_icon(self, id, picture, tint)
-	var title: String = _labels[id] if _fab.units_of(id) == 1 else "%s x%d" % [_labels[id], _fab.units_of(id)]
+		_icons.draw_icon(self, _fab.item_of(id), picture, tint)
+		_icons.draw_tier(self, _fab.item_of(id), picture)
+	var title: String = _labels[_fab.item_of(id)] if _fab.units_of(id) == 1 else "%s x%d" % [_labels[_fab.item_of(id)], _fab.units_of(id)]
 	var name_y := picture.end.y + 16.0
 	PlayerHud.draw_label(self, font, Vector2(cell.position.x + 4.0, name_y),
 		PlayerHud.fit_text(font, title, cell.size.x - 8.0, SMALL_SIZE + 1), ink, SMALL_SIZE + 1, HORIZONTAL_ALIGNMENT_CENTER,
 		cell.size.x - 8.0)
 	if _icons != null:
+		var icon := COST_ICON
+		var cost_size := SMALL_SIZE
+		while icon > MIN_COST_ICON and _icons.cost_lines(font, _fab.cost_of(id), cell.size.x - 8.0, icon, cost_size).size() > 1:
+			icon -= 2.0
+			cost_size = maxi(cost_size - 1, MIN_COST_SIZE)
 		_icons.draw_cost(self, font, cell.get_center().x, name_y + 22.0, cell.size.x - 8.0, _fab.cost_of(id), short,
-			COST_ICON, SMALL_SIZE, ink, PlayerHud.REFUSE_RED, tint)
+			icon, cost_size, ink, PlayerHud.REFUSE_RED, tint)
 	var time := "%s s" % String.num(_fab.seconds_of(id), 1)
 	var w := font.get_string_size(time, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE - 1).x
 	draw_rect(Rect2(cell.end.x - w - 9.0, cell.position.y + 3.0, w + 6.0, 17.0), ItemIcons.BADGE)
@@ -286,7 +330,8 @@ func _draw_job(font: Font, i: int) -> void:
 	var id: String = _fab.jobs[i]["id"]
 	draw_rect(cell, TILE_FILL)
 	if _icons != null:
-		_icons.draw_icon(self, id, cell.grow(-8.0), Color.WHITE if i == 0 else QUEUED_TINT)
+		_icons.draw_icon(self, _fab.item_of(id), cell.grow(-8.0), Color.WHITE if i == 0 else QUEUED_TINT)
+		_icons.draw_tier(self, _fab.item_of(id), cell.grow(-8.0))
 	if i > 0:
 		return
 	draw_rect(cell, WAIT_COLOR if _fab.waiting else PlayerHud.MARKER_COLOR, false, 2.0)

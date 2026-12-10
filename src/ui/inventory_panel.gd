@@ -2,20 +2,27 @@ class_name InventoryPanel
 extends Control
 ## The inventory screen in two halves. Left, the Equipment character sheet: a render of the suited player with a
 ## slot box per body slot (tuning.json `grids.suit_slots`) joined by a leader line to its part of the figure; each box
-## shows its piece's render, name and cost, marked owned, ready, missing materials or greyed with its unlock percent.
+## shows its piece's render and name, ticked when equipped, else dimmed with where to make it (and its unlock percent).
 ## Right, the backpack: every slot as a square tile with its material's render, count badge and a thin bar of the
 ## count against the stack limit; empty slots are dim tiles. The selected slot's or piece's name and state show under
 ## both. The inventory key opens it; while open the mouse is released (moving and looking stop). Up / down move between
 ## the body slots, left / right through the backpack row and across to the other half at its edge, a click selects;
-## the drop key drops the selected backpack stack as a small cache at the player's feet, and Enter or a click on a
-## piece crafts it, inside the habitat only (outside it only says so). The inventory key or Esc closes it. Display and input only; `Player` owns the backpack and crafts.
+## the drop key drops the selected backpack stack as a small cache at the player's feet. Enter or a click on a carried
+## piece (its backpack slot or its body slot) equips it, and on an equipped body slot takes it off into the backpack.
+## The inventory key or Esc closes it. Display and input only; `Player` owns the backpack and equips.
 ##
 ## Implements: design/gdd/inventory-crafting.md (Core Rules 2, 3); design/game-brief.md (Features item 32).
 
 ## Emitted when the player asks to drop slot `index`.
 signal drop_requested(index: int)
-## Emitted when the player asks to craft equipment `id` inside the habitat (craftable or not).
-signal craft_requested(id: String)
+## Emitted when the player asks to equip carried piece `id`.
+signal equip_requested(id: String)
+## Emitted when the player asks to take equipped piece `id` off.
+signal unequip_requested(id: String)
+## Emitted when the player picks a food stack to eat one of it.
+signal eat_requested(type: String)
+## Emitted when a usable item's backpack slot is used (Enter or a click).
+signal use_requested(type: String)
 
 ## Render id of the suited figure in `ItemIcons`.
 const FIGURE := "suit_figure"
@@ -40,9 +47,6 @@ const BADGE_SIZE := 17
 const NAME_SIZE := 20
 const SMALL_SIZE := 15
 const TILE_NAME_SIZE := 16
-## Seconds the "craft at the habitat" refusal stays red in the detail line.
-const REFUSE_SECONDS := 2.0
-const AWAY_LINE := "craft at the habitat"
 const PANEL := Color(0.08, 0.05, 0.04, 0.88)
 const GREY := Color("a89c90")
 const SELECT_FILL := Color(1.0, 0.6, 0.24, 0.22)
@@ -73,23 +77,23 @@ var _suit: Array[Dictionary] = []
 var _equipment: Equipment
 var _recipes: Recipes
 var _carried: Dictionary = {}
-var _indoors: Callable
-var _refuse_left: float = 0.0
+## Item ids that are eaten when their backpack slot is used (the `food.foods` list).
+var foods: Array = []
+## Item ids used from their backpack slot (the pod's fabricator kit and O₂ canister).
+var usables: Array = []
 
 
 ## Takes the backpack to show, the HUD (for its layout band and terraform percent), the material table (labels and
 ## colours), a callable run after the panel closes (recaptures the mouse), the equipment, the recipes (where materials
-## are found), the live spendable counts (backpack plus storage in range) and a callable true while the player is
-## inside the habitat dome.
+## are found) and the live spendable counts (backpack plus storage in range).
 func setup(backpack: Backpack, hud: PlayerHud, types: Dictionary, closed: Callable, equipment: Equipment,
-		recipes: Recipes, carried: Dictionary, indoors: Callable) -> void:
+		recipes: Recipes, carried: Dictionary) -> void:
 	_backpack = backpack
 	_hud = hud
 	_closed = closed
 	_equipment = equipment
 	_recipes = recipes
 	_carried = carried
-	_indoors = indoors
 	for type: String in types:
 		_labels[type] = types[type]["label"]
 		_colors[type] = Color(types[type]["color"])
@@ -116,7 +120,6 @@ func set_open(open: bool) -> void:
 	_hud.set_screen_open(open)
 	if open:
 		selected = clampi(selected, 0, _total() - 1)
-		_refuse_left = 0.0
 		_update_rect()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
@@ -257,8 +260,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if selected < slots:
 			drop_requested.emit(selected)
 	elif event.is_action_pressed(&"confirm"):
-		if selected >= slots:
-			_craft(selected - slots)
+		_use(selected)
 	elif event.is_action_pressed(&"ui_left") or event.is_action_pressed(&"move_left"):
 		selected = _step_horizontal(false)
 	elif event.is_action_pressed(&"ui_right") or event.is_action_pressed(&"move_right"):
@@ -270,26 +272,35 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and _slot_at(event.position) >= 0:
 			selected = _slot_at(event.position)
-			if selected >= slots:
-				_craft(selected - slots)
+			_use(selected)
 	else:
 		return
 	get_viewport().set_input_as_handled()
 
 
-func _craft(slot: int) -> void:
-	var id: String = _suit[slot]["id"]
+# Enter or a click on `index`: eats one of a food stack, uses a usable item, equips a carried piece from its backpack slot or onto its
+# body slot, or takes an equipped piece off.
+func _use(index: int) -> void:
+	var slots := _backpack.slot_count()
+	if index < slots:
+		var type: String = _backpack.slots[index]["type"]
+		if _equipment.has(type):
+			equip_requested.emit(type)
+		elif foods.has(type):
+			eat_requested.emit(type)
+		elif usables.has(type):
+			use_requested.emit(type)
+		return
+	var id: String = _suit[index - slots]["id"]
 	if id == "":
 		return
-	if _indoors.call():
-		craft_requested.emit(id)
-	else:
-		_refuse_left = REFUSE_SECONDS
-		_hud.show_message(AWAY_LINE.to_upper())
+	if _equipment.owns(id):
+		unequip_requested.emit(id)
+	elif _backpack.count(id) > 0:
+		equip_requested.emit(id)
 
 
 func _process(delta: float) -> void:
-	_refuse_left = maxf(_refuse_left - delta, 0.0)
 	if is_open:
 		selected = clampi(selected, 0, _total() - 1)
 		_update_rect()
@@ -318,10 +329,8 @@ func _draw() -> void:
 	_hud.draw_vitals(self, font, Rect2(x, _rect.position.y + HEADER_HEIGHT - 4.0, inner, PlayerHud.VITALS_ROW))
 	for i in slots:
 		_draw_slot(font, i)
-	var indoors: bool = _indoors.call()
 	PlayerHud.draw_label(self, font, Vector2(x, section_y), "EQUIPMENT", PlayerHud.INK, SMALL_SIZE + 1)
-	PlayerHud.draw_label(self, font, Vector2(x, section_y), "craft here" if indoors else AWAY_LINE,
-		PlayerHud.CODE_GREEN if indoors else GREY, SMALL_SIZE, HORIZONTAL_ALIGNMENT_RIGHT, _left_width())
+	PlayerHud.draw_label(self, font, Vector2(x, section_y), _equipment.slot_text, GREY, SMALL_SIZE, HORIZONTAL_ALIGNMENT_RIGHT, _left_width())
 	draw_rect(Rect2(pack_x - HALF_GAP * 0.5, section_y - 14.0, 1.0, _suit_height() + 18.0), Color(PlayerHud.MARKER_COLOR, 0.4))
 	var figure := _figure_rect()
 	if _icons != null:
@@ -333,7 +342,7 @@ func _draw() -> void:
 		draw_line(edge, anchor, LEADER, 1.5, true)
 		draw_circle(anchor, 3.0, PlayerHud.MARKER_COLOR)
 	for k in _suit.size():
-		_draw_piece(font, k, indoors)
+		_draw_piece(font, k)
 	var name_y := _rect.end.y - FOOTER_HEIGHT - DETAIL_HEIGHT + 24.0
 	draw_rect(Rect2(x, name_y - 19.0, inner, 1.0), Color(PlayerHud.MARKER_COLOR, 0.4))
 	var keys := "Arrows or click select    Q drop stack"
@@ -345,8 +354,11 @@ func _draw() -> void:
 			GREY, SMALL_SIZE)
 		keys = "Arrows or click select    Right to the backpack"
 	elif selected >= slots:
-		_draw_piece_detail(font, _suit[selected - slots]["id"], indoors, x, name_y, inner)
-		keys = "Arrows or click select    Enter or click craft" if indoors else "Arrows or click select    " + AWAY_LINE
+		_draw_piece_detail(font, _suit[selected - slots]["id"], x, name_y, inner)
+		keys = "Arrows or click select    Enter or click equip / take off"
+	elif _equipment.has(str(_backpack.slots[selected]["type"])):
+		_draw_slot_detail(font, x, name_y, inner)
+		keys = "Arrows or click select    Enter or click equip    Q drop stack"
 	else:
 		_draw_slot_detail(font, x, name_y, inner)
 	PlayerHud.draw_label(self, font, Vector2(x, _rect.end.y - 10.0), keys, GREY, SMALL_SIZE)
@@ -363,39 +375,31 @@ func _draw_slot_detail(font: Font, x: float, y: float, width: float) -> void:
 		NAME_SIZE, HORIZONTAL_ALIGNMENT_RIGHT, width)
 
 
-# The picked piece: name and state, then why it cannot be crafted (or how to craft it) on the line under.
-func _draw_piece_detail(font: Font, id: String, indoors: bool, x: float, y: float, width: float) -> void:
+# The picked piece: name and state, then how to equip it, take it off or get it on the line under.
+func _draw_piece_detail(font: Font, id: String, x: float, y: float, width: float) -> void:
 	var owned := _equipment.owns(id)
-	var lit := _equipment.can_craft(id, _hud.terraform_percent, _carried)
-	var state := "installed" if owned else ("ready to craft" if lit else "")
+	var carried := _backpack.count(id) > 0
 	PlayerHud.draw_label(self, font, Vector2(x, y), _equipment.label_of(id), PlayerHud.INK, NAME_SIZE)
+	var state := "equipped" if owned else ("in backpack" if carried else "")
 	if state != "":
-		PlayerHud.draw_label(self, font, Vector2(x, y), state, PlayerHud.CODE_GREEN if lit else PlayerHud.INK, SMALL_SIZE,
+		PlayerHud.draw_label(self, font, Vector2(x, y), state, PlayerHud.CODE_GREEN, SMALL_SIZE,
 			HORIZONTAL_ALIGNMENT_RIGHT, width)
 	var why := ""
-	var color := GREY
 	if owned:
-		why = "Installed in the suit."
+		why = "Equipped. Enter or click to take it off into the backpack."
+	elif carried:
+		why = "In the backpack. Enter or click to equip it."
 	elif not _equipment.is_unlocked(id, _hud.terraform_percent):
-		why = "unlocks at %d%% terraform" % roundi(_equipment.unlock_percent(id))
-	elif not indoors:
-		why = "Walk into the habitat to craft it."
-		color = PlayerHud.REFUSE_RED if _refuse_left > 0.0 else GREY
-	elif not lit:
-		var parts: Array[String] = []
-		var short := _equipment.missing(id, _carried)
-		for material: String in short:
-			parts.append("%d %s: %s" % [short[material], str(_labels[material]).to_lower(), _recipes.where_found(material)])
-		why = "needs " + "; ".join(parts)
+		why = "%s — unlocks at %d%% terraform" % [_equipment.slot_text, roundi(_equipment.unlock_percent(id))]
 	else:
-		why = "Enter or click to craft. Each piece is crafted once."
-	PlayerHud.draw_label(self, font, Vector2(x, y + 22.0), PlayerHud.fit_text(font, why, width, SMALL_SIZE), color,
+		why = _equipment.slot_text
+	PlayerHud.draw_label(self, font, Vector2(x, y + 22.0), PlayerHud.fit_text(font, why, width, SMALL_SIZE), GREY,
 		SMALL_SIZE)
 
 
-# One body slot box in the build menu's style: the slot name, the piece's render, name and cost chips, with its
-# state mark (owned, ready tick, "missing", unlock percent, or "habitat" while outside).
-func _draw_piece(font: Font, k: int, indoors: bool) -> void:
+# One body slot box in the build menu's style: the slot name, the piece's render and name, ticked when equipped;
+# otherwise dimmed, with "in backpack" or where to make it, and its unlock percent while locked.
+func _draw_piece(font: Font, k: int) -> void:
 	var entry := _suit[k]
 	var id: String = entry["id"]
 	var rect := _cell(_backpack.slot_count() + k)
@@ -413,42 +417,31 @@ func _draw_piece(font: Font, k: int, indoors: bool) -> void:
 		return
 	var unlocked := _equipment.is_unlocked(id, _hud.terraform_percent)
 	var owned := _equipment.owns(id)
-	var lit := _equipment.can_craft(id, _hud.terraform_percent, _carried)
-	var short: Dictionary = {} if not unlocked or owned else _equipment.missing(id, _carried)
-	var wanting := unlocked and not lit and not owned
-	draw_rect(rect, TILE_FILL)
-	if wanting:
-		draw_rect(rect, MISSING_FILL)
+	var carried := _backpack.count(id) > 0
+	draw_rect(rect, TILE_FILL if owned or carried else EMPTY_FILL)
 	if _backpack.slot_count() + k == selected:
 		draw_rect(rect, SELECT_FILL)
 		draw_rect(rect, PlayerHud.MARKER_COLOR, false, 2.0)
-	elif wanting:
-		draw_rect(rect, Color(PlayerHud.REFUSE_RED, 0.55), false, 1.0)
 	var art := _tile - TILE_TEXT + TILE_EXTRA
 	var picture := Rect2(rect.position.x + (rect.size.x - art) * 0.5, rect.position.y + 3.0, art, art)
-	var tint := Color.WHITE if unlocked else LOCKED_TINT
+	var tint := Color.WHITE if owned else LOCKED_TINT
 	if _icons != null:
 		_icons.draw_icon(self, id, picture, tint)
-	var ink := PlayerHud.INK if unlocked else GREY
+	var ink := PlayerHud.INK if owned else GREY
 	var name_y := picture.end.y + 16.0
 	PlayerHud.draw_label(self, font, Vector2(rect.position.x + 4.0, name_y),
 		PlayerHud.fit_text(font, _equipment.label_of(id), rect.size.x - 8.0, TILE_NAME_SIZE), ink, TILE_NAME_SIZE,
 		HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0)
-	if _icons != null and not owned:
-		_icons.draw_cost(self, font, rect.get_center().x, name_y + 20.0, rect.size.x - 8.0, _equipment.cost_of(id), short,
-			COST_ICON, SMALL_SIZE - 1, ink, PlayerHud.REFUSE_RED, tint)
-	var corner := Vector2(rect.end.x - 4.0, rect.position.y + 16.0)
-	if not unlocked:
-		PlayerHud.draw_label(self, font, Vector2(picture.position.x, picture.get_center().y + 8.0),
-			"%d%%" % roundi(_equipment.unlock_percent(id)), PlayerHud.INK, 22, HORIZONTAL_ALIGNMENT_CENTER, picture.size.x)
-	elif owned:
-		ItemIcons.draw_tick(self, Vector2(rect.get_center().x - 9.0, name_y + 6.0), 18.0, PlayerHud.CODE_GREEN)
-	elif not indoors:
-		_corner_tag(font, corner, "habitat", GREY)
-	elif lit:
+	if owned:
 		ItemIcons.draw_tick(self, Vector2(rect.end.x - 20.0, rect.position.y + 5.0), 15.0, PlayerHud.CODE_GREEN)
 	else:
-		_corner_tag(font, corner, "missing", PlayerHud.REFUSE_RED)
+		var line := "in backpack" if carried else _equipment.slot_text
+		PlayerHud.draw_label(self, font, Vector2(rect.position.x + 4.0, name_y + 20.0),
+			PlayerHud.fit_text(font, line, rect.size.x - 8.0, SMALL_SIZE - 1), PlayerHud.CODE_GREEN if carried else GREY,
+			SMALL_SIZE - 1, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0)
+	if not unlocked and not owned and not carried:
+		PlayerHud.draw_label(self, font, Vector2(picture.position.x, picture.get_center().y + 8.0),
+			"%d%%" % roundi(_equipment.unlock_percent(id)), PlayerHud.INK, 22, HORIZONTAL_ALIGNMENT_CENTER, picture.size.x)
 	PlayerHud.draw_label(self, font, rect.position + Vector2(4.0, 13.0), str(entry["label"]).to_upper(), GREY,
 		SMALL_SIZE - 3)
 
@@ -472,6 +465,7 @@ func _draw_slot(font: Font, i: int) -> void:
 		return
 	if _icons != null:
 		_icons.draw_icon(self, type, cell.grow(-6.0))
+		_icons.draw_tier(self, type, cell.grow(-6.0))
 	var limit := maxi(_backpack.limit_of(type), 1)
 	var bar := Rect2(cell.position.x + 4.0, cell.end.y - BAR_HEIGHT - 3.0, cell.size.x - 8.0, BAR_HEIGHT)
 	draw_rect(bar, BAR_BACK)
