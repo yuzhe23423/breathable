@@ -1,0 +1,4 @@
+Reviewed-Content-Hash: src/world/deposit.gd ab7cdd41704ff22b562ab81ebbcea6e891a4bb17
+Reviewed-Content-Hash: src/world/resource_node.gd 1764bdba96347aeb4c3fc9d8807efebfbe668e12
+Reviewed-Content-Hash: src/world/crater.gd 40a95316f1b3a7ffcec5ef477704289863625ae0
+Reviewed-Content-Hash: src/data/tuning.json c8305544cc6cfaa8c0fa47d694449cc1492691d0

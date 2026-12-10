@@ -127,36 +127,40 @@ func chip() -> bool:
 
 
 ## A low dust mound (the apron lip) with a curved wall of tilted, glowing ice slabs breaking out
-## of its back half under a dust overhang, and loose ice blocks fallen in front of the face.
+## of its back half, each banded with darker layers and capped by a dust crust, and loose ice
+## blocks fallen in front of the face.
 func _build_scarp(cfg: Dictionary, rng: RandomNumberGenerator) -> void:
 	var radius := float(cfg["dome_radius"])
 	var height := float(cfg["dome_height"])
 	var sink := float(cfg["sink"])
 	var glow := float(cfg["glow"])
 	var dust := Color(cfg["apron_color"])
-	var mound := CylinderMesh.new()
-	mound.bottom_radius = radius
-	mound.top_radius = radius * 0.7
-	mound.height = height * 0.5
-	mound.radial_segments = 8
-	mound.rings = 1
-	_add_mesh(mound, dust, 0.0, Vector3.UP * (height * 0.25 - sink))
+	_add_mesh(_jagged(_slab(radius, radius * 0.7, height * 0.5, 9), rng, radius * 0.05), dust, 0.0,
+		Vector3.UP * (height * 0.25 - sink), Vector3.ZERO, 0.95)
 	var slabs := 5
 	for i in slabs:
 		var angle := ((i + 0.5) / slabs - 0.5) * PI * 0.9 + rng.randf_range(-0.08, 0.08)
 		var slab := BoxMesh.new()
 		slab.size = Vector3(radius * rng.randf_range(0.4, 0.55), height * rng.randf_range(0.8, 1.25), radius * rng.randf_range(0.3, 0.42))
-		var at := Vector3(sin(angle), 0.0, -cos(angle)) * radius * 0.42
-		_add_mesh(slab, color.lerp(Color.WHITE, rng.randf_range(0.1, 0.45)), glow * rng.randf_range(0.5, 0.8),
-			at + Vector3.UP * (slab.size.y * 0.5 - sink + height * 0.2),
-			Vector3(-rng.randf_range(0.05, 0.25), -angle, rng.randf_range(-0.12, 0.12)))
+		var at := Vector3(sin(angle), 0.0, -cos(angle)) * radius * 0.42 + Vector3.UP * (slab.size.y * 0.5 - sink + height * 0.2)
+		var tilt := Vector3(-rng.randf_range(0.05, 0.25), -angle, rng.randf_range(-0.12, 0.12))
+		_add_mesh(_jagged(slab, rng, radius * 0.03), color.lerp(Color.WHITE, rng.randf_range(0.05, 0.3)),
+			glow * rng.randf_range(0.7, 1.0), at, tilt, 0.2)
+		for band in [-0.2, 0.15]:
+			var layer := BoxMesh.new()
+			layer.size = Vector3(slab.size.x * 1.04, slab.size.y * rng.randf_range(0.05, 0.09), slab.size.z * 1.04)
+			_add_mesh(layer, color.darkened(0.35), glow * 0.35, _on_part(at, tilt, Vector3.UP * slab.size.y * band), tilt, 0.4)
+		var crust := BoxMesh.new()
+		crust.size = Vector3(slab.size.x * 1.12, height * 0.09, slab.size.z * 1.2)
+		_add_mesh(_jagged(crust, rng, radius * 0.02), dust.darkened(0.25), 0.0,
+			_on_part(at, tilt, Vector3.UP * slab.size.y * 0.5), tilt, 0.95)
 	for i in int(cfg["shards"]):
 		var block := BoxMesh.new()
 		var size := rng.randf_range(0.35, 0.7)
 		block.size = Vector3(size, size * rng.randf_range(0.6, 1.0), size * rng.randf_range(0.7, 1.1))
 		var at := Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(0.05, 0.6)) * radius
-		_add_mesh(block, color.lerp(Color.WHITE, rng.randf_range(0.2, 0.5)), glow * 0.5,
-			Vector3(at.x, height * 0.45 - sink + size * 0.3, at.y), Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6))
+		_add_mesh(_jagged(block, rng, size * 0.08), color.lerp(Color.WHITE, rng.randf_range(0.15, 0.4)), glow * 0.6,
+			Vector3(at.x, height * 0.45 - sink + size * 0.3, at.y), Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6), 0.2)
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = cfg["light_energy"]

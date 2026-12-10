@@ -23,6 +23,9 @@ var pick_radius: float
 var collide_radius: float
 ## Chunk and spray colour.
 var color: Color
+## Second colour of the model: frost base (ice), ore veins (iron), dark strata (rock), host rock
+## (sulfur) or dust crust (glacier ice).
+var accent: Color
 
 var _max_units: int
 var _center_height: float
@@ -39,15 +42,16 @@ func setup(deposit_type: String, cfg: Dictionary, visual_rng: RandomNumberGenera
 	collide_radius = cfg["collide_radius"]
 	_center_height = cfg["height"]
 	color = Color(cfg["color"])
+	accent = Color(cfg["accent"])
 	add_to_group(&"deposits")
 	add_child(_body)
 	match type:
 		"ice":
 			_build_ice(visual_rng)
 		"iron":
-			_build_blobs(visual_rng, 3, 0.55, 1.4)
+			_build_iron(visual_rng)
 		"rock":
-			_build_blobs(visual_rng, 2, 0.5, 1.0)
+			_build_strata(visual_rng)
 		"sulfur":
 			_build_sulfur(visual_rng)
 		"deep_ice":
@@ -92,10 +96,10 @@ func chip() -> bool:
 	return false
 
 
-func _material(tint: Color, glow: float) -> StandardMaterial3D:
+func _material(tint: Color, glow: float, roughness: float = 0.7) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	mat.roughness = 0.7
+	mat.roughness = roughness
 	if glow > 0.0:
 		mat.emission_enabled = true
 		mat.emission = tint
@@ -103,77 +107,176 @@ func _material(tint: Color, glow: float) -> StandardMaterial3D:
 	return mat
 
 
-func _add_mesh(mesh: Mesh, tint: Color, glow: float, at: Vector3, tilt: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+func _add_mesh(mesh: Mesh, tint: Color, glow: float, at: Vector3, tilt: Vector3 = Vector3.ZERO,
+		roughness: float = 0.7) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = FlatMesh.flatten(mesh)
-	node.material_override = _material(tint, glow)
+	node.material_override = _material(tint, glow, roughness)
 	node.position = at
 	node.rotation = tilt
 	_body.add_child(node)
 	return node
 
 
+## `mesh` with every corner pushed up to `amount` off its place (shared corners move together), so
+## primitives read as broken rock and ice rather than clean geometric solids.
+func _jagged(mesh: Mesh, rng: RandomNumberGenerator, amount: float) -> ArrayMesh:
+	var moved := {}
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for vertex: Vector3 in mesh.get_faces():
+		var key := vertex.snapped(Vector3.ONE * 0.001)
+		if not moved.has(key):
+			moved[key] = vertex + Vector3(rng.randf_range(-amount, amount), rng.randf_range(-amount, amount) * 0.6,
+				rng.randf_range(-amount, amount))
+		st.add_vertex(moved[key])
+	return st.commit()
+
+
+func _ball(radius: float, segments: int, rings: int) -> SphereMesh:
+	var ball := SphereMesh.new()
+	ball.radius = radius
+	ball.height = radius * 2.0
+	ball.radial_segments = segments
+	ball.rings = rings
+	return ball
+
+
+func _slab(bottom: float, top: float, height: float, sides: int) -> CylinderMesh:
+	var slab := CylinderMesh.new()
+	slab.bottom_radius = bottom
+	slab.top_radius = top
+	slab.height = height
+	slab.radial_segments = sides
+	slab.rings = 1
+	return slab
+
+
+## An open-bottomed crystal: a `sides`-sided prism narrowing slightly to a pointed tip at `height`.
+func _crystal(radius: float, height: float, sides: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shaft := height * 0.72
+	var tip := Vector3.UP * height
+	for i in sides:
+		var a := Vector3(cos(TAU * i / sides), 0.0, sin(TAU * i / sides)) * radius
+		var b := Vector3(cos(TAU * (i + 1) / sides), 0.0, sin(TAU * (i + 1) / sides)) * radius
+		var a_top := a * 0.85 + Vector3.UP * shaft
+		var b_top := b * 0.85 + Vector3.UP * shaft
+		for corner: Vector3 in [a, b, b_top, a, b_top, a_top, a_top, b_top, tip]:
+			st.add_vertex(corner)
+	return st.commit()
+
+
+## Rotation that leans a mesh's up axis by `lean` radians toward ground direction `toward`.
+func _lean(toward: Vector3, lean: float) -> Vector3:
+	var flat := Vector3(toward.x, 0.0, toward.z).normalized()
+	return Vector3(flat.z * lean, 0.0, -flat.x * lean)
+
+
+## Point `local` in the frame of a part placed at `at` with rotation `tilt`.
+func _on_part(at: Vector3, tilt: Vector3, local: Vector3) -> Vector3:
+	return at + Basis.from_euler(tilt) * local
+
+
+## A cluster of clear pale-blue crystals, two tall ones in the middle, on a low frosty base.
 func _build_ice(rng: RandomNumberGenerator) -> void:
+	_add_mesh(_jagged(_slab(0.8, 0.62, 0.22, 7), rng, 0.07), accent, 0.08, Vector3.UP * 0.05, Vector3.ZERO, 0.95)
+	var count := 7
+	for i in count:
+		var tall := i < 2
+		var height := rng.randf_range(1.15, 1.6) if tall else rng.randf_range(0.45, 0.95)
+		var radius := rng.randf_range(0.14, 0.19) if tall else rng.randf_range(0.08, 0.13)
+		var angle := i * TAU / count + rng.randf() * 0.5
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var offset := out * (rng.randf_range(0.0, 0.15) if tall else rng.randf_range(0.28, 0.52))
+		var tint := color.lerp(Color(0.42, 0.74, 1.0), rng.randf_range(0.25, 0.55))
+		var tilt := _lean(out, rng.randf_range(0.05, 0.2) if tall else rng.randf_range(0.3, 0.6))
+		tilt.y = rng.randf() * TAU
+		_add_mesh(_crystal(radius, height, 6), tint, 0.3, offset + Vector3.UP * 0.08, tilt, 0.1)
+
+
+## A cluster of dark rust boulders with bright ore nuggets and veins breaking through their faces.
+func _build_iron(rng: RandomNumberGenerator) -> void:
+	var count := 3
+	for i in count:
+		var size := rng.randf_range(0.4, 0.55)
+		var angle := i * TAU / count + rng.randf() * 0.7
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.22, 0.42) + Vector3.UP * size * 0.45
+		var lump := _add_mesh(_jagged(_ball(size, 6, 3), rng, size * 0.22), color.darkened(rng.randf_range(0.4, 0.55)), 0.0, at)
+		lump.scale = Vector3(rng.randf_range(1.0, 1.25), rng.randf_range(0.75, 1.0), rng.randf_range(1.0, 1.25))
+		lump.rotation.y = rng.randf() * TAU
+		for k in 3:
+			var turn := rng.randf() * TAU
+			var out := Vector3(cos(turn), rng.randf_range(0.3, 1.0), sin(turn)).normalized()
+			var nugget := _add_mesh(_jagged(_ball(rng.randf_range(0.12, 0.18), 4, 2), rng, 0.03),
+				accent.lerp(color, rng.randf_range(0.0, 0.2)), 0.8, at + out * size * 0.8,
+				Vector3(rng.randf(), rng.randf() * TAU, rng.randf()), 0.4)
+			if k == 0:
+				nugget.scale = Vector3(2.8, 0.6, 0.9)
+
+
+## A stack of grey-brown strata slabs, each smaller and shifted, alternating light and dark bands,
+## with a broken block leaning on one side.
+func _build_strata(rng: RandomNumberGenerator) -> void:
+	var y := 0.0
+	var radius := 0.78
 	for i in 4:
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = rng.randf_range(0.25, 0.45)
-		cone.height = rng.randf_range(1.0, 1.9)
-		cone.radial_segments = 5
-		cone.rings = 1
-		var angle := i * TAU / 4.0 + rng.randf() * 0.6
-		var offset := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.15, 0.5)
-		var tilt := Vector3(rng.randf_range(-0.25, 0.25), 0.0, rng.randf_range(-0.25, 0.25))
-		var tint := color.lerp(Color.WHITE, rng.randf_range(0.0, 0.5))
-		_add_mesh(cone, tint, 0.15, offset + Vector3.UP * (cone.height * 0.5 - 0.1), tilt)
+		var height := rng.randf_range(0.16, 0.24)
+		var shift := Vector3(rng.randf_range(-0.08, 0.08), 0.0, rng.randf_range(-0.08, 0.08))
+		var tint := (color if i % 2 == 0 else accent).lightened(rng.randf_range(0.0, 0.08))
+		var layer := _add_mesh(_jagged(_slab(radius, radius * 0.9, height, rng.randi_range(5, 6)), rng, 0.04), tint, 0.0,
+			shift + Vector3.UP * (y + height * 0.5),
+			Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06)), 0.9)
+		layer.scale = Vector3(1.0, 1.0, rng.randf_range(0.72, 0.9))
+		y += height * 0.95
+		radius *= rng.randf_range(0.76, 0.86)
+	var block := BoxMesh.new()
+	block.size = Vector3(rng.randf_range(0.3, 0.4), rng.randf_range(0.5, 0.65), rng.randf_range(0.25, 0.35))
+	var side := rng.randf() * TAU
+	var out := Vector3(cos(side), 0.0, sin(side))
+	_add_mesh(_jagged(block, rng, 0.05), color.darkened(0.1), 0.0, out * 0.62 + Vector3.UP * block.size.y * 0.4,
+		_lean(out, -0.35), 0.9)
 
 
-## Broken slabs of clean white-blue glacier ice on a dark base, like the scarp band it is dug from.
+## A pale host rock crusted with bright yellow sulfur and a spray of small yellow crystals on top.
+func _build_sulfur(rng: RandomNumberGenerator) -> void:
+	var semi := Vector3(0.75, 0.34, 0.68)
+	var center := Vector3.UP * 0.18
+	var host := _add_mesh(_jagged(_ball(1.0, 7, 3), rng, 0.15), accent, 0.0, center, Vector3(0.0, rng.randf() * TAU, 0.0), 0.95)
+	host.scale = semi
+	for i in 3:
+		var angle := i * TAU / 3.0 + rng.randf() * 0.8
+		var out := Vector3(cos(angle) * 0.7, rng.randf_range(0.55, 0.8), sin(angle) * 0.7).normalized()
+		var crust := _add_mesh(_jagged(_ball(rng.randf_range(0.22, 0.3), 6, 2), rng, 0.04), color, 0.15,
+			center + Vector3(out.x * semi.x, out.y * semi.y, out.z * semi.z) * 0.92, Vector3(0.0, rng.randf() * TAU, 0.0), 0.6)
+		crust.scale = Vector3(1.3, 0.4, 1.1)
+	var count := 7
+	for i in count:
+		var big := i < 2
+		var angle := i * TAU / count + rng.randf() * 0.6
+		var out := Vector3(cos(angle), 0.0, sin(angle))
+		var at := out * (rng.randf_range(0.0, 0.12) if big else rng.randf_range(0.15, 0.38))
+		var height := rng.randf_range(0.5, 0.7) if big else rng.randf_range(0.22, 0.42)
+		var tilt := _lean(out, rng.randf_range(0.2, 0.6))
+		tilt.y = rng.randf() * TAU
+		_add_mesh(_crystal(rng.randf_range(0.1, 0.14) if big else rng.randf_range(0.05, 0.09), height, 4),
+			color.lightened(rng.randf_range(0.0, 0.2)), 0.35, at + Vector3.UP * (center.y + semi.y * 0.75), tilt, 0.3)
+
+
+## Broken slabs of bright blue glacier ice on a dark dust base, some still capped with the dust
+## crust of the scarp band they are dug from.
 func _build_deep_ice(rng: RandomNumberGenerator) -> void:
-	var base := CylinderMesh.new()
-	base.bottom_radius = 0.85
-	base.top_radius = 0.6
-	base.height = 0.35
-	base.radial_segments = 6
-	base.rings = 1
-	_add_mesh(base, color.darkened(0.55), 0.0, Vector3.UP * 0.1)
+	_add_mesh(_jagged(_slab(0.88, 0.62, 0.35, 6), rng, 0.08), accent, 0.0, Vector3.UP * 0.1, Vector3.ZERO, 0.95)
 	for i in 4:
 		var slab := BoxMesh.new()
-		slab.size = Vector3(rng.randf_range(0.4, 0.6), rng.randf_range(0.8, 1.5), rng.randf_range(0.28, 0.42))
+		slab.size = Vector3(rng.randf_range(0.45, 0.65), rng.randf_range(0.95, 1.6), rng.randf_range(0.3, 0.45))
 		var angle := i * TAU / 4.0 + rng.randf() * 0.5
 		var offset := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.15, 0.4)
 		var tilt := Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
-		var tint := color.lerp(Color.WHITE, rng.randf_range(0.25, 0.7))
-		_add_mesh(slab, tint, 0.4, offset + Vector3.UP * (slab.size.y * 0.5 + 0.05), tilt)
-
-
-func _build_blobs(rng: RandomNumberGenerator, count: int, size: float, spread: float) -> void:
-	for i in count:
-		var blob := SphereMesh.new()
-		blob.radius = size
-		blob.height = size * 2.0
-		blob.radial_segments = 6
-		blob.rings = 3
-		var angle := i * TAU / count + rng.randf() * 0.8
-		var offset := Vector3(cos(angle), 0.0, sin(angle)) * (spread * 0.35 * rng.randf_range(0.5, 1.0))
-		var tint := color.lightened(rng.randf_range(-0.08, 0.1))
-		var node := _add_mesh(blob, tint, 0.0, offset + Vector3.UP * size * 0.5)
-		node.scale = Vector3(rng.randf_range(0.9, 1.3), rng.randf_range(0.6, 0.9), rng.randf_range(0.9, 1.3))
-		node.rotation.y = rng.randf() * TAU
-
-
-func _build_sulfur(rng: RandomNumberGenerator) -> void:
-	var mound := CylinderMesh.new()
-	mound.bottom_radius = 0.9
-	mound.top_radius = 0.35
-	mound.height = 0.6
-	mound.radial_segments = 6
-	mound.rings = 1
-	_add_mesh(mound, color.darkened(0.3), 0.0, Vector3.UP * 0.2)
-	var chimney := CylinderMesh.new()
-	chimney.bottom_radius = 0.35
-	chimney.top_radius = 0.18
-	chimney.height = rng.randf_range(0.5, 0.8)
-	chimney.radial_segments = 6
-	chimney.rings = 1
-	_add_mesh(chimney, color, 0.3, Vector3.UP * (0.5 + chimney.height * 0.5))
+		var at := offset + Vector3.UP * (slab.size.y * 0.5 + 0.05)
+		_add_mesh(_jagged(slab, rng, 0.06), color.lerp(Color.WHITE, rng.randf_range(0.2, 0.45)), 0.6, at, tilt, 0.2)
+		if i % 2 == 0:
+			var crust := BoxMesh.new()
+			crust.size = Vector3(slab.size.x * 1.1, 0.1, slab.size.z * 1.15)
+			_add_mesh(_jagged(crust, rng, 0.03), accent, 0.0, _on_part(at, tilt, Vector3.UP * slab.size.y * 0.5), tilt, 0.95)
