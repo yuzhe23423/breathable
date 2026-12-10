@@ -1,7 +1,7 @@
 class_name Equipment
 extends RefCounted
-## Body equipment crafted at the habitat: servo boots, a bigger O₂ tank, a jetpack and a cargo rack. Each piece is
-## crafted once and kept by every later unit. Holds the costs, unlocks and effect values from the
+## Body equipment made at a fabricator: servo boots, a bigger O₂ tank, a jetpack and a cargo rack. A made piece is a
+## backpack item until equipped; an equipped piece is kept by every later unit. Holds the costs, unlocks and effect values from the
 ## `equipment` block of tuning.json and which pieces are owned; callers pass in carried counts and
 ## terraform percent, the same way as `Recipes`.
 ##
@@ -13,7 +13,8 @@ const IDS: Array[String] = ["boots", "tank", "jetpack", "rack"]
 ## Keys every list entry needs.
 const ENTRY_KEYS := ["id", "label", "unlock_percent", "cost"]
 ## Keys of the `equipment` tuning block.
-const KEYS := ["list", "boots_walk_speed", "tank_o2_max", "install_seconds", "jetpack", "rack_slots"]
+const KEYS := ["list", "boots_walk_speed", "tank_o2_max", "install_seconds", "jetpack", "rack_slots", "craft_seconds",
+	"slot_text", "owned_message", "rack_busy_message", "locked_format"]
 ## Keys of the `equipment.jetpack` tuning block.
 const JETPACK_KEYS := ["thrust", "max_seconds", "seconds_per_fuel", "fuel"]
 
@@ -35,6 +36,16 @@ var jet_seconds_per_fuel: float
 var jet_fuel: String
 ## Backpack slots the cargo rack adds.
 var rack_slots: int
+## Seconds a fabricator takes to make one piece.
+var craft_seconds: float
+## Body slot line of a piece not equipped and not carried.
+var slot_text: String
+## Refusal when equipping a piece already equipped.
+var owned_message: String
+## Refusal when taking the cargo rack off while its slots hold anything.
+var rack_busy_message: String
+## Fabricator refusal for a piece still locked, with its unlock percent.
+var locked_format: String
 
 var _entries: Dictionary = {}
 var _owned: Dictionary = {}
@@ -56,6 +67,11 @@ func _init(config: Dictionary) -> void:
 	jet_seconds_per_fuel = jet["seconds_per_fuel"]
 	jet_fuel = jet["fuel"]
 	rack_slots = int(config["rack_slots"])
+	craft_seconds = config["craft_seconds"]
+	slot_text = config["slot_text"]
+	owned_message = config["owned_message"]
+	rack_busy_message = config["rack_busy_message"]
+	locked_format = config["locked_format"]
 
 
 ## True when `id` is a known piece.
@@ -99,19 +115,11 @@ func owns(id: String) -> bool:
 	return _owned.get(id, false)
 
 
-## True when the piece is not owned yet, is unlocked and every material is carried.
-func can_craft(id: String, terraform_percent: float, carried: Dictionary) -> bool:
-	return not owns(id) and is_unlocked(id, terraform_percent) and missing(id, carried).is_empty()
-
-
-## Marks the piece owned and takes its cost out of `backpack`. The caller checks `can_craft` first.
-func craft(id: String, backpack: Backpack) -> void:
-	var cost := cost_of(id)
-	for material: String in cost:
-		backpack.remove(material, int(cost[material]))
-	_owned[id] = true
-
-
-## Marks the piece owned without any cost (debug and evidence captures).
+## Marks the piece equipped.
 func grant(id: String) -> void:
 	_owned[id] = true
+
+
+## Marks the piece no longer equipped.
+func revoke(id: String) -> void:
+	_owned[id] = false

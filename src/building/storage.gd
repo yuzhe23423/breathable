@@ -1,6 +1,6 @@
 class_name Storage
 extends RefCounted
-## Every storage the player can reach: placed storage crates and the habitat locker. Each unit is a
+## Every storage the player can reach: placed storage crates and the pod locker. Each unit is a
 ## `Backpack` with its own slot count and one stack limit for every material, at a fixed ground position.
 ## It also answers the nearby pull: what the backpack plus every unit in range holds, and taking a cost from
 ## the backpack first, then from the units in range, nearest first. Units are never touched by a death.
@@ -36,9 +36,22 @@ func _init(cfg: Dictionary, materials: Array) -> void:
 		_limits[type] = int(cfg["stack_limit"])
 
 
-## Adds the habitat locker at ground position `at` and returns its unit.
-func add_locker(at: Vector2) -> Dictionary:
-	return _add(_cfg["locker_label"], int(_cfg["locker_slots"]), at, {})
+## Adds the pod's supply locker with `slots` slots at ground position `at` and returns its unit.
+func add_locker(at: Vector2, slots: int) -> Dictionary:
+	return _add(_cfg["locker_label"], slots, at, {})
+
+
+## Adds a storage locker unit labelled `label` for the placed station `entry` (a base piece).
+func add_station_locker(entry: Dictionary, label: String) -> Dictionary:
+	return _add(label, int(_cfg["locker_slots"]), Vector2(entry["x"], entry["z"]), entry)
+
+
+## The unit of machine or station `entry`, or empty.
+func unit_of(entry: Dictionary) -> Dictionary:
+	for unit: Dictionary in units:
+		if is_same(unit["entry"], entry):
+			return unit
+	return {}
 
 
 ## Adds a crate unit for machine `entry` when it is a storage crate; connect it to `Machines.machine_added`.
@@ -69,7 +82,7 @@ func crates() -> Array[Dictionary]:
 	return out
 
 
-## The habitat locker's unit, or empty before it is added.
+## The pod locker's unit, or empty before it is added.
 func locker() -> Dictionary:
 	for unit: Dictionary in units:
 		if unit["entry"].is_empty():
@@ -110,6 +123,18 @@ func take(cost: Dictionary, backpack: Backpack, p: Vector2) -> void:
 	var near := in_range(p, pull_range)
 	for material: String in cost:
 		var left: int = int(cost[material]) - backpack.remove(material, int(cost[material]))
+		for unit: Dictionary in near:
+			if left <= 0:
+				break
+			left -= unit["box"].remove(material, left)
+
+
+## Takes `cost` ({material: units}) from the units in pull range of `p` only, nearest first. The caller checks
+## the cost is there first.
+func take_from_units(cost: Dictionary, p: Vector2) -> void:
+	var near := in_range(p, pull_range)
+	for material: String in cost:
+		var left := int(cost[material])
 		for unit: Dictionary in near:
 			if left <= 0:
 				break
