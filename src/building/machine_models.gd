@@ -1,6 +1,6 @@
 class_name MachineModels
 extends RefCounted
-## Low-poly, flat-shaded models of the 11 machines, centred on their footprint with the ground
+## Low-poly, flat-shaded models of the 12 machines, centred on their footprint with the ground
 ## at y = 0. Palette follows the habitat (white shell, orange trim) with one accent per machine.
 ## Meshes and materials are built once per machine id and shared by every instance. Fans and rotors
 ## sit under pivots tagged `SPIN_META`, status lights carry `BLINK_META`, and `STEAM_VENTS` lists where
@@ -264,6 +264,17 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_box(parts, Vector3(0.36, 0.36, 0.36), Vector3(0.0, 3.6, 0.0), ORANGE)
 			_fan(parts, Vector3(0.0, 2.3, 0.0), Vector3.ZERO, 0.4, "pump", 0.8)
 			_status(parts, Vector3(0.0, 3.85, 0.0))
+		"crate":
+			_box(parts, Vector3(1.7, 0.12, 1.3), Vector3(0.0, 0.06, 0.0), DARK)
+			_box(parts, Vector3(1.6, 0.9, 1.2), Vector3(0.0, 0.57, 0.0), WHITE)
+			_box(parts, Vector3(1.62, 0.08, 1.22), Vector3(0.0, 0.55, 0.0), SHADE)
+			_box(parts, Vector3(1.7, 0.12, 1.3), Vector3(0.0, 1.08, 0.0), ORANGE)
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					_box(parts, Vector3(0.1, 0.95, 0.1), Vector3(sx * 0.8, 0.57, sz * 0.6), ORANGE)
+				_box(parts, Vector3(0.06, 0.08, 0.4), Vector3(sx * 0.83, 0.82, 0.0), GREY)
+				_box(parts, Vector3(0.12, 0.16, 0.05), Vector3(sx * 0.3, 1.0, 0.62), GREY)
+			_box(parts, Vector3(0.42, 0.16, 0.04), Vector3(0.0, 0.76, 0.62), CYAN, 1.2)
 		"shelter":
 			var r := SHELTER_RADIUS
 			_add(parts, _shelter_dome(), Vector3.ZERO, WHITE, 0.0, Vector3.ZERO, true)

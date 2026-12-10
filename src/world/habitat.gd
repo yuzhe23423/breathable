@@ -21,6 +21,13 @@ const TERMINAL_RADIUS := 6.0
 const TERMINAL_CYAN := Color("7fe8ff")
 ## Bunk centres around the wall (0 is -z, the door is at 180), clear of the cradle, dispenser,
 ## terminal and the door path; one bunk per nameplate.
+## The storage locker against the wall between the cradle and the dispenser.
+const LOCKER_ANGLE_DEG := 25.0
+const LOCKER_RADIUS := 6.0
+## The fabricator against the wall between the cradle and the terminal.
+const FABRICATOR_ANGLE_DEG := -20.0
+const FABRICATOR_RADIUS := 6.0
+const WORK_LIGHT := Color("ffb45c")
 const BUNK_ANGLES_DEG: Array[float] = [-90.0, -116.0, -142.0, 92.0, 118.0]
 const BUNK_RADIUS := 5.9
 const MATTRESS_BLUE := Color("6f7d8c")
@@ -43,7 +50,7 @@ var _cradle_z: float
 var _plates: Array[Vector3] = []
 
 
-## Builds the dome, floor, door frame, cradle, dispenser, terminal and one bunk per entry of
+## Builds the dome, floor, door frame, cradle, dispenser, terminal, storage locker, fabricator and one bunk per entry of
 ## `nameplates` (the bunk's name label) from the `world.habitat` config.
 func setup(cfg: Dictionary, nameplates: Array) -> void:
 	_radius = cfg["radius"]
@@ -65,6 +72,8 @@ func setup(cfg: Dictionary, nameplates: Array) -> void:
 	_add_cradle()
 	_add_dispenser()
 	_add_terminal()
+	_add_locker()
+	_add_fabricator()
 	for i in nameplates.size():
 		_add_bunk(BUNK_ANGLES_DEG[i], nameplates[i])
 	var lamp := OmniLight3D.new()
@@ -95,6 +104,18 @@ func dispenser_position() -> Vector3:
 func terminal_position() -> Vector3:
 	var a := deg_to_rad(TERMINAL_ANGLE_DEG)
 	return to_global(Vector3(sin(a), 0.0, -cos(a)) * TERMINAL_RADIUS)
+
+
+## World position of the storage locker's base, against the dome wall.
+func locker_position() -> Vector3:
+	var a := deg_to_rad(LOCKER_ANGLE_DEG)
+	return to_global(Vector3(sin(a), 0.0, -cos(a)) * LOCKER_RADIUS)
+
+
+## World position of the fabricator's base, against the dome wall.
+func fabricator_position() -> Vector3:
+	var a := deg_to_rad(FABRICATOR_ANGLE_DEG)
+	return to_global(Vector3(sin(a), 0.0, -cos(a)) * FABRICATOR_RADIUS)
 
 
 ## World positions of the bunk nameplates.
@@ -263,6 +284,103 @@ func _add_terminal() -> void:
 	glow.emission = TERMINAL_CYAN
 	screen_mesh.material_override = glow
 	screen_pivot.add_child(screen_mesh)
+
+
+func _add_locker() -> void:
+	var stand := Node3D.new()
+	var base := locker_position() - global_position
+	stand.position = base
+	stand.rotation.y = atan2(-base.x, -base.z)
+	add_child(stand)
+	var plinth := BoxMesh.new()
+	plinth.size = Vector3(1.5, 0.1, 0.7)
+	_add_part(FlatMesh.flatten(plinth), Vector3(0.0, 0.05, 0.0), DISPENSER_GREY, stand)
+	var body := BoxMesh.new()
+	body.size = Vector3(1.4, 1.95, 0.6)
+	_add_part(FlatMesh.flatten(body), Vector3(0.0, 1.075, 0.0), DOME_WHITE, stand)
+	var cap := BoxMesh.new()
+	cap.size = Vector3(1.5, 0.1, 0.7)
+	_add_part(FlatMesh.flatten(cap), Vector3(0.0, 2.1, 0.0), TRIM_ORANGE, stand)
+	var band := BoxMesh.new()
+	band.size = Vector3(1.42, 0.1, 0.62)
+	_add_part(FlatMesh.flatten(band), Vector3(0.0, 0.45, 0.0), TRIM_ORANGE, stand)
+	var seam := BoxMesh.new()
+	seam.size = Vector3(0.03, 1.8, 0.02)
+	_add_part(FlatMesh.flatten(seam), Vector3(0.0, 1.1, 0.31), CRADLE_DARK, stand)
+	for side in [-1.0, 1.0]:
+		var handle := BoxMesh.new()
+		handle.size = Vector3(0.05, 0.32, 0.06)
+		_add_part(FlatMesh.flatten(handle), Vector3(side * 0.1, 1.15, 0.33), TRIM_ORANGE, stand)
+		for y in [1.72, 1.82]:
+			var vent := BoxMesh.new()
+			vent.size = Vector3(0.4, 0.04, 0.02)
+			_add_part(FlatMesh.flatten(vent), Vector3(side * 0.38, y, 0.31), CRADLE_DARK, stand)
+	var screen := BoxMesh.new()
+	screen.size = Vector3(0.26, 0.16, 0.02)
+	var screen_mesh := MeshInstance3D.new()
+	screen_mesh.mesh = FlatMesh.flatten(screen)
+	screen_mesh.position = Vector3(0.4, 1.35, 0.31)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = TERMINAL_CYAN
+	glow.emission_enabled = true
+	glow.emission = TERMINAL_CYAN
+	screen_mesh.material_override = glow
+	stand.add_child(screen_mesh)
+
+
+## A white bench press: a work bed under an orange-trimmed gantry with a press head and an amber work light.
+func _add_fabricator() -> void:
+	var stand := Node3D.new()
+	var base := fabricator_position() - global_position
+	stand.position = base
+	stand.rotation.y = atan2(-base.x, -base.z)
+	add_child(stand)
+	var plinth := BoxMesh.new()
+	plinth.size = Vector3(1.5, 0.1, 0.9)
+	_add_part(FlatMesh.flatten(plinth), Vector3(0.0, 0.05, 0.0), DISPENSER_GREY, stand)
+	var body := BoxMesh.new()
+	body.size = Vector3(1.4, 0.8, 0.8)
+	_add_part(FlatMesh.flatten(body), Vector3(0.0, 0.5, 0.0), DOME_WHITE, stand)
+	var top := BoxMesh.new()
+	top.size = Vector3(1.5, 0.08, 0.9)
+	_add_part(FlatMesh.flatten(top), Vector3(0.0, 0.94, 0.0), TRIM_ORANGE, stand)
+	var bed := BoxMesh.new()
+	bed.size = Vector3(0.8, 0.05, 0.5)
+	_add_part(FlatMesh.flatten(bed), Vector3(0.0, 1.0, 0.05), CRADLE_DARK, stand)
+	for side in [-1.0, 1.0]:
+		var post := BoxMesh.new()
+		post.size = Vector3(0.14, 1.0, 0.3)
+		_add_part(FlatMesh.flatten(post), Vector3(side * 0.6, 1.48, -0.2), DOME_WHITE, stand)
+		var drawer := BoxMesh.new()
+		drawer.size = Vector3(0.5, 0.04, 0.02)
+		_add_part(FlatMesh.flatten(drawer), Vector3(side * 0.33, 0.62, 0.41), CRADLE_DARK, stand)
+	var beam := BoxMesh.new()
+	beam.size = Vector3(1.4, 0.18, 0.36)
+	_add_part(FlatMesh.flatten(beam), Vector3(0.0, 2.04, -0.17), TRIM_ORANGE, stand)
+	var ram := BoxMesh.new()
+	ram.size = Vector3(0.12, 0.35, 0.12)
+	_add_part(FlatMesh.flatten(ram), Vector3(0.0, 1.78, 0.0), CRADLE_DARK, stand)
+	var head := BoxMesh.new()
+	head.size = Vector3(0.5, 0.14, 0.36)
+	_add_part(FlatMesh.flatten(head), Vector3(0.0, 1.55, 0.02), DOME_SHADE, stand)
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.9, 0.04, 0.08)
+	var lamp_mesh := MeshInstance3D.new()
+	lamp_mesh.mesh = FlatMesh.flatten(lamp)
+	lamp_mesh.position = Vector3(0.0, 1.93, 0.02)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = WORK_LIGHT
+	glow.emission_enabled = true
+	glow.emission = WORK_LIGHT
+	glow.emission_energy_multiplier = 2.0
+	lamp_mesh.material_override = glow
+	stand.add_child(lamp_mesh)
+	var light := OmniLight3D.new()
+	light.position = Vector3(0.0, 1.8, 0.25)
+	light.light_color = WORK_LIGHT
+	light.light_energy = 0.8
+	light.omni_range = 1.8
+	stand.add_child(light)
 
 
 ## A low-poly bunk along the wall at `angle_deg` with a headboard nameplate facing the room.

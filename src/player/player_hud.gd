@@ -30,6 +30,14 @@ const LABEL_WIDTH := 120.0
 const BAR_WIDTH := 170.0
 const BAR_HEIGHT := 14.0
 const COMPASS_HALF_WIDTH := 170.0
+const COMPASS_TOP := 44.0
+const COMPASS_HEIGHT := 44.0
+## Height of the compact vitals strip the full screens draw in their header.
+const VITALS_ROW := 22.0
+const VITALS_SIZE := 13
+const VITALS_LABEL := 64.0
+const VITALS_BAR := 8.0
+const VITALS_GAP := 16.0
 const COMPASS_SPAN_DEG := 60.0
 const MESSAGE_SECONDS := 2.5
 const BANNER_PAD := 14.0
@@ -45,6 +53,9 @@ const SUN_YELLOW := Color("ffd27a")
 const CLOCK_WIDTH := 180.0
 const GLYPH_RADIUS := 7.0
 const STORM_LINE_GAP := 6.0
+const HOLD_BAR_HEIGHT := 4.0
+## Narrowest free space right of an open menu panel that the prompt rows move into.
+const MIN_SIDE_ROW_WIDTH := 240.0
 
 ## World node the marker points at; no marker is drawn once it is freed.
 var marker_target: Node3D
@@ -77,8 +88,14 @@ var refuel_prompt: bool = false
 var refuel_text: String = ""
 ## Shows the "E  TERMINAL LOG" prompt while true.
 var terminal_prompt: bool = false
+## Prompt to open the storage at hand ("E  OPEN HABITAT LOCKER"); blank hides it. `Player` writes it.
+var storage_prompt: String = ""
 ## Prompt to collect a machine's store ("E  COLLECT 3 METHALOX"); blank hides it. `PowerGrid` writes it.
 var collect_prompt: String = ""
+## The deconstruct hold prompt ("HOLD X  DECONSTRUCT HEATER"), or "" when not aiming at a built machine.
+var deconstruct_prompt: String = ""
+## How far the deconstruct hold has gone (0-1), drawn as a bar under its prompt; negative while not held.
+var deconstruct_progress: float = -1.0
 ## Objective hint line under the compass; blank hides it. The build menu drives it.
 var objective_hint: String = ""
 ## Shorter form of `objective_hint`, shown instead when the full one needs more than `banner_max_lines` lines.
@@ -110,6 +127,7 @@ var _labels: Dictionary = {}
 var _colors: Dictionary = {}
 var _counts: Dictionary = {}
 var _build_menu_open: bool = false
+var _screen_open: bool = false
 var _message: String = ""
 var _message_left: float = 0.0
 var _glitch_rng := RandomNumberGenerator.new()
@@ -139,6 +157,49 @@ func set_build_menu_open(open: bool) -> void:
 	_build_menu_open = open
 
 
+## A full screen (build, backpack, storage, fabricator) is open or closed. While one is open the counts list,
+## needs, HR, terraform and clock panels, toasts and world markers hide (the screen shows `draw_vitals` instead);
+## closing restores them.
+func set_screen_open(open: bool) -> void:
+	_screen_open = open
+	_build_menu_open = open
+
+
+## The space a full screen may fill: the visor's safe opening below the compass band, `max_fraction` of its
+## width wide and centred.
+func screen_area(max_fraction: float) -> Rect2:
+	var safe := _safe_rect()
+	var top := COMPASS_TOP + COMPASS_HEIGHT + COMPASS_POINTER + float(_layout["band_gap"])
+	var width := safe.size.x * max_fraction
+	return Rect2(safe.get_center().x - width * 0.5, top, width, maxf(safe.end.y - top, 0.0))
+
+
+## A panel of `panel_size` centred in `area`, both ways (pixel-snapped).
+static func place_screen(area: Rect2, panel_size: Vector2) -> Rect2:
+	return Rect2((area.get_center() - panel_size * 0.5).floor(), panel_size)
+
+
+## Draws the compact oxygen / warmth / hunger strip across `rect`: each need's label and a small bar in the needs
+## panel's colours with its live value (the label turns green while oxygen is low).
+func draw_vitals(canvas: CanvasItem, font: Font, rect: Rect2) -> void:
+	var values: Array[float] = [0.0, 0.0, 0.0]
+	var full: Array[float] = [Needs.MAX, Needs.MAX, Needs.MAX]
+	var low := needs != null and needs.is_o2_low()
+	if needs != null:
+		values = [needs.o2, needs.warmth, needs.hunger]
+		full[0] = needs.o2_max
+	var cell := (rect.size.x + VITALS_GAP) / 3.0
+	var mid := rect.get_center().y
+	for i in 3:
+		var x := rect.position.x + i * cell
+		draw_label(canvas, font, Vector2(x, mid + 5.0), NORMAL_LABELS[i], CODE_GREEN if low and i == 0 else INK, VITALS_SIZE)
+		var bar := Rect2(x + VITALS_LABEL, mid - VITALS_BAR * 0.5, maxf(cell - VITALS_GAP - VITALS_LABEL, 8.0), VITALS_BAR)
+		canvas.draw_rect(bar, BAR_BACK)
+		canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(values[i] / full[i], 0.0, 1.0), bar.size.y)),
+			BAR_COLORS[i])
+		canvas.draw_rect(bar, INK, false, 1.0)
+
+
 ## Shows `text` on screen for `seconds`.
 func show_message(text: String, seconds: float = MESSAGE_SECONDS) -> void:
 	_message = text
@@ -166,18 +227,19 @@ func _draw() -> void:
 		draw_line(center + dir * 6.0, center + dir * 12.0, SHADOW, 4.0)
 		draw_line(center + dir * 6.0, center + dir * 12.0, INK, 2.0)
 	var panels: Array[Rect2] = [
-		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, 44.0, COMPASS_HALF_WIDTH * 2.0 + 20.0, 44.0),
+		Rect2(size.x * 0.5 - COMPASS_HALF_WIDTH - 10.0, COMPASS_TOP, COMPASS_HALF_WIDTH * 2.0 + 20.0, COMPASS_HEIGHT),
 		Rect2(INSET, size.y - INSET - 3.0 * ROW_HEIGHT - 16.0, 14.0 + LABEL_WIDTH + _o2_bar_width() + 14.0, 3.0 * ROW_HEIGHT + 16.0),
 		Rect2(size.x - INSET - 310.0, MARGIN - 26.0, 310.0, 58.0),
 		Rect2(size.x - INSET - 150.0, size.y - INSET - 34.0, 150.0, 34.0),
 		Rect2(size.x - INSET - CLOCK_WIDTH, MARGIN + 40.0, CLOCK_WIDTH, 34.0)]
 	_draw_compass(font, panels[0])
-	_draw_needs(font, panels[1])
-	_draw_terraform(font, panels[2])
-	_draw_clock(font, panels[4])
-	draw_rect(panels[3], PANEL)
-	_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
-	if storm_line != "":
+	if not _screen_open:
+		_draw_needs(font, panels[1])
+		_draw_terraform(font, panels[2])
+		_draw_clock(font, panels[4])
+		draw_rect(panels[3], PANEL)
+		_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
+	if storm_line != "" and not _screen_open:
 		panels.append(_draw_storm_line(font, panels[4]))
 	if _build_menu_open:
 		panels.append(build_menu_rect)
@@ -202,7 +264,9 @@ func _draw() -> void:
 		var rect := _draw_banner(font, hint, Vector2(column.get_center().x, top + BANNER_ASCENT), column.size.x, MARKER_COLOR)
 		panels.append(rect)
 		top = rect.end.y + gap
-	if toasts != null:
+	if toasts != null and _screen_open:
+		toasts.layout(Rect2())
+	elif toasts != null:
 		panels.append_array(toasts.layout(Rect2(column.position.x, top, column.size.x, column.end.y - top)))
 	var rows: Array = []
 	if _message_left > 0.0:
@@ -211,18 +275,32 @@ func _draw() -> void:
 		rows.append([refuel_text, INK, _layout["prompt_y"]])
 	if terminal_prompt:
 		rows.append(["E  TERMINAL LOG", INK, _layout["prompt_y"]])
+	elif storage_prompt != "":
+		rows.append([storage_prompt, INK, _layout["prompt_y"]])
 	elif collect_prompt != "":
 		rows.append([collect_prompt, INK, _layout["prompt_y"]])
+	if deconstruct_prompt != "":
+		rows.append([deconstruct_prompt, INK, _layout["prompt_y"], deconstruct_progress])
 	if placement_note != "":
 		rows.append([placement_note, CODE_GREEN if placement_ok else REFUSE_RED, _layout["placement_y"]])
 	var below := 0.0
 	var row_width := minf(float(_layout["banner_max_width"]), safe.size.x)
+	var row_x := center.x
+	# An open menu panel on the left keeps the rows in the free space to its right when that space is wide enough.
+	if _build_menu_open and build_menu_rect.size.x > 0.0 and safe.end.x - build_menu_rect.end.x - 2.0 * gap >= MIN_SIDE_ROW_WIDTH:
+		row_width = minf(row_width, safe.end.x - build_menu_rect.end.x - 2.0 * gap)
+		row_x = (build_menu_rect.end.x + safe.end.x) * 0.5
 	for row: Array in rows:
 		var baseline := maxf(size.y * float(row[2]), below + gap + BANNER_ASCENT)
-		var rect := _draw_banner(font, row[0], Vector2(center.x, baseline), row_width, row[1])
+		var rect := _draw_banner(font, row[0], Vector2(row_x, baseline), row_width, row[1])
+		if row.size() > 3 and float(row[3]) >= 0.0:
+			var track := Rect2(rect.position.x + BANNER_PAD, rect.end.y - HOLD_BAR_HEIGHT - 3.0,
+				rect.size.x - 2.0 * BANNER_PAD, HOLD_BAR_HEIGHT)
+			draw_rect(track, BAR_BACK)
+			draw_rect(Rect2(track.position, Vector2(track.size.x * clampf(float(row[3]), 0.0, 1.0), track.size.y)), MARKER_COLOR)
 		panels.append(rect)
 		below = rect.end.y
-	if camera != null and not _is_sheltered():
+	if camera != null and not _screen_open and not _is_sheltered():
 		var markers: Array = [[marker_target, marker_label, false], [cache_target, cache_label, false]]
 		var nodes := node_targets.filter(func(node: Node3D) -> bool: return is_instance_valid(node))
 		var from := camera.global_position

@@ -1,0 +1,12 @@
+Reviewed-Content-Hash: src/building/storage.gd d9e7061c01f212e055aa78115ced83a6495b398e
+Reviewed-Content-Hash: src/ui/transfer_screen.gd 088827c972f8a6207bed469e06b788927f2a22dd
+Reviewed-Content-Hash: src/player/backpack.gd 39a6e89d90ac104253e4e38bf22af55efe03da5b
+Reviewed-Content-Hash: src/player/player.gd 813530b9a9dedc479aaa18335f44b471c43aec0e
+Reviewed-Content-Hash: src/player/player_hud.gd 80d669fb83455d091b706d35190c136b7ff823b9
+Reviewed-Content-Hash: src/ui/build_menu.gd 0f6a8ab6f73dc9c13f38b01eedc43146df399d8e
+Reviewed-Content-Hash: src/building/placement.gd 1370745819f16efd971c0e2cfa3ca7d14a741e3a
+Reviewed-Content-Hash: src/building/machine_models.gd 8072198ce7ce46afed094ec1d09dc8d00a6dd481
+Reviewed-Content-Hash: src/world/habitat.gd 7ddc732566e248dac214a611aedfb9837403ddf7
+Reviewed-Content-Hash: src/world/crater.gd 2ae4df2a4d2f56046ce9a9626261e29231c6246a
+Reviewed-Content-Hash: src/data/tuning.json 3f88040ca61d9d270ef751de8be6966b48f94a11
+Reviewed-Content-Hash: project.godot 98f3744807ed4ddc3db39d95c566e9c5746e0863
