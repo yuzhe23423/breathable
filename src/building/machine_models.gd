@@ -2,7 +2,9 @@ class_name MachineModels
 extends RefCounted
 ## Low-poly, flat-shaded models of the 11 machines, centred on their footprint with the ground
 ## at y = 0. Palette follows the habitat (white shell, orange trim) with one accent per machine.
-## Meshes and materials are built once per machine id and shared by every instance.
+## Meshes and materials are built once per machine id and shared by every instance. Fans and rotors
+## sit under pivots tagged `SPIN_META`, status lights carry `BLINK_META`, and `STEAM_VENTS` lists where
+## steam rises; `Machine` animates them while the machine runs.
 ##
 ## Implements: design/game-brief.md (Look and references, Features item 4).
 
@@ -35,6 +37,24 @@ const SHELTER_SEGMENTS := 10
 const SHELTER_RINGS := 4
 const SHELTER_DOOR_RINGS := 2
 const WINDOW_WARM := Color("ffd59a")
+const MATTRESS := Color("6f7d8c")
+const GROW_PINK := Color("ff7ad9")
+const PANEL_SKY := Color("9cc4ec")
+const STATUS_GREEN := Color("7dff8a")
+## Meta key on spinning pivots (fans, rotors); its value is the pivot's speed as a multiple of the tuned
+## fan speed. Each pivot spins about its own y axis.
+const SPIN_META := &"spin"
+## Meta key on the status-light meshes that blink while the machine runs.
+const BLINK_META := &"blink"
+## Local positions where steam rises from a running machine, per machine id.
+const STEAM_VENTS := {
+	"melter": [Vector3(-1.0, 3.1, -0.9)],
+	"processor": [Vector3(0.0, 5.9, 0.0)],
+	"power": [Vector3(0.0, 2.6, 0.0)],
+	"sabatier": [Vector3(3.5, 6.65, 0.0)],
+}
+const FAN_BLADES := 3
+const FAN_PITCH := 0.35
 
 static var _parts: Dictionary = {}
 static var _materials: Dictionary = {}
@@ -46,7 +66,7 @@ static func build(id: String, override: Material = null) -> Node3D:
 	if not _parts.has(id):
 		_parts[id] = _make_parts(id)
 	var root := Node3D.new()
-	var pivots: Dictionary[int, Node3D] = {}
+	var pivots: Dictionary[String, Node3D] = {}
 	for part: Dictionary in _parts[id]:
 		var node := MeshInstance3D.new()
 		node.mesh = part["mesh"]
@@ -56,17 +76,21 @@ static func build(id: String, override: Material = null) -> Node3D:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
 			node.material_override = part["material"]
-		if not part.has("sapling"):
+			if part.has("blink"):
+				node.set_meta(BLINK_META, true)
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not part.has("group"):
 			root.add_child(node)
 			continue
-		var index: int = part["sapling"]
-		if not pivots.has(index):
-			pivots[index] = Node3D.new()
-			pivots[index].position = part["pivot"]
-			pivots[index].set_meta(SAPLING_META, true)
-			root.add_child(pivots[index])
-		node.transform = node.transform.translated(-part["pivot"])
-		pivots[index].add_child(node)
+		var group: String = part["group"]
+		if not pivots.has(group):
+			var pivot := Node3D.new()
+			pivot.transform = part["pivot"]
+			pivot.set_meta(part["meta"], part["meta_value"])
+			root.add_child(pivot)
+			pivots[group] = pivot
+		node.transform = pivots[group].transform.affine_inverse() * node.transform
+		pivots[group].add_child(node)
 	return root
 
 
@@ -82,6 +106,11 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_box(parts, Vector3(0.32, 0.08, 0.32), Vector3(0.3, 3.52, 0.0), ORANGE)
 			for side in [-1.0, 1.0]:
 				_box(parts, Vector3(0.5, 0.14, 0.05), Vector3(0.0, 1.5, side * 0.71), CYAN, 1.5)
+				_cyl(parts, 0.36, 0.36, 0.12, Vector3(side * 0.7, 1.55, 0.0), SHADE, 8, 0.0, Vector3(0.0, 0.0, 90.0))
+				_fan(parts, Vector3(side * 0.78, 1.55, 0.0), Vector3(0.0, 0.0, 90.0), 0.3, "fan%d" % int(side), side)
+			_cyl(parts, 0.2, 0.2, 1.3, Vector3(-0.55, 0.85, -0.55), SHADE, 6)
+			_cyl(parts, 0.22, 0.22, 0.08, Vector3(-0.55, 1.2, -0.55), ORANGE, 6)
+			_status(parts, Vector3(0.5, 2.05, 0.5))
 		"heater":
 			_box(parts, Vector3(1.8, 0.5, 1.8), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_box(parts, Vector3(1.7, 0.9, 1.4), Vector3(0.0, 0.65, 0.0), WHITE)
@@ -91,6 +120,11 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 				_box(parts, Vector3(1.4, 0.65, 0.06), Vector3(0.0, 0.65, side * 0.71), DARK)
 				for y in [0.42, 0.58, 0.74, 0.9]:
 					_box(parts, Vector3(1.3, 0.07, 0.05), Vector3(0.0, y, side * 0.74), FLAME, 2.5)
+			for i in 6:
+				_box(parts, Vector3(0.05, 0.45, 1.1), Vector3(0.1 + 0.13 * i, 1.42, 0.0), SHADE)
+				_box(parts, Vector3(0.07, 0.05, 1.1), Vector3(0.1 + 0.13 * i, 1.66, 0.0), FLAME, 1.8)
+			_fan(parts, Vector3(-0.45, 1.58, 0.0), Vector3.ZERO, 0.2, "fan", 1.5)
+			_status(parts, Vector3(-0.8, 1.25, 0.55))
 		"melter":
 			_box(parts, Vector3(2.8, 0.5, 2.8), Vector3(0.0, -0.05, 0.0), ORANGE)
 			for k in 3:
@@ -101,13 +135,26 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_cyl(parts, 1.4, 1.4, 0.05, Vector3(0.0, 1.5, 0.0), ICE_BLUE, 10, 0.7)
 			_cyl(parts, 0.13, 0.13, 0.9, Vector3(1.5, 1.0, 0.0), ORANGE, 6, 0.0, Vector3(0.0, 0.0, 90.0))
 			_cyl(parts, 0.13, 0.13, 0.9, Vector3(1.85, 0.55, 0.0), ORANGE, 6)
+			_cyl(parts, 0.16, 0.2, 1.8, Vector3(-1.0, 2.1, -0.9), GREY, 6)
+			_cyl(parts, 0.23, 0.23, 0.12, Vector3(-1.0, 3.0, -0.9), ORANGE, 6)
+			_cyl(parts, 0.23, 0.23, 0.12, Vector3(-1.0, 2.4, -0.9), ORANGE, 6)
+			_status(parts, Vector3(1.85, 1.05, 0.0))
 		"mirror":
 			_box(parts, Vector3(1.6, 0.5, 1.6), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_cyl(parts, 0.5, 0.5, 0.6, Vector3(0.0, 0.5, 0.0), WHITE)
 			_cyl(parts, 0.12, 0.12, 3.4, Vector3(0.0, 2.2, 0.0), GREY, 6)
 			_box(parts, Vector3(0.3, 0.3, 0.3), Vector3(0.0, 3.9, 0.0), ORANGE)
 			_box(parts, Vector3(3.4, 0.08, 2.4), Vector3(0.0, 4.2, 0.0), ORANGE, 0.0, Vector3(35.0, 0.0, 0.0))
-			_box(parts, Vector3(3.1, 0.1, 2.1), Vector3(0.0, 4.24, 0.04), SOLAR_BLUE, 0.6, Vector3(35.0, 0.0, 0.0))
+			var tilt := _basis(Vector3(35.0, 0.0, 0.0))
+			for i in [-1.0, 1.0]:
+				for j in [-1.0, 1.0]:
+					var panel := BoxMesh.new()
+					panel.size = Vector3(1.5, 0.1, 1.0)
+					_push(parts, panel, Transform3D(tilt, Vector3(0.0, 4.24, 0.04) + tilt * Vector3(i * 0.79, 0.0, j * 0.53)),
+						PANEL_SKY, 0.5)
+			_box(parts, Vector3(0.6, 0.4, 0.3), Vector3(0.0, 3.75, -0.3), GREY)
+			_box(parts, Vector3(0.4, 0.5, 0.4), Vector3(0.0, 3.55, 0.35), DARK)
+			_status(parts, Vector3(0.0, 0.85, 0.42))
 		"greenhouse":
 			_box(parts, Vector3(5.4, 0.5, 4.0), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_box(parts, Vector3(4.4, 0.45, 2.6), Vector3(0.0, 0.45, 0.0), SOIL)
@@ -117,6 +164,11 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_cyl(parts, 1.9, 1.9, 5.0, Vector3(0.0, 0.2, 0.0), GLASS, 8, 0.0, Vector3(0.0, 0.0, 90.0))
 			for i in 5:
 				_torus(parts, 1.86, 1.96, Vector3(-2.4 + 1.2 * i, 0.2, 0.0), ORANGE, Vector3(0.0, 0.0, 90.0))
+			_box(parts, Vector3(0.1, 1.4, 1.0), Vector3(-2.52, 0.9, 0.0), SHADE)
+			_box(parts, Vector3(0.12, 1.5, 0.12), Vector3(-2.54, 0.95, 0.55), ORANGE)
+			_box(parts, Vector3(0.12, 1.5, 0.12), Vector3(-2.54, 0.95, -0.55), ORANGE)
+			_fan(parts, Vector3(2.54, 1.15, 0.0), Vector3(0.0, 0.0, 90.0), 0.3, "fan")
+			_status(parts, Vector3(2.55, 0.3, 1.6))
 		"processor":
 			_box(parts, Vector3(2.6, 0.5, 2.6), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_cyl(parts, 0.6, 0.85, 3.6, Vector3(0.0, 2.0, 0.0), WHITE)
@@ -125,6 +177,14 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_torus(parts, 1.05, 1.3, Vector3(0.0, 3.0, 0.0), ORANGE)
 			_box(parts, Vector3(2.2, 0.05, 0.2), Vector3(0.0, 3.0, 0.0), DARK)
 			_box(parts, Vector3(0.2, 0.05, 2.2), Vector3(0.0, 3.0, 0.0), DARK)
+			_tag(parts, 2, "rotor", Transform3D(Basis(), Vector3(0.0, 3.0, 0.0)), SPIN_META, 0.5)
+			for k in 4:
+				var a := (float(k) + 0.5) / 4.0 * TAU
+				for y in [1.3, 1.6, 1.9]:
+					var r: float = 0.85 - 0.25 * (y - 0.2) / 3.6 + 0.02
+					_box(parts, Vector3(0.4, 0.05, 0.08), Vector3(cos(a) * r, y, -sin(a) * r), DARK, 0.0,
+						Vector3(0.0, rad_to_deg(a) + 90.0, 0.0))
+			_status(parts, Vector3(0.0, 4.05, 0.56))
 			_cyl(parts, 0.55, 0.55, 0.5, Vector3(0.0, 4.05, 0.0), SHADE)
 			_cyl(parts, 0.28, 0.28, 1.5, Vector3(0.0, 5.0, 0.0), GREY, 6)
 			_cyl(parts, 0.34, 0.34, 0.1, Vector3(0.0, 5.8, 0.0), ORANGE, 6)
@@ -138,6 +198,11 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_cyl(parts, 0.95, 0.95, 0.08, Vector3(0.0, 2.68, 0.0), ORANGE)
 			_cyl(parts, 0.85, 0.85, 0.04, Vector3(0.0, 2.64, 0.0), LIME, 8, 0.8)
 			_cyl(parts, 0.09, 0.09, 0.7, Vector3(0.2, 1.22, 0.0), DARK, 5, 0.0, Vector3(0.0, 0.0, 31.0))
+			_cyl(parts, 0.04, 0.05, 1.4, Vector3(0.0, 3.42, 0.0), GREY, 5)
+			_box(parts, Vector3(0.9, 0.05, 0.05), Vector3(0.0, 3.85, 0.0), ORANGE)
+			for side in [-1.0, 1.0]:
+				_cyl(parts, 0.03, 0.07, 0.16, Vector3(side * 0.45, 3.77, 0.0), DARK, 5)
+			_status(parts, Vector3(0.0, 4.16, 0.0))
 		"nursery":
 			_box(parts, Vector3(3.4, 1.2, 2.2), Vector3(0.0, 0.3, 0.0), SHADE)
 			_box(parts, Vector3(3.5, 0.1, 2.3), Vector3(0.0, 0.95, 0.0), ORANGE)
@@ -148,9 +213,14 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 					var at := Vector3(-1.2 + 0.8 * i, 1.0, -0.5 + 1.0 * j)
 					_cyl(parts, 0.035, 0.035, height, at + Vector3(0.0, height * 0.5, 0.0), STICK, 4)
 					_cyl(parts, 0.0, 0.3, 0.45, at + Vector3(0.0, height + 0.15, 0.0), SPROUT, 5, 0.2)
-					for part: Dictionary in parts.slice(-2):
-						part["sapling"] = i * 2 + j
-						part["pivot"] = at
+					_tag(parts, 2, "sapling%d" % (i * 2 + j), Transform3D(Basis(), at), SAPLING_META, true)
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					_cyl(parts, 0.04, 0.04, 2.1, Vector3(sx * 1.55, 2.05, sz * 0.95), GREY, 4)
+				_box(parts, Vector3(3.2, 0.06, 0.08), Vector3(0.0, 3.1, sx * 0.95), ORANGE)
+				_box(parts, Vector3(0.06, 0.06, 2.0), Vector3(sx * 1.55, 3.1, 0.0), ORANGE)
+				_box(parts, Vector3(3.0, 0.04, 0.12), Vector3(0.0, 3.06, sx * 0.5), GROW_PINK, 1.6)
+			_status(parts, Vector3(1.72, 0.6, 0.8))
 		"power":
 			_box(parts, Vector3(3.2, 0.5, 3.2), Vector3(0.0, -0.05, 0.0), ORANGE)
 			_cyl(parts, 1.1, 1.2, 1.5, Vector3(0.0, 0.95, 0.0), WHITE, 10)
@@ -168,6 +238,8 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 				var a := (float(k) + 0.5) / 4.0 * TAU
 				_box(parts, Vector3(0.06, 0.12, 0.4), Vector3(cos(a) * 1.13, 1.2, -sin(a) * 1.13), CYAN, 1.5,
 					Vector3(0.0, rad_to_deg(a), 0.0))
+			_cyl(parts, 1.13, 1.13, 0.08, Vector3(0.0, 1.45, 0.0), ORANGE, 10)
+			_status(parts, Vector3(0.6, 1.95, 0.5))
 		"sabatier":
 			for sx in [-1.0, 1.0]:
 				for sz in [-1.0, 1.0]:
@@ -190,6 +262,8 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_cyl(parts, 0.09, 0.09, 7.0, Vector3(0.0, 3.6, 0.0), GREY, 5, 0.0, Vector3(90.0, 0.0, 0.0))
 			_cyl(parts, 0.09, 0.09, 3.5, Vector3(1.75, 3.6, 0.0), GREY, 5, 0.0, Vector3(0.0, 0.0, 90.0))
 			_box(parts, Vector3(0.36, 0.36, 0.36), Vector3(0.0, 3.6, 0.0), ORANGE)
+			_fan(parts, Vector3(0.0, 2.3, 0.0), Vector3.ZERO, 0.4, "pump", 0.8)
+			_status(parts, Vector3(0.0, 3.85, 0.0))
 		"shelter":
 			var r := SHELTER_RADIUS
 			_add(parts, _shelter_dome(), Vector3.ZERO, WHITE, 0.0, Vector3.ZERO, true)
@@ -208,6 +282,22 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_box(parts, Vector3(2.2, 0.14, 1.6), Vector3(0.0, 2.25, door_z + 0.65), WHITE)
 			_box(parts, Vector3(2.2, 0.2, 0.2), Vector3(0.0, 2.35, door_z + 1.4), ORANGE)
 			_box(parts, Vector3(1.6, 0.1, 0.06), Vector3(0.0, 2.0, door_z + 1.45), WINDOW_WARM, 2.2)
+			_box(parts, Vector3(1.6, 0.15, 0.5), Vector3(0.0, 0.07, door_z + 1.75), GREY)
+			var tank_a := deg_to_rad(135.0)
+			_cyl(parts, 0.3, 0.3, 1.4, Vector3(sin(tank_a) * 3.35, 0.7, cos(tank_a) * 3.35), WHITE, 8)
+			_cyl(parts, 0.32, 0.32, 0.12, Vector3(sin(tank_a) * 3.35, 1.0, cos(tank_a) * 3.35), ORANGE, 8)
+			var pole_a := deg_to_rad(-120.0)
+			var pole := Vector3(sin(pole_a) * 3.7, 0.0, cos(pole_a) * 3.7)
+			_cyl(parts, 0.05, 0.05, 2.0, pole + Vector3(0.0, 1.0, 0.0), GREY, 5)
+			_box(parts, Vector3(1.2, 0.05, 0.8), pole + Vector3(0.0, 2.05, 0.0), SOLAR_BLUE, 0.5, Vector3(30.0, -120.0, 0.0))
+			_box(parts, Vector3(1.8, 0.3, 0.75), Vector3(0.0, 0.25, -2.0), SHADE)
+			_box(parts, Vector3(1.7, 0.12, 0.65), Vector3(0.0, 0.46, -2.0), MATTRESS)
+			_box(parts, Vector3(0.35, 0.1, 0.5), Vector3(-0.65, 0.56, -2.0), WHITE)
+			_box(parts, Vector3(0.5, 0.8, 1.0), Vector3(-2.05, 0.4, -0.9), WHITE)
+			_box(parts, Vector3(0.52, 0.06, 1.02), Vector3(-2.05, 0.82, -0.9), ORANGE)
+			_box(parts, Vector3(0.05, 0.4, 0.7), Vector3(-2.1, 1.1, -0.9), CYAN, 1.2, Vector3(0.0, 0.0, -15.0))
+			_box(parts, Vector3(0.5, 0.4, 0.5), Vector3(1.9, 0.2, -1.3), ORANGE)
+			_box(parts, Vector3(0.5, 0.06, 0.5), Vector3(0.0, r - 0.35, 0.0), WINDOW_WARM, 2.5)
 	return parts
 
 
@@ -263,8 +353,49 @@ static func _torus(parts: Array[Dictionary], inner: float, outer: float, at: Vec
 	_add(parts, mesh, at, color, 0.0, rot_deg)
 
 
+## A fan spinning about the axis that `rot_deg` turns +y into, in an orange ring of radius `radius`; its
+## hub and blades form spin group `group` turning at `speed` times the tuned fan speed.
+static func _fan(parts: Array[Dictionary], at: Vector3, rot_deg: Vector3, radius: float, group: String,
+		speed: float = 1.0) -> void:
+	_torus(parts, radius, radius + 0.07, at, ORANGE, rot_deg)
+	var pivot := Transform3D(_basis(rot_deg), at)
+	_cyl(parts, radius * 0.22, radius * 0.22, 0.1, at, DARK, 6, 0.0, rot_deg)
+	for k in FAN_BLADES:
+		var turn := Basis(Vector3.UP, float(k) / FAN_BLADES * TAU)
+		var blade := BoxMesh.new()
+		blade.size = Vector3(radius * 0.85, 0.03, radius * 0.3)
+		_push(parts, blade, pivot * Transform3D(turn * Basis(Vector3.RIGHT, FAN_PITCH), turn * Vector3(radius * 0.5, 0.0, 0.0)), GREY, 0.0)
+	_tag(parts, FAN_BLADES + 1, group, pivot, SPIN_META, speed)
+
+
+## A status light on a dark housing at `at`; the light is tagged to blink.
+static func _status(parts: Array[Dictionary], at: Vector3) -> void:
+	_box(parts, Vector3(0.18, 0.1, 0.18), at, DARK)
+	_box(parts, Vector3(0.12, 0.1, 0.12), at + Vector3(0.0, 0.08, 0.0), STATUS_GREEN, 2.0)
+	parts[-1]["blink"] = true
+
+
+## Puts the last `count` parts under one pivot (`pivot`, in model space) that carries meta `meta` = `value`.
+static func _tag(parts: Array[Dictionary], count: int, group: String, pivot: Transform3D, meta: StringName,
+		value: Variant) -> void:
+	for part: Dictionary in parts.slice(-count):
+		part["group"] = group
+		part["pivot"] = pivot
+		part["meta"] = meta
+		part["meta_value"] = value
+
+
+static func _basis(rot_deg: Vector3) -> Basis:
+	return Basis.from_euler(Vector3(deg_to_rad(rot_deg.x), deg_to_rad(rot_deg.y), deg_to_rad(rot_deg.z)))
+
+
 static func _add(parts: Array[Dictionary], mesh: Mesh, at: Vector3, color: Color, glow: float,
 		rot_deg: Vector3, double_sided: bool = false) -> void:
+	_push(parts, mesh, Transform3D(_basis(rot_deg), at), color, glow, double_sided)
+
+
+static func _push(parts: Array[Dictionary], mesh: Mesh, transform: Transform3D, color: Color, glow: float,
+		double_sided: bool = false) -> void:
 	var key := "%s/%s/%s" % [color.to_html(true), glow, double_sided]
 	if not _materials.has(key):
 		var mat := StandardMaterial3D.new()
@@ -283,4 +414,4 @@ static func _add(parts: Array[Dictionary], mesh: Mesh, at: Vector3, color: Color
 	parts.append({
 		"mesh": FlatMesh.flatten(mesh),
 		"material": _materials[key],
-		"transform": Transform3D(Basis.from_euler(Vector3(deg_to_rad(rot_deg.x), deg_to_rad(rot_deg.y), deg_to_rad(rot_deg.z))), at)})
+		"transform": transform})

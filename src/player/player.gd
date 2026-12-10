@@ -7,6 +7,9 @@ extends Node3D
 ## Equipment crafted at the habitat changes movement: the servo boots raise the walk speed and the jetpack
 ## thrusts up while jump is held in the air.
 ##
+## Effects (`effects` tuning): dust at the feet while walking on open ground, chips and a dust puff in the
+## struck deposit's colours when mining, and flames with a glow under the jetpack while it thrusts.
+##
 ## Implements: design/game-brief.md (Features 1, First minute); design/gdd/expansion.md (Core Rule 8).
 
 ## Emitted when a flying piece reaches the player and a carried count rises.
@@ -22,6 +25,7 @@ const DISPENSER_AIM_DOT := 0.8
 const DISPENSER_CHEST := 1.0
 ## Slack when comparing summed frame deltas against the jetpack's per-fuel seconds.
 const BURN_EPSILON := 0.0001
+const PUFF_RADIUS := 0.1
 
 ## Jetpack state: IDLE (grounded, or in the air not thrusting), THRUSTING (jump held in the air with fuel
 ## and time left) and SPENT (time or fuel ran out; no thrust until landing).
@@ -73,6 +77,13 @@ var _look_ignored_until_frame: int = 0
 var _spray_material := StandardMaterial3D.new()
 var _jet_seconds: float = 0.0
 var _jet_burn: float = 0.0
+var _fx: Dictionary
+var _chip_ramp := Gradient.new()
+var _puff_ramp := Gradient.new()
+var _spray_dust: CPUParticles3D
+var _foot_dust: CPUParticles3D
+var _jet_flames: Array[CPUParticles3D] = []
+var _jet_light: OmniLight3D
 
 
 ## Places the player in the airlock cradle facing the door and applies tuning. `terminal_logs` is the
@@ -91,7 +102,8 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 	for type: String in types:
 		carried[type] = 0
 	needs = Needs.new(tuning["needs"], tuning["day"])
-	hud.setup(types)
+	hud.setup(types, tuning["hud"])
+	hud.sheltered = func() -> bool: return is_sheltered_at(Vector2(position.x, position.z))
 	hud.needs = needs
 	hud.camera = _camera
 	recipes = Recipes.new(tuning["recipes"])
@@ -108,15 +120,22 @@ func setup(tuning: Dictionary, terrain: Terrain, habitat: Habitat, terminal_logs
 		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		$Hud.add_child(overlay)
 	terminal_panel.setup(terminal_logs, hud)
-	toasts.setup(tuning["terraform"]["toast_seconds"])
+	toasts.setup(tuning["terraform"]["toast_seconds"], int(tuning["hud"]["toast_max_visible"]), tuning["hud"]["toast_max_width"])
+	hud.toasts = toasts
 	_terminal_range = tuning["terraform"]["terminal_range"]
 	unit_collected.connect(hud.set_count)
 	_spray.amount = int(_mining["spray_count"])
 	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
-	var chunk := BoxMesh.new()
-	chunk.size = Vector3.ONE * 0.07
-	_spray.mesh = chunk
+	_fx = tuning["effects"]
+	_spray.mesh = BoxMesh.new()
+	_spray_material.vertex_color_use_as_albedo = true
 	_spray.material_override = _spray_material
+	_spray.scale_amount_min = _fx["mining"]["chip_size"][0]
+	_spray.scale_amount_max = _fx["mining"]["chip_size"][1]
+	_chip_ramp.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	_chip_ramp.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
+	_spray.color_initial_ramp = _chip_ramp
+	_build_effects()
 	_crunch.stream = _make_crunch()
 	capture_mouse()
 
@@ -253,9 +272,11 @@ func _physics_process(delta: float) -> void:
 		_velocity_y = _move["jump_speed"]
 		_grounded = false
 	_update_jetpack(delta, captured)
+	_show_jet(jet_state == JetState.THRUSTING)
 	_move_horizontal(_velocity_xz * delta)
 	_move_vertical(delta)
 	_update_mining(delta, captured)
+	_update_foot_dust(captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
 	var feet := Vector2(position.x, position.z)
 	needs.update(delta, is_sheltered_at(feet), captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"),
 		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius))
@@ -385,6 +406,113 @@ func _update_jetpack(delta: float, captured: bool) -> void:
 		jet_state = JetState.SPENT
 
 
+## Builds the foot dust, the mining dust puff and the jetpack flames with their glow from `effects`.
+func _build_effects() -> void:
+	var puff := SphereMesh.new()
+	puff.radius = PUFF_RADIUS
+	puff.height = PUFF_RADIUS * 2.0
+	puff.radial_segments = 5
+	puff.rings = 3
+	var soft := StandardMaterial3D.new()
+	soft.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	soft.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	soft.vertex_color_use_as_albedo = true
+	var mining: Dictionary = _fx["mining"]
+	_spray_dust = _make_particles(int(mining["dust_amount"]), mining["dust_lifetime"], mining["dust_speed"],
+		mining["dust_size"], mining["dust_spread"], _puff_ramp, puff, soft)
+	_spray_dust.top_level = true
+	_spray_dust.one_shot = true
+	_spray_dust.explosiveness = 1.0
+	_spray_dust.emitting = false
+	var foot: Dictionary = _fx["foot_dust"]
+	var tint := Color(foot["color"])
+	var foot_ramp := Gradient.new()
+	foot_ramp.colors = PackedColorArray([Color(tint, float(foot["alpha"])), Color(tint, 0.0)])
+	_foot_dust = _make_particles(int(foot["amount"]), foot["lifetime"], foot["speed"], foot["size"], foot["spread"],
+		foot_ramp, puff, soft)
+	_foot_dust.top_level = true
+	_foot_dust.emitting = false
+	var jet: Dictionary = _fx["jetpack"]
+	var names: Array = jet["colors"]
+	var offsets := PackedFloat32Array()
+	var colors := PackedColorArray()
+	for i in names.size():
+		offsets.append(float(i) / float(names.size() - 1))
+		colors.append(Color(names[i]))
+	var flame_ramp := Gradient.new()
+	flame_ramp.offsets = offsets
+	flame_ramp.colors = colors
+	var hot := soft.duplicate() as StandardMaterial3D
+	hot.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var nozzles: Array = jet["nozzles"]
+	var centre := Vector3.ZERO
+	for nozzle: Array in nozzles:
+		var flame := _make_particles(int(jet["amount"]), jet["lifetime"], jet["speed"], jet["size"], jet["spread"],
+			flame_ramp, puff, hot)
+		flame.position = Vector3(nozzle[0], nozzle[1], nozzle[2])
+		flame.direction = Vector3.DOWN
+		flame.local_coords = true
+		flame.emitting = false
+		_jet_flames.append(flame)
+		centre += flame.position / float(nozzles.size())
+	_jet_light = OmniLight3D.new()
+	_jet_light.position = centre
+	_jet_light.light_color = Color(jet["light_color"])
+	_jet_light.light_energy = jet["light_energy"]
+	_jet_light.omni_range = jet["light_range"]
+	_jet_light.visible = false
+	add_child(_jet_light)
+
+
+func _make_particles(amount: int, lifetime: float, speed: Array, size: Array, spread: float, ramp: Gradient,
+		mesh: Mesh, material: Material) -> CPUParticles3D:
+	var particles := CPUParticles3D.new()
+	particles.amount = amount
+	particles.lifetime = lifetime
+	particles.direction = Vector3.UP
+	particles.spread = spread
+	particles.gravity = Vector3.ZERO
+	particles.initial_velocity_min = speed[0]
+	particles.initial_velocity_max = speed[1]
+	particles.scale_amount_min = size[0]
+	particles.scale_amount_max = size[1]
+	particles.color_ramp = ramp
+	particles.mesh = mesh
+	particles.material_override = material
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(particles)
+	return particles
+
+
+func _show_jet(on: bool) -> void:
+	if _jet_light.visible == on:
+		return
+	_jet_light.visible = on
+	for flame in _jet_flames:
+		flame.emitting = on
+
+
+## Dust rises at the feet while walking on open ground (not under the habitat or a shelter); sprinting
+## runs it `sprint_scale` times faster, so it kicks up more.
+func _update_foot_dust(sprinting: bool) -> void:
+	var cfg: Dictionary = _fx["foot_dust"]
+	var walking := _grounded and _velocity_xz.length() >= float(cfg["min_speed"]) \
+		and not is_sheltered_at(Vector2(position.x, position.z))
+	_foot_dust.global_position = global_position
+	_foot_dust.speed_scale = float(cfg["sprint_scale"]) if sprinting else 1.0
+	if _foot_dust.emitting != walking:
+		_foot_dust.emitting = walking
+
+
+## Chips take the struck deposit's colour, darker and lighter by `effects.mining.shade`; the dust puff is
+## the lighter tone, fading out.
+func _tint_spray(color: Color) -> void:
+	var shade: float = _fx["mining"]["shade"]
+	_chip_ramp.colors = PackedColorArray([color.darkened(shade), color, color.lightened(shade)])
+	var dust := color.lightened(shade)
+	_puff_ramp.colors = PackedColorArray([Color(dust, float(_fx["mining"]["dust_alpha"])), Color(dust, 0.0)])
+
+
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not is_placing() and Input.is_action_pressed(&"mine")
@@ -412,10 +540,12 @@ func _update_mining(delta: float, captured: bool) -> void:
 	var freed := best.strike(float(_mining["interval"]))
 	_crunch.pitch_scale = randf_range(0.85, 1.15)
 	_crunch.play()
-	_spray_material.albedo_color = color
+	_tint_spray(color)
 	_spray.global_position = hit
 	_spray.direction = -aim + Vector3.UP * 0.6
 	_spray.restart()
+	_spray_dust.global_position = hit
+	_spray_dust.restart()
 	if freed:
 		_throw_pieces(hit, type, color)
 

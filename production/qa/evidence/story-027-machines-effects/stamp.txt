@@ -1,0 +1,6 @@
+Reviewed-Content-Hash: src/building/machine_models.gd 6068677e1f7214a6416d6dddbbf87a11776db029
+Reviewed-Content-Hash: src/building/machine.gd 14fa248e89132a0244dde3bbb6d07e65aaf3fdb8
+Reviewed-Content-Hash: src/player/player.gd a719f0268cfe6a29a3c4a71cc6e50f9639cd6bee
+Reviewed-Content-Hash: src/world/habitat.gd fb638ebf7d9db7f94aa44d284b21ed375af36d53
+Reviewed-Content-Hash: src/world/crater.gd 49aa1e03f71b8d0c18d6cf3403aa68de379ad6f8
+Reviewed-Content-Hash: src/data/tuning.json 3f27ef18aa89fdd7fc283efb3c6aba3a4af33080

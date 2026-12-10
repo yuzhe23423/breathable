@@ -28,6 +28,14 @@ const PLATE_INK := Color("fff1dc")
 const PLATE_HEIGHT := 1.05
 const PLATE_FONT_SIZE := 32
 const PLATE_PIXEL_SIZE := 0.004
+const TRIM_ELEVATIONS_DEG: Array[float] = [30.0, 58.0]
+const TRIM_HALF := 0.12
+const MAST_HEIGHT := 1.6
+const BEACON_SIZE := 0.24
+const TANK_RADIUS := 0.55
+const TANK_HEIGHT := 1.8
+const TANK_X := 2.6
+const TANK_Z := -7.25
 
 var _radius: float
 var _door_gap: float = 0.0
@@ -53,6 +61,7 @@ func setup(cfg: Dictionary, nameplates: Array) -> void:
 	add_child(dome)
 	_add_floor()
 	_add_door_frame(door_height)
+	_add_exterior()
 	_add_cradle()
 	_add_dispenser()
 	_add_terminal()
@@ -286,6 +295,43 @@ func _add_bunk(angle_deg: float, nameplate: String) -> void:
 	label.position = Vector3(0.0, PLATE_HEIGHT, -0.415)
 	stand.add_child(label)
 	_plates.append(label.global_position)
+
+
+## Outside details: orange trim bands round the dome, a mast with a beacon on top and two tanks at the back.
+func _add_exterior() -> void:
+	for elevation_deg in TRIM_ELEVATIONS_DEG:
+		var e := deg_to_rad(elevation_deg)
+		var band := TorusMesh.new()
+		band.inner_radius = _radius * cos(e) - TRIM_HALF
+		band.outer_radius = _radius * cos(e) + TRIM_HALF
+		band.rings = SEGMENTS
+		band.ring_segments = 4
+		_add_part(FlatMesh.flatten(band), Vector3(0.0, _radius * sin(e), 0.0), TRIM_ORANGE)
+	var mast := CylinderMesh.new()
+	mast.top_radius = 0.06
+	mast.bottom_radius = 0.09
+	mast.height = MAST_HEIGHT
+	mast.radial_segments = 5
+	mast.rings = 1
+	_add_part(FlatMesh.flatten(mast), Vector3(0.0, _radius + MAST_HEIGHT * 0.5 - 0.1, 0.0), DISPENSER_GREY)
+	var beacon := BoxMesh.new()
+	beacon.size = Vector3.ONE * BEACON_SIZE
+	_add_part(FlatMesh.flatten(beacon), Vector3(0.0, _radius + MAST_HEIGHT, 0.0), TRIM_ORANGE)
+	for side in [-1.0, 1.0]:
+		var tank := CylinderMesh.new()
+		tank.top_radius = TANK_RADIUS
+		tank.bottom_radius = TANK_RADIUS
+		tank.height = TANK_HEIGHT
+		tank.radial_segments = 8
+		tank.rings = 1
+		_add_part(FlatMesh.flatten(tank), Vector3(side * TANK_X, TANK_HEIGHT * 0.5, TANK_Z), DOME_WHITE)
+		var band := CylinderMesh.new()
+		band.top_radius = TANK_RADIUS + 0.03
+		band.bottom_radius = TANK_RADIUS + 0.03
+		band.height = 0.16
+		band.radial_segments = 8
+		band.rings = 1
+		_add_part(FlatMesh.flatten(band), Vector3(side * TANK_X, TANK_HEIGHT * 0.7, TANK_Z), TRIM_ORANGE)
 
 
 func _add_part(mesh: Mesh, at: Vector3, color: Color, parent: Node3D = self) -> void:
