@@ -1,0 +1,16 @@
+station | settle s | frames | avg ms | p99 ms | max ms | max pending | shown | walk
+01_home_ground | 3.1 | 444 | 6.75 | 13.33 | 26.19 | 0 | 417 | 
+02_home_walk_over_rim | 3.2 | 3047 | 6.56 | 15.57 | 56.61 | 8 | 429 | 159 m in 20 s, rescues 0, alt 0.92
+03_polar_site | 4.1 | 473 | 6.34 | 12.22 | 16.25 | 0 | 348 | 
+04_far_side_walk | 4.7 | 1555 | 6.42 | 14.57 | 21.75 | 5 | 432 | 80 m in 10 s, rescues 0, alt 0.99
+05_south_pole_walk | 4.3 | 1248 | 8.01 | 17.32 | 27.53 | 8 | 345 | 80 m in 10 s, rescues 0, alt 1.00
+06_north_pole_walk | 4.1 | 1512 | 6.61 | 16.37 | 28.87 | 11 | 336 | 80 m in 10 s, rescues 0, alt 0.96
+07_olympus_site_walk | 5.0 | 1447 | 6.91 | 17.37 | 32.31 | 5 | 399 | 78 m in 10 s, rescues 0, alt 0.96
+08_tharsis_150m_up | 2.7 | 426 | 7.04 | 11.67 | 17.46 | 0 | 372 | 
+09_home_1500m_up | 0.7 | 456 | 6.57 | 12.28 | 15.81 | 0 | 147 | 
+10_valles_700m_up | 1.5 | 402 | 7.45 | 12.42 | 17.91 | 0 | 216 | 
+11_whole_planet | 0.1 | 593 | 5.05 | 11.81 | 15.98 | 0 | 27 | 
+13_walk_out_of_home_120s | 3.7 | 17792 | 6.74 | 16.64 | 47.95 | 10 | 420 | 964 m in 120 s, rescues 0, alt 0.97
+12_hop_home_to_olympus | 1.2 | 781 | 15.36 | 22.11 | 29.35 | 45 | 282 | great-circle 4382 m in 12 s, LOD bookkeeping max 24.3 ms
+chunks built 4495, average build 24.2 ms (worker thread)
+GPU: AMD Radeon Pro 555 / 1.2.334
