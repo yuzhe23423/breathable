@@ -9,6 +9,15 @@ const TOAST_NOTES_PATH := "res://src/data/toast_notes.json"
 const TERMINAL_LOGS_PATH := "res://src/data/terminal_logs.json"
 const CLUES_PATH := "res://src/data/clues.json"
 const ENDING_PATH := "res://src/data/ending.json"
+## A preset site's backdrop is square, so its corners lie sqrt(2) times its reach away; the camera sees that far plus
+## this margin (m).
+const BACKDROP_CORNER := 1.4143
+const BACKDROP_FAR_MARGIN := 50.0
+## Seconds after start the debug `--tank_try` pours, so its message is still up in a capture near frame 230.
+const TANK_TRY_DELAY := 3.0
+## Seconds after start the debug `--read_wreck` / `--salvage_wreck` press E on the wreck (after a `--travel=…@0.5`
+## arrival, with the message still up in a capture near frame 230).
+const WRECK_ARGS_DELAY := 2.5
 const ENDING_TEXT_KEYS := ["not_installed", "decommission", "final", "results_title", "clues_format", "unit_format",
 	"time_format", "results_prompt", "title", "tagline", "title_prompt", "paused", "pause_resume", "pause_restart"]
 ## Keys of the `pod` tuning block (the drop pod, its supply locker, starter kit and the kit and canister items).
@@ -36,15 +45,16 @@ const REQUIRED_KEYS := {
 		"moons", "lamp"],
 	"death": ["signal_lost_seconds", "first_respawn_unit", "pickup_radius"],
 	"shelter": ["recipe", "radius"],
+	"travel": Hopper.CFG_KEYS + Sites.CFG_KEYS,
 	"effects": ["machines", "shelter", "foot_dust", "mining", "jetpack"],
 	"clues": ["fall_speed", "look_range", "look_angle_deg"],
 	"placement": ["grid", "reach", "ray_limit", "max_slope_spread", "terraform_boost", "off_node_reason",
-		"inside_rim_reason"],
+		"inside_rim_reason", "outdoor_only", "outdoor_reason", "outside_site_reason"],
 	"mining": ["interval", "range", "piece_flight_time", "spray_count"],
 	"deposits": ["types", "min_spacing", "fixed", "areas", "ring", "respawn_seconds", "nodes", "after_nodes_seed_offset"],
 	"world": ["terrain_seed", "cell", "rim_start", "rim_end", "rim_height", "pad_radius",
 		"pad_blend", "basin", "mesa", "volumetric_fog", "regions",
-		"rim_shape", "highlands", "boundary"],
+		"rim_shape", "highlands", "boundary", "scallops", "polygons"],
 	"recipes": ["cost_growth", "where_found", "list"],
 	"light": ["sun_energy", "ambient_energy", "exposure", "fog_density", "fog_sky_affect", "fog_aerial_perspective",
 		"fog_sun_scatter", "volumetric_fog_density", "volumetric_fog_length", "volumetric_fog_anisotropy", "sky_curve",
@@ -64,6 +74,7 @@ const REQUIRED_KEYS := {
 	"backpack": Backpack.KEYS,
 	"stations": [],
 	"producers": Producers.KEYS,
+	"boosts": Boosts.KEYS,
 	"food": ["foods", "restore", "auto_below", "eaten_format", "not_hungry_message", "bioreactor"],
 	"title": ["orbit_radius", "orbit_height", "orbit_seconds", "look_height"],
 	"storm": ["first_after", "interval", "forecast_seconds", "clearing_seconds", "ramp_seconds", "forecast_fog",
@@ -75,7 +86,13 @@ const REGION_KEYS := ["id", "kind", "toast", "warmth_mult", "cap_x", "cap_z", "c
 ## Keys of `world.rim_shape` (the rim crest's wander, gaps and outcrops), each of its `gaps`,
 ## `world.highlands` (the ground outside the rim) and `world.boundary` (the map's edge and ground pieces).
 const RIM_KEYS := ["radius_wobble", "height_wobble", "frequency", "region_clear", "gap_shoulder_deg", "gap_jitter_deg",
-	"gaps", "outcrop_height", "outcrop_frequency", "outcrop_threshold", "outcrop_sharpness", "outcrop_reach"]
+	"gaps", "outcrop_height", "outcrop_frequency", "outcrop_threshold", "outcrop_sharpness", "outcrop_reach",
+	"elongation", "axis_deg"]
+## Keys of `world.scallops` (Arcadia's scalloped pits) and `world.polygons` (its polygon cells and cracks).
+const SCALLOP_KEYS := ["spacing", "density", "radius_min", "radius_max", "stretch", "depth", "steep", "gentle",
+	"layer_height", "layer_strength", "clear_radius", "clear_blend", "floor_shade", "floor_hummocks"]
+const POLYGON_KEYS := ["frequency", "width", "strength", "cell_frequency", "cell_height", "trough_width",
+	"trough_strength"]
 ## Keys of each `effects` block (machine animations, shelter lamp, foot dust, mining spray, jetpack flame)
 ## and of `effects.machines.steam`.
 const EFFECT_KEYS := {
@@ -146,6 +163,7 @@ var _paint: TerrainPaint
 var _placement: Placement
 var _power_grid: PowerGrid
 var _bioreactors: Bioreactors
+var _boosts: Boosts
 var _player: Player
 var _look: WorldLook
 var _day_night: DayNight
@@ -156,6 +174,7 @@ var _clues: Clues
 var _ending_texts: Dictionary
 ## User launch args; empty when the scene was reloaded from the results or pause screen.
 var _args: PackedStringArray
+var _planet_on := false
 ## Seconds of play (not counting title, pause or ending), for the results screen.
 var _play_seconds: float = 0.0
 var _playing: bool = false
@@ -163,19 +182,52 @@ var _screens := CanvasLayer.new()
 var _pause_menu := PauseMenu.new()
 ## The first-ice beacon's diamond and pole, hidden for the ending.
 var _beacon: Array[Node3D] = []
+## The home site's world; every per-site node is built under it.
+var _site: SiteWorld
+var _planet_view: PlanetView
+var _planet_ground: PlanetGround
+## The worker task baking the planet map's ground image, or -1.
+var _map_bake_task: int = -1
+var _sites: SiteManager
+var _globe: GlobeScreen
+var _flight: Flight
+# The `travel.sites` id the player is at (a globe site flown to with `--globe_test` lands on the debug flat site).
+var _globe_here: String = ""
+var _globe_test: bool = false
+var _grit: VisorGrit
 
 
 func _ready() -> void:
 	var load_as := Title.next_load
 	Title.next_load = Title.Load.LAUNCH
+	var given := Title.next_args
+	Title.next_args = PackedStringArray()
 	_args = OS.get_cmdline_user_args() if load_as == Title.Load.LAUNCH else PackedStringArray()
+	if not given.is_empty():
+		_args = given
 	if not _load_tuning():
 		get_tree().quit(1)
 		return
+	_planet_on = bool(_tuning["planet"]["enabled"]) or _args.has("--planet") or PlanetView.force_planet
+	PlanetView.force_planet = false
+	var missing := PlanetView.missing_keys(_tuning["planet"])
+	if _planet_on and not missing.is_empty():
+		push_error("tuning.json: planet block is missing %s; starting flat" % ", ".join(missing))
+		_planet_on = false
+	if _args.has("--evidence"):
+		_ignore_input()
 	_rng.seed = int(_tuning["seed"])
 	_visual_rng.seed = int(_tuning["seed"]) + 1000
 	Machine.setup_effects(_tuning["effects"])
+	_site = SiteWorld.new()
+	_site.name = "SiteWorld"
+	_site.site_id = _tuning["travel"]["home_site"]
+	_site.rng = _rng
+	_site.visual_rng = _visual_rng
+	add_child(_site)
 	_build_terrain()
+	if _planet_on:
+		_prepare_planet()
 	_build_pod()
 	_build_sky_and_light()
 	_build_water()
@@ -185,7 +237,14 @@ func _ready() -> void:
 	for entry: Dictionary in _player.machines.list:
 		_placement.claim_node(entry)
 	_scatter_rocks()
+	if _planet_on:
+		_enter_planet()
 	_build_map(_player)
+	if _planet_on:
+		# Every site is now in the tree: point the game-wide systems (terraform's away list, the map) at home.
+		_on_site_changed(_sites.current())
+		_add_planet_map()
+		_player.map_screen.prebake(_sites.all().map(func(s: SiteWorld) -> Terrain: return s.terrain))
 	_build_screens(load_as == Title.Load.TITLE or (load_as == Title.Load.LAUNCH and (_args.is_empty() or _args.has("--title"))))
 
 
@@ -249,7 +308,7 @@ func _load_tuning() -> bool:
 	if float(_tuning["death"]["signal_lost_seconds"]) <= 0.0 or float(_tuning["death"]["pickup_radius"]) <= 0.0:
 		push_error("tuning.json: death.signal_lost_seconds and death.pickup_radius must be > 0")
 		return false
-	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_stations() and _validate_producers() and _validate_food() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_effects() and _validate_hud() and _validate_build() and _validate_base() and _validate_grids() and _validate_map() and _load_texts()
+	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_stations() and _validate_producers() and _validate_boosts() and _validate_food() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_travel() and _validate_effects() and _validate_hud() and _validate_build() and _validate_base() and _validate_grids() and _validate_map() and _load_texts()
 
 
 ## The map's keys name real keys, its counts and sizes are positive, the zoom range is ordered, every colour is
@@ -405,6 +464,244 @@ func _validate_shelter() -> bool:
 		return false
 	if float(cfg["radius"]) <= 0.0 or float(cfg["radius"]) >= MachineModels.SHELTER_RADIUS:
 		push_error("tuning.json: shelter.radius must be > 0 and < the dome wall (%.1f m)" % MachineModels.SHELTER_RADIUS)
+		return false
+	return true
+
+
+## The travel block names the launch pad and hopper recipes (the pad wider than the hopper, both with terraform rate
+## 0), its texts are non-empty, the pad's slope spread is positive, the cabin radius fits inside the cabin walls, the
+## tank, hold slots and hold stack are whole numbers, the tank format takes the level and size and the fuel is an item.
+## The site catalogue and hop numbers are checked by `_validate_sites`.
+func _validate_travel() -> bool:
+	var cfg: Dictionary = _tuning["travel"]
+	var errors: Array[String] = []
+	var footprints := {}
+	for entry: Dictionary in _tuning["recipes"]["list"]:
+		footprints[entry["id"]] = float(entry["footprint"])
+	for key: String in Hopper.CFG_KEYS:
+		var value: Variant = cfg[key]
+		if ["_reason", "_recipe", "_message", "_text", "_label", "_format", "_item"].any(func(end: String) -> bool: return key.ends_with(end)):
+			if not value is String or str(value).is_empty():
+				errors.append("travel.%s must be a non-empty string" % key)
+		elif not (value is float or value is int) or float(value) <= 0.0:
+			errors.append("travel.%s must be a number > 0" % key)
+		elif key in ["tank", "tank_heavy", "hold_slots", "hold_stack"] and float(value) != floorf(float(value)):
+			errors.append("travel.%s must be a whole number" % key)
+	if errors.is_empty() and str(cfg["tank_format"]).count("%d") != 2:
+		errors.append("travel.tank_format must hold two %d (level, size)")
+	if errors.is_empty() and not _tuning["items"].has(cfg["fuel_item"]):
+		errors.append("travel.fuel_item '%s' must be an item" % cfg["fuel_item"])
+	if errors.is_empty() and not _tuning["items"].has(cfg["heavy_tank_item"]):
+		errors.append("travel.heavy_tank_item '%s' must be an item" % cfg["heavy_tank_item"])
+	if errors.is_empty() and float(cfg["tank_heavy"]) <= float(cfg["tank"]):
+		errors.append("travel.tank_heavy must be larger than travel.tank")
+	if errors.is_empty() and str(cfg["heavy_fitted_format"]).count("%d") != 1:
+		errors.append("travel.heavy_fitted_format must hold one %d (the new tank size)")
+	if errors.is_empty():
+		for key: String in ["pad_recipe", "hopper_recipe"]:
+			if not footprints.has(cfg[key]):
+				errors.append("travel.%s '%s' must be a recipe" % [key, cfg[key]])
+			elif float(_tuning["terraform"]["rates"].get(cfg[key], -1.0)) != 0.0:
+				errors.append("terraform.rates.%s must be 0" % cfg[key])
+	if errors.is_empty() and footprints[cfg["pad_recipe"]] <= footprints[cfg["hopper_recipe"]]:
+		errors.append("the launch pad's footprint must be wider than the hopper's")
+	if errors.is_empty() and float(cfg["cabin_radius"]) >= MachineModels.HOPPER_CABIN_HALF:
+		errors.append("travel.cabin_radius must be < the cabin half-width (%.1f m)" % MachineModels.HOPPER_CABIN_HALF)
+	if not errors.is_empty():
+		push_error("tuning.json: " + "; ".join(errors))
+		return false
+	return _validate_sites()
+
+
+## The travel numbers are positive, every site has an id, label and a real position (lat -90..90, lon 0..360),
+## ids are unique and `home_site` names one of them.
+func _validate_sites() -> bool:
+	var cfg: Dictionary = _tuning["travel"]
+	for key: String in ["mars_radius_km", "base_fuel", "km_per_fuel", "hours_per_1000_km"]:
+		if not (cfg[key] is float or cfg[key] is int) or float(cfg[key]) <= 0.0:
+			push_error("tuning.json: travel.%s must be a number > 0" % key)
+			return false
+	if not cfg["sites"] is Array or cfg["sites"].is_empty():
+		push_error("tuning.json: travel.sites must be a non-empty list of {id, label, lat, lon}")
+		return false
+	var ids: Array[String] = []
+	for site: Variant in cfg["sites"]:
+		if not site is Dictionary:
+			push_error("tuning.json: travel.sites entry is not an object: %s" % [site])
+			return false
+		for key: String in Sites.SITE_KEYS:
+			if not site.has(key):
+				push_error("tuning.json: travel site %s missing '%s'" % [site.get("id", "?"), key])
+				return false
+		var id := str(site["id"])
+		if id.is_empty() or ids.has(id):
+			push_error("tuning.json: travel site id '%s' is empty or repeated" % id)
+			return false
+		ids.append(id)
+		var lat := float(site["lat"])
+		var lon := float(site["lon"])
+		if lat < -90.0 or lat > 90.0 or lon < 0.0 or lon > 360.0:
+			push_error("tuning.json: travel site %s needs lat in -90..90 and lon in 0..360" % id)
+			return false
+	if not ids.has(str(cfg["home_site"])):
+		push_error("tuning.json: travel.home_site '%s' is not a travel.sites id" % cfg["home_site"])
+		return false
+	return _validate_site_switch(ids)
+
+
+## Landing search numbers are positive, `home_landing` is an {x, z} point and `test_site` is a complete flat preset
+## whose id is not a globe site and whose deposits are known types.
+func _validate_site_switch(ids: Array[String]) -> bool:
+	var cfg: Dictionary = _tuning["travel"]
+	var errors: Array[String] = []
+	for key: String in ["landing_search", "landing_step", "arrive_offset"]:
+		if not cfg.get(key) is float or float(cfg[key]) <= 0.0:
+			errors.append("travel.%s must be a number > 0" % key)
+	var test: Variant = cfg.get("test_site")
+	for point: Variant in [cfg.get("home_landing"), test.get("landing") if test is Dictionary else null]:
+		if not point is Dictionary or not point.get("x") is float or not point.get("z") is float:
+			errors.append("travel.home_landing and travel.test_site.landing must be {x, z} numbers")
+	if not test is Dictionary:
+		errors.append("travel.test_site must be an object")
+	else:
+		for key: String in ["seed", "visual_seed", "radius", "deposit_min", "deposit_max"]:
+			if not (test.get(key) is float or test.get(key) is int) or float(test[key]) <= 0.0:
+				errors.append("travel.test_site.%s must be a number > 0" % key)
+		if not test.get("id") is String or str(test.get("id")).is_empty() or ids.has(str(test.get("id"))):
+			errors.append("travel.test_site.id must be a non-empty string that is not a travel.sites id")
+		if not test.get("ground_color") is String or not Color.html_is_valid(str(test.get("ground_color"))):
+			errors.append("travel.test_site.ground_color must be a colour")
+		if test.has("temperature_offset") and not (test["temperature_offset"] is float or test["temperature_offset"] is int):
+			errors.append("travel.test_site.temperature_offset must be a number")
+		if not test.get("deposits") is Dictionary or test["deposits"].keys().any(func(t: Variant) -> bool:
+				return not _tuning["deposits"]["types"].has(t) or not (test["deposits"][t] is float or test["deposits"][t] is int)):
+			errors.append("travel.test_site.deposits must map deposit types to counts")
+		elif errors.is_empty() and float(test["deposit_min"]) > float(test["deposit_max"]):
+			errors.append("travel.test_site.deposit_min must be <= deposit_max")
+	if not errors.is_empty():
+		push_error("tuning.json: " + "; ".join(errors))
+		return false
+	return _validate_presets(ids) and _validate_globe()
+
+
+## Every `travel.presets` entry is a complete preset for a globe site other than home whose unique material is found
+## at that site only (`SitePresets.validate_all`, home counting the debug site's deposits), `scatter_tries` is at
+## least 1 and every deposit `yield` names a made item or deposit type and whole units >= 1.
+func _validate_presets(ids: Array[String]) -> bool:
+	var cfg: Dictionary = _tuning["travel"]
+	var home := SitePresets.home_types(_tuning["deposits"])
+	for type: String in cfg["test_site"]["deposits"]:
+		if not home.has(type):
+			home.append(type)
+	var errors := SitePresets.validate_all(cfg.get("presets"), cfg.get("storm_modes"), _tuning["deposits"]["types"],
+		cfg.get("preset_required"), ids, cfg["home_site"], home)
+	errors.append_array(_wreck_errors())
+	if not (cfg.get("scatter_tries") is float or cfg.get("scatter_tries") is int) or float(cfg["scatter_tries"]) < 1.0:
+		errors.append("travel.scatter_tries must be a number >= 1")
+	for type: String in _tuning["deposits"]["types"]:
+		var gives: Variant = _tuning["deposits"]["types"][type].get("yield")
+		if gives != null and (not gives is Dictionary or not (_tuning["items"].has(gives.get("item"))
+				or _tuning["deposits"]["types"].has(gives.get("item")))
+				or not (gives.get("units") is float or gives.get("units") is int) or float(gives["units"]) < 1.0):
+			errors.append("deposits.types.%s.yield must be {item: a made item or deposit type, units >= 1}" % type)
+	if not errors.is_empty():
+		push_error("tuning.json: " + "; ".join(errors))
+		return false
+	return true
+
+
+## `travel.wrecks` has every `Wreck.CFG_KEYS` key (formats are strings holding a `%`, numbers > 0, `min_distance` <
+## `max_distance`) and every preset has a `wreck` block: a whole, unique `unit` >= 1, an x, z `min_distance`..
+## `max_distance` m from its landing, a `yaw`, a `salvage` item and a whole `count` >= 1 that fits one backpack stack.
+func _wreck_errors() -> Array[String]:
+	var cfg: Variant = _tuning["travel"].get("wrecks")
+	if not cfg is Dictionary:
+		return ["travel.wrecks must be an object"] as Array[String]
+	var errors: Array[String] = []
+	for key: String in Wreck.CFG_KEYS:
+		var value: Variant = cfg.get(key)
+		if key.ends_with("_format"):
+			if not value is String or not str(value).contains("%"):
+				errors.append("travel.wrecks.%s must be a format string" % key)
+		elif not (value is float or value is int) or float(value) <= 0.0:
+			errors.append("travel.wrecks.%s must be a number > 0" % key)
+	if not errors.is_empty():
+		return errors
+	if float(cfg["min_distance"]) >= float(cfg["max_distance"]):
+		errors.append("travel.wrecks.min_distance must be < max_distance")
+	var units: Array[int] = []
+	var presets: Variant = _tuning["travel"].get("presets")
+	for id: String in presets if presets is Dictionary else {}:
+		var wreck: Variant = presets[id].get("wreck") if presets[id] is Dictionary else null
+		if not wreck is Dictionary or Wreck.SITE_KEYS.any(func(k: String) -> bool: return not wreck.has(k)) \
+				or ["unit", "x", "z", "yaw", "count"].any(func(k: String) -> bool:
+					return not (wreck[k] is float or wreck[k] is int)) \
+				or not presets[id].get("landing") is Dictionary:
+			errors.append("travel.presets.%s.wreck must have numbers %s and a salvage item" % [id, ", ".join(Wreck.SITE_KEYS)])
+			continue
+		var unit := float(wreck["unit"])
+		if unit < 1.0 or unit != floorf(unit) or units.has(int(unit)):
+			errors.append("travel.presets.%s.wreck.unit must be a whole number >= 1 used by no other wreck" % id)
+		units.append(int(unit))
+		if not _tuning["items"].has(wreck["salvage"]):
+			errors.append("travel.presets.%s.wreck.salvage '%s' must be an item" % [id, wreck["salvage"]])
+		else:
+			var count := float(wreck["count"])
+			var limit := int(_tuning["backpack"]["stack_limits"].get(wreck["salvage"], 0))
+			if count < 1.0 or count != floorf(count) or count > limit:
+				errors.append("travel.presets.%s.wreck.count must be a whole number 1..%d" % [id, limit])
+		var landing := Vector2(float(presets[id]["landing"].get("x", 0.0)), float(presets[id]["landing"].get("z", 0.0)))
+		var distance := landing.distance_to(Vector2(float(wreck["x"]), float(wreck["z"])))
+		if distance < float(cfg["min_distance"]) or distance > float(cfg["max_distance"]):
+			errors.append("travel.presets.%s.wreck must be %s..%s m from its landing (is %.0f)"
+				% [id, cfg["min_distance"], cfg["max_distance"], distance])
+	return errors
+
+
+## The clue ids of every preset's wreck plate.
+func _wreck_clue_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in _tuning["travel"]["presets"]:
+		ids.append(Wreck.clue_id_of(_tuning["travel"]["wrecks"], _tuning["travel"]["presets"][id]["wreck"]))
+	return ids
+
+
+## The globe and flight keys (`GlobeScreen.KEYS`): texts are non-empty, numbers positive, the burns leave time to
+## coast, the opening tilt is within the drag limit, formats take their values, every `globe_colors` entry is a
+## colour, `globe_light` is an [x, y] offset and each `globe_patches` entry is [lat, lon, radius_deg].
+func _validate_globe() -> bool:
+	var cfg: Dictionary = _tuning["travel"]
+	var errors: Array[String] = []
+	var number := func(v: Variant) -> bool: return v is float or v is int
+	for key: String in GlobeScreen.KEYS:
+		var value: Variant = cfg.get(key)
+		if ["_text", "_format", "_title", "_legend"].any(func(end: String) -> bool: return key.ends_with(end)):
+			if not value is String or str(value).is_empty():
+				errors.append("travel.%s must be a non-empty string" % key)
+		elif key == "globe_colors":
+			if not value is Dictionary or GlobeScreen.COLOR_KEYS.any(func(k: String) -> bool:
+					return not value.has(k) or not Color.html_is_valid(str(value[k]))):
+				errors.append("travel.globe_colors must hold colours %s" % [GlobeScreen.COLOR_KEYS])
+		elif key == "globe_patches":
+			if not value is Array or value.any(func(p: Variant) -> bool:
+					return not p is Array or p.size() != 3 or not p.all(number)):
+				errors.append("travel.globe_patches must be a list of [lat, lon, radius_deg]")
+		elif key == "globe_light":
+			if not value is Array or value.size() != 2 or not value.all(number):
+				errors.append("travel.globe_light must be [x, y]")
+		elif not number.call(value) or float(value) <= 0.0:
+			errors.append("travel.%s must be a number > 0" % key)
+	if errors.is_empty():
+		for pair: Array in [["distance_format", 1], ["fuel_format", 2], ["hours_format", 1], ["short_format", 1],
+				["coast_format", 1]]:
+			if str(cfg[pair[0]]).count("%") != pair[1]:
+				errors.append("travel.%s must take %d value(s)" % pair)
+		if float(cfg["launch_seconds"]) + float(cfg["landing_seconds"]) >= float(cfg["flight_seconds"]):
+			errors.append("travel.launch_seconds + landing_seconds must be < flight_seconds")
+		if float(cfg["globe_tilt_deg"]) > float(cfg["globe_tilt_max"]):
+			errors.append("travel.globe_tilt_deg must be <= globe_tilt_max")
+	if not errors.is_empty():
+		push_error("tuning.json: " + "; ".join(errors))
 		return false
 	return true
 
@@ -684,6 +981,43 @@ func _validate_station(station: String) -> bool:
 
 ## Every key present, a positive collect range and font size, the formats set, and each entry a recipe
 ## machine making an item from `items`, with positive seconds per unit, store size and label height.
+## `boosts`: `range` and `label_font_size` > 0, the formats non-empty strings, `label_heights` numbers > 0 by
+## machine id, and each rule an item in `items`, machines that are recipes (each in one rule only) and `mult` > 1.
+func _validate_boosts() -> bool:
+	var cfg: Dictionary = _tuning["boosts"]
+	var errors: Array[String] = []
+	if float(cfg["range"]) <= 0.0 or int(cfg["label_font_size"]) <= 0:
+		errors.append("range and label_font_size must be > 0")
+	for key: String in ["prompt_format", "applied_format", "label_format"]:
+		if not cfg[key] is String or not str(cfg[key]).contains("%"):
+			errors.append("%s must be a format string" % key)
+	var ids: Array = _tuning["recipes"]["list"].map(func(entry: Dictionary) -> String: return entry["id"])
+	if not cfg["label_heights"] is Dictionary:
+		errors.append("label_heights must be an object")
+	var seen: Array[String] = []
+	for rule: Variant in cfg["list"] if cfg["list"] is Array else []:
+		if not rule is Dictionary or not Boosts.RULE_KEYS.all(func(key: String) -> bool: return rule.has(key)) \
+				or not rule["machines"] is Array:
+			errors.append("each list rule needs %s (machines a list)" % ", ".join(Boosts.RULE_KEYS))
+			continue
+		if not _tuning["items"].has(rule["item"]):
+			errors.append("item '%s' is not in 'items'" % rule["item"])
+		if not (rule["mult"] is float or rule["mult"] is int) or float(rule["mult"]) <= 1.0:
+			errors.append("'%s': mult must be a number > 1" % rule["item"])
+		for machine: Variant in rule["machines"]:
+			if not ids.has(machine) or seen.has(machine):
+				errors.append("machine '%s' must be a recipe in one rule only" % machine)
+				continue
+			seen.append(machine)
+			var height: Variant = cfg["label_heights"].get(machine) if cfg["label_heights"] is Dictionary else null
+			if not (height is float or height is int) or float(height) <= 0.0:
+				errors.append("label_heights.%s must be a number > 0" % machine)
+	if not errors.is_empty():
+		push_error("tuning.json: boosts: " + "; ".join(errors))
+		return false
+	return true
+
+
 func _validate_producers() -> bool:
 	var cfg: Dictionary = _tuning["producers"]
 	var errors: Array[String] = []
@@ -818,8 +1152,8 @@ func _validate_items() -> bool:
 			if not _tuning["items"][item] is Dictionary or not _tuning["items"][item].has(key):
 				push_error("tuning.json: missing 'items.%s.%s'" % [item, key])
 				return false
-		if int(_tuning["items"][item]["tier"]) < 0 or int(_tuning["items"][item]["tier"]) > 3:
-			push_error("tuning.json: items.%s.tier must be 0 to 3" % item)
+		if int(_tuning["items"][item]["tier"]) < 0 or int(_tuning["items"][item]["tier"]) >= ItemIcons.TIER_COLORS.size():
+			push_error("tuning.json: items.%s.tier must be 0 to %d" % [item, ItemIcons.TIER_COLORS.size() - 1])
 			return false
 	return true
 
@@ -1034,12 +1368,38 @@ func _validate_world() -> bool:
 			if not world[block].has(key):
 				push_error("tuning.json: missing 'world.%s.%s'" % [block, key])
 				return false
+	for block: String in ["scallops", "polygons"]:
+		for key: String in SCALLOP_KEYS if block == "scallops" else POLYGON_KEYS:
+			if not world[block].has(key):
+				push_error("tuning.json: missing 'world.%s.%s'" % [block, key])
+				return false
+	var scallops: Dictionary = world["scallops"]
+	var polygons: Dictionary = world["polygons"]
+	if float(scallops["spacing"]) <= 0.0 or not (float(scallops["density"]) >= 0.0 and float(scallops["density"]) <= 1.0) \
+			or float(scallops["radius_min"]) <= 0.0 or float(scallops["radius_max"]) < float(scallops["radius_min"]) \
+			or float(scallops["radius_max"]) * maxf(float(scallops["stretch"]), 1.0) > float(scallops["spacing"]) \
+			or float(scallops["stretch"]) <= 0.0 or float(scallops["depth"]) < 0.0 \
+			or not (float(scallops["steep"]) > 0.0 and float(scallops["steep"]) <= 1.0) \
+			or not (float(scallops["gentle"]) > 0.0 and float(scallops["gentle"]) <= 1.0) \
+			or float(scallops["clear_radius"]) < 0.0 or float(scallops["clear_blend"]) <= 0.0 \
+			or not (float(scallops["floor_shade"]) >= 0.0 and float(scallops["floor_shade"]) <= 1.0) \
+			or not (float(scallops["floor_hummocks"]) >= 0.0 and float(scallops["floor_hummocks"]) < float(scallops["depth"])):
+		errors.append("scallops: spacing, radius_min, stretch and clear_blend > 0, density and floor_shade in [0, 1], "
+			+ "radius_min <= radius_max, radius_max * stretch <= spacing, steep and gentle in (0, 1], depth and "
+			+ "clear_radius >= 0, floor_hummocks in [0, depth)")
+	if float(polygons["frequency"]) <= 0.0 or float(polygons["width"]) <= 0.0 \
+			or not (float(polygons["strength"]) >= 0.0 and float(polygons["strength"]) <= 1.0) \
+			or float(polygons["cell_frequency"]) <= 0.0 or float(polygons["cell_height"]) < 0.0 \
+			or float(polygons["trough_width"]) <= 0.0 \
+			or not (float(polygons["trough_strength"]) >= 0.0 and float(polygons["trough_strength"]) <= 1.0):
+		errors.append("polygons: frequency, width, cell_frequency and trough_width > 0, cell_height >= 0, strength and trough_strength in [0, 1]")
 	var rim: Dictionary = world["rim_shape"]
 	var land: Dictionary = world["highlands"]
 	var bound: Dictionary = world["boundary"]
 	if float(rim["radius_wobble"]) < 0.0 or not (float(rim["height_wobble"]) >= 0.0 and float(rim["height_wobble"]) < 1.0) \
-			or float(rim["frequency"]) <= 0.0 or float(rim["region_clear"]) <= 0.0:
-		errors.append("rim_shape: radius_wobble >= 0, height_wobble in [0, 1), frequency and region_clear > 0")
+			or float(rim["frequency"]) <= 0.0 or float(rim["region_clear"]) <= 0.0 \
+			or not (float(rim["elongation"]) >= 0.0 and float(rim["elongation"]) < 0.3):
+		errors.append("rim_shape: radius_wobble >= 0, height_wobble in [0, 1), frequency and region_clear > 0, elongation in [0, 0.3)")
 	if float(world["rim_height"]) <= 0.0 or float(world["rim_end"]) <= float(world["rim_start"]):
 		errors.append("rim_height must be > 0 and rim_end past rim_start")
 	if float(rim["gap_shoulder_deg"]) <= 0.0 or float(rim["gap_jitter_deg"]) < 0.0:
@@ -1352,6 +1712,10 @@ func _load_texts() -> bool:
 		if not _clue_texts.has(key):
 			push_error("clues.json: missing '%s'" % key)
 			return false
+	for id: String in _wreck_clue_ids():
+		if not _clue_texts.get(id) is String or str(_clue_texts[id]).is_empty():
+			push_error("clues.json: missing the wreck log line '%s'" % id)
+			return false
 	if float(_tuning["clues"]["fall_speed"]) <= 0.0 or float(_tuning["clues"]["look_range"]) <= 0.0:
 		push_error("tuning.json: clues.fall_speed and clues.look_range must be > 0")
 		return false
@@ -1459,11 +1823,11 @@ func _scatter_rocks() -> void:
 	for node in _player.hud.node_targets:
 		nodes.append(Vector2(node.position.x, node.position.z))
 	var placed := PackedVector2Array()
-	for child in get_children():
+	for child in _site.get_children():
 		if child is Deposit:
 			placed.append(Vector2(child.position.x, child.position.z))
 	var rocks := RockScatter.new()
-	add_child(rocks)
+	_site.add_child(rocks)
 	rocks.setup(_tuning["world"]["rocks"], _tuning["world"], _tuning["deposits"], nodes, placed, _terrain, _visual_rng)
 
 
@@ -1475,16 +1839,19 @@ func _build_terrain() -> void:
 	_ground_material.shader = GROUND_SHADER
 	for key: String in ["detail_amount", "detail_scale", "detail_far"]:
 		_ground_material.set_shader_parameter(key, _tuning["world"]["surface"][key])
+	if _planet_on:
+		_terrain.edge_rise = false
+		return
 	for mesh in _terrain.build_meshes(_terrain.mesh_pieces()):
 		var ground := MeshInstance3D.new()
 		ground.mesh = mesh
 		ground.material_override = _ground_material
-		add_child(ground)
+		_site.add_child(ground)
 
 
 func _build_pod() -> void:
 	_pod = DropPod.new()
-	add_child(_pod)
+	_site.add_child(_pod)
 	_pod.setup(_tuning["pod"])
 
 
@@ -1523,7 +1890,8 @@ func _build_sky_and_light() -> void:
 		env.volumetric_fog_anisotropy = light["volumetric_fog_anisotropy"]
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
-	add_child(world_env)
+	_site.add_child(world_env)
+	_site.world_env = world_env
 	var sun := DirectionalLight3D.new()
 	_sun = sun
 	sun.basis = Basis.looking_at(-SUN_DIRECTION.normalized())
@@ -1533,7 +1901,7 @@ func _build_sky_and_light() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = SHADOW_MODES[int(light["shadow_splits"])]
 	sun.directional_shadow_max_distance = light["shadow_max_distance"]
-	add_child(sun)
+	_site.add_child(sun)
 
 
 ## The teal water disc in the crater basin; `WorldLook` raises it with the terraform meter.
@@ -1556,7 +1924,7 @@ func _build_water() -> void:
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_water.position = Vector3(basin["x"], 0.0, basin["z"])
 	_water.visible = false
-	add_child(_water)
+	_site.add_child(_water)
 
 
 ## Fixed deposits come back in the `deposits.ring` around the pod; area deposits in their own area.
@@ -1567,12 +1935,12 @@ func _build_water() -> void:
 func _place_deposits() -> void:
 	var cfg: Dictionary = _tuning["deposits"]
 	_respawn = DepositRespawn.new()
-	add_child(_respawn)
+	_site.add_child(_respawn)
 	_respawn.setup(cfg, _rng, _pod, _spawn_deposit)
 	var late_rng := RandomNumberGenerator.new()
 	late_rng.seed = int(_tuning["seed"]) + int(cfg["after_nodes_seed_offset"])
 	_late_respawn = DepositRespawn.new()
-	add_child(_late_respawn)
+	_site.add_child(_late_respawn)
 	_late_respawn.setup(cfg, late_rng, _pod, _spawn_deposit)
 	for entry: Dictionary in cfg["fixed"]:
 		var deposit := _spawn_deposit(entry["type"], Vector2(entry["x"], entry["z"]))
@@ -1609,12 +1977,13 @@ func _place_resource_nodes() -> void:
 		for at in spots:
 			var node := ResourceNode.new()
 			node.position = Vector3(at.x, ResourceNode.ground_height(_terrain, at, float(cfg["dome_radius"])), at.y)
-			add_child(node)
+			_site.add_child(node)
 			node.setup_node(cfg, type_cfg, _visual_rng)
 			_player.hud.node_targets.append(node)
 	for area: Dictionary in _tuning["deposits"]["areas"]:
 		if area.get("after_nodes", false):
 			_late_respawn.fill(area)
+	_site.node_targets = _player.hud.node_targets
 	_player.hud.node_label = cfg["label"]
 	_player.hud.node_captions = int(cfg["captions"])
 
@@ -1622,8 +1991,9 @@ func _place_resource_nodes() -> void:
 func _spawn_deposit(type: String, at: Vector2) -> Deposit:
 	var deposit := Deposit.new()
 	deposit.position = Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
-	add_child(deposit)
+	_site.add_child(deposit)
 	deposit.setup(type, _tuning["deposits"]["types"][type], _visual_rng)
+	_site.frame.wrap(deposit)
 	return deposit
 
 
@@ -1632,6 +2002,7 @@ func _spawn_player() -> void:
 	_player = player
 	add_child(player)
 	player.setup(_tuning, _terrain, _pod, _terminal_logs)
+	player.site_frame = _site.frame
 	player.install_lines = _toast_data["equipment"]
 	_build_terraform(player)
 	_day_night = DayNight.new()
@@ -1639,12 +2010,14 @@ func _spawn_player() -> void:
 	_day_night.setup(_tuning["day"], SUN_DIRECTION, _sun, _tuning["light"]["sun_energy"], _look, player.get_camera(),
 		player.needs, player.hud, _visual_rng)
 	_storm = DustStorm.new()
-	add_child(_storm)
+	_site.add_child(_storm)
+	_storm.frame = _site.frame
 	_storm.setup(_tuning["storm"], _toast_data["storm"], _rng, _visual_rng, _look, player.needs, _terraform,
 		player.get_camera())
 	_storm.pod = _pod
 	_storm.sheltered = player.is_sheltered_at
 	var grit := VisorGrit.new()
+	_grit = grit
 	grit.set_anchors_preset(Control.PRESET_FULL_RECT)
 	grit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grit.setup(_tuning["storm"]["grit"], _visual_rng)
@@ -1653,9 +2026,7 @@ func _spawn_player() -> void:
 	hud_layer.move_child(grit, player.get_node("Hud/VisorFrame").get_index() + 1)
 	_storm.grit_changed.connect(grit.set_amount)
 	_storm.toast_requested.connect(player.toasts.push)
-	_storm.status_changed.connect(func(line: String, alert: bool) -> void:
-		player.hud.storm_line = line
-		player.hud.storm_line_alert = alert)
+	_storm.status_changed.connect(_show_storm_line)
 	_respawn.machines = player.machines
 	_late_respawn.machines = player.machines
 	_unit_respawn = Respawn.new()
@@ -1667,12 +2038,16 @@ func _spawn_player() -> void:
 	_clues = Clues.new()
 	add_child(_clues)
 	_clues.setup(_tuning["clues"], _clue_texts, player, _pod, _unit_respawn)
+	_clues.add_ids(_wreck_clue_ids())
 	_placement = Placement.new()
-	add_child(_placement)
+	_site.add_child(_placement)
+	_placement.frame = _site.frame
 	_placement.setup(player, _terrain, _pod, _terraform, _tuning["placement"], _tuning["deconstruct"])
 	_placement.growth = _tuning["scenery"]
+	_placement.travel = _tuning["travel"]
 	var base := BasePieces.new()
-	add_child(base)
+	_site.add_child(base)
+	base.frame = _site.frame
 	base.setup(_tuning["base"], _terrain, player)
 	player.base = base
 	base.piece_added.connect(player.on_piece_added)
@@ -1681,17 +2056,22 @@ func _spawn_player() -> void:
 	player.needs.room_warmth_refill = float(_tuning["base"]["warmth_refill"])
 	_placement.base = base
 	_power_grid = PowerGrid.new()
-	add_child(_power_grid)
+	_power_grid.frame = _site.frame
+	_site.add_child(_power_grid)
+	_power_grid.travel = _tuning["travel"]
 	_power_grid.setup(_tuning["power"], _tuning["items"], player, _terraform, _terrain, _pod, _day_night, _storm,
 		_tuning["day"])
 	for arg in _args:
 		if arg.begins_with("--battery="):
 			_power_grid.battery_start = arg.trim_prefix("--battery=").to_float()
 	var producers := Producers.new()
-	add_child(producers)
+	_site.add_child(producers)
 	producers.setup(_tuning["producers"], _tuning["items"], player, _terraform, _terrain)
+	_boosts = Boosts.new()
+	_site.add_child(_boosts)
+	_boosts.setup(_tuning["boosts"], _tuning["items"], player, producers, _terrain)
 	_bioreactors = Bioreactors.new()
-	add_child(_bioreactors)
+	_site.add_child(_bioreactors)
 	_bioreactors.setup(_tuning["food"]["bioreactor"], _tuning["items"], player, base)
 	player.stack_dropped.connect(_unit_respawn.drop_stack)
 	_apply_start_arg(player)
@@ -1705,17 +2085,551 @@ func _spawn_player() -> void:
 	_apply_clue_args(player)
 	for region: Dictionary in _tuning["world"]["regions"]:
 		var cap := NorthCap.new()
-		add_child(cap)
+		_site.add_child(cap)
 		cap.setup(_tuning["north_cap"], region, _toast_data[region["toast"]], _toast_data["home"], _terrain, _visual_rng,
 			_terraform, player, _ground_material)
-		if region["kind"] == "plains":
+		if region["kind"] == "plains" and not _planet_on:
 			var mons := Olympus.new()
-			add_child(mons)
+			_site.add_child(mons)
 			mons.setup(region["plains"]["olympus"], _env, _tuning["light"]["fog_density"])
 			player.get_camera().far = maxf(player.get_camera().far, float(region["plains"]["olympus"]["camera_far"]))
 	player.hud.marker_target = _first_ice
 	player.hud.marker_label = "Ice"
 	_add_marker_beacon(_first_ice)
+	_site.terrain = _terrain
+	_site.pod = _pod
+	_site.env = _env
+	_site.sky_material = _sky_material
+	_site.sun = _sun
+	_site.ground_material = _ground_material
+	_site.water = _water
+	_site.look = _look
+	_site.storm = _storm
+	_site.placement = _placement
+	_site.base = base
+	_site.power_grid = _power_grid
+	_site.producers = producers
+	_site.bioreactors = _bioreactors
+	_site.respawn = _respawn
+	_site.late_respawn = _late_respawn
+	_site.marker_target = _first_ice
+	_site.marker_label = "Ice"
+	_site.machines = player.machines
+	_site.storage = player.storage
+	_site.growth = _tuning["scenery"]
+	var home_landing: Dictionary = _tuning["travel"]["home_landing"]
+	_site.landing_zone = Vector2(home_landing["x"], home_landing["z"])
+	_sites = SiteManager.new()
+	_sites.name = "SiteManager"
+	add_child(_sites)
+	_sites.setup(_site, self, player, _tuning["travel"])
+	_sites.add_preset(_tuning["travel"]["test_site"]["id"], _test_site_preset())
+	for id: String in _tuning["travel"]["presets"]:
+		_sites.add_preset(id, _site_preset(id))
+	_sites.builder = _build_site_systems
+	_sites.site_changed.connect(_on_site_changed)
+	_unit_respawn.go_home = func() -> void: _sites.travel(_site.site_id, false)
+	_apply_travel_args()
+	_apply_wreck_args()
+	_build_globe(player)
+
+
+## The debug flat site's preset (`travel.test_site`), with the home sky and sun as templates.
+func _test_site_preset() -> Dictionary:
+	return _preset_from(_tuning["travel"]["test_site"], [_tuning["terraform"], _tuning["light"], _tuning["day"],
+		_tuning["storm"]])
+
+
+## Site `id`'s preset (`travel.presets.<id>`) ready for `SiteWorld.build`, with the home sky and sun as templates and
+## its own sky colours and night held over the terraform keyframes (`SitePresets.look_terraform`, `look_day`).
+func _site_preset(id: String) -> Dictionary:
+	var cfg: Dictionary = _tuning["travel"]["presets"][id]
+	var preset := _preset_from(cfg, [SitePresets.look_terraform(_tuning["terraform"], cfg), _tuning["light"],
+		SitePresets.look_day(_tuning["day"], cfg), _tuning["storm"]])
+	preset["radius"] = float(cfg["terrain"]["play_radius"])
+	preset["scatter_tries"] = _tuning["travel"]["scatter_tries"]
+	return preset
+
+
+## `cfg` (a test-site or site preset block) copied, its landing made a Vector2 and the shared build inputs merged in;
+## `look` is the [terraform, light, day, storm] blocks its `WorldLook` runs on.
+func _preset_from(cfg: Dictionary, look: Array) -> Dictionary:
+	var preset: Dictionary = cfg.duplicate(true)
+	preset["landing"] = Vector2(preset["landing"]["x"], preset["landing"]["z"])
+	var types: Dictionary = _tuning["deposits"]["types"].duplicate()
+	types.merge(_tuning["items"])
+	preset.merge({"world": _tuning["world"], "deposit_types": _tuning["deposits"]["types"], "env": _env, "sun": _sun,
+		"ground_shader": GROUND_SHADER, "look": look,
+		"recipes": _tuning["recipes"]["list"], "grid": _tuning["placement"]["grid"], "storage": _tuning["storage"],
+		"materials": types.keys(), "travel": _tuning["travel"], "growth": _tuning["scenery"]})
+	return preset
+
+
+## Adds the game systems a preset site needs so the player can build there, once, when `SiteManager` first attaches
+## it: its dust storm (unless its storm mode has none, `SitePresets.storm_config`), placement, base pieces, power
+## grid (with the site's solar factor), producers, bioreactors and the earlier unit's wreck, its plate counting as a
+## clue. The debug flat site (no preset) stays plain.
+func _build_site_systems(site: SiteWorld) -> void:
+	if not _tuning["travel"]["presets"].has(site.site_id):
+		return
+	_player.enter_site(site)
+	var frame := site.frame
+	if not frame.on_planet:
+		var reach := float(_tuning["travel"]["presets"][site.site_id]["terrain"]["backdrop_reach"])
+		_player.get_camera().far = maxf(_player.get_camera().far, reach * BACKDROP_CORNER + BACKDROP_FAR_MARGIN)
+	var storm_cfg := SitePresets.storm_config(_tuning["storm"], site.storm_mode, _tuning["travel"]["storm_modes"])
+	if not storm_cfg.is_empty():
+		var storm := DustStorm.new()
+		storm.frame = frame
+		site.add_child(storm)
+		storm.setup(storm_cfg, _toast_data["storm"], site.rng, site.visual_rng, site.look, _player.needs, _terraform,
+			_player.get_camera())
+		storm.sheltered = _player.is_sheltered_at
+		storm.grit_changed.connect(_grit.set_amount)
+		storm.toast_requested.connect(_player.toasts.push)
+		storm.status_changed.connect(_show_storm_line)
+		site.storm = storm
+	var placement := Placement.new()
+	placement.frame = frame
+	if frame.on_planet:
+		placement.build_radius = site.terrain.play_radius() + float(_tuning["planet"]["site_margin"])
+	site.add_child(placement)
+	placement.setup(_player, site.terrain, null, _terraform, _tuning["placement"], _tuning["deconstruct"])
+	placement.growth = _tuning["scenery"]
+	placement.travel = _tuning["travel"]
+	var base := BasePieces.new()
+	base.frame = frame
+	site.add_child(base)
+	base.setup(_tuning["base"], site.terrain, _player)
+	base.piece_added.connect(_player.on_piece_added)
+	base.piece_removed.connect(_player.on_piece_removed)
+	placement.base = base
+	var grid := PowerGrid.new()
+	grid.frame = frame
+	site.add_child(grid)
+	grid.travel = _tuning["travel"]
+	grid.solar_mult = site.solar_mult
+	grid.setup(_tuning["power"], _tuning["items"], _player, _terraform, site.terrain, null, _day_night, site.storm,
+		_tuning["day"])
+	var producers := Producers.new()
+	site.add_child(producers)
+	producers.setup(_tuning["producers"], _tuning["items"], _player, _terraform, site.terrain)
+	var boosts := Boosts.new()
+	site.add_child(boosts)
+	boosts.setup(_tuning["boosts"], _tuning["items"], _player, producers, site.terrain)
+	var bioreactors := Bioreactors.new()
+	site.add_child(bioreactors)
+	bioreactors.setup(_tuning["food"]["bioreactor"], _tuning["items"], _player, base)
+	site.placement = placement
+	site.base = base
+	site.power_grid = grid
+	site.producers = producers
+	site.bioreactors = bioreactors
+	var shared: Dictionary = _tuning["travel"]["wrecks"]
+	var wreck_cfg: Dictionary = _tuning["travel"]["presets"][site.site_id]["wreck"]
+	var wreck := Wreck.new()
+	site.add_child(wreck)
+	wreck.setup(shared, wreck_cfg, _clue_texts[Wreck.clue_id_of(shared, wreck_cfg)],
+		_tuning["items"][wreck_cfg["salvage"]]["label"], site.terrain)
+	frame.wrap(wreck)
+	wreck.plate_read.connect(_clues.catch)
+	site.wreck = wreck
+
+
+func _show_storm_line(line: String, alert: bool) -> void:
+	_player.hud.storm_line = line
+	_player.hud.storm_line_alert = alert
+
+
+## Re-points the game-wide systems at the site just attached by `SiteManager.travel`.
+func _on_site_changed(site: SiteWorld) -> void:
+	_player.enter_site(site)
+	_player.hud.marker_target = site.marker_target
+	_player.hud.marker_label = site.marker_label
+	_player.hud.node_targets = site.node_targets
+	_player.map_screen.set_site(site.pod, site.terrain)
+	_player.map_screen.site = site
+	_day_night.set_site(site.sun, site.look)
+	if _planet_view != null:
+		_planet_view.use_env(site.env)
+	var away: Array[Machines] = []
+	for other: SiteWorld in _sites.away():
+		away.append(other.machines)
+	_terraform.set_machines(site.machines, away)
+	_terraform.set_look(site.look, site.temperature_offset)
+	_unit_respawn.pod_here = site.pod != null
+	_player.needs.site_warmth_mult = site.warmth_mult
+	if site.storm == null:
+		_player.hud.storm_line = ""
+		_player.needs.storm = 0.0
+	if not Sites.find(_tuning["travel"]["sites"], site.site_id).is_empty():
+		_globe_here = site.site_id
+
+
+## Evidence/debug aids for travel: `-- --travel=<site_id>[@<seconds>]` travels there (after that many seconds, else
+## at once) and `-- --travel_back=<seconds>` travels home that many seconds in.
+## Starts the spherical Mars (ADR-0002, story 053): the planet's ground tiles and sky round the player, who stands on
+## the real ground at home's latitude and longitude. Home's own content is not yet placed on the sphere (story 054),
+## and the sun is carried into home's frame so day and night read right there until the planet sun (story 058).
+## Readies home for the spherical Mars before anything is placed: loads the planet's ground, gives home its frame
+## (centred at its latitude and longitude, its heights lifted onto the real ground there) and lets home's ground stand
+## in for the real one round it.
+func _prepare_planet() -> void:
+	var cfg: Dictionary = _tuning["planet"]
+	_planet_ground = PlanetGround.from_config(cfg)
+	var home := _home_lat_lon()
+	var lift := _planet_ground.real_height(PlanetFrame.dir(home.x, home.y)) - _terrain.height_at(0.0, 0.0)
+	_site.frame = SiteFrame.on_sphere(home.x, home.y, float(cfg["radius"]), lift)
+	_ground_material.set_shader_parameter(&"on_planet", true)
+	_planet_ground.add_site(_site.frame, _terrain, _home_core(), float(cfg["blend"]), int(cfg["home_extra_levels"]),
+		_ground_material)
+
+
+## Gives the map its whole-planet views (story 060), the ground image baked on a worker thread.
+func _add_planet_map() -> void:
+	var cfg: Dictionary = _tuning["map"]["planet"]
+	var map := PlanetMap.new(cfg, float(_tuning["planet"]["radius"]))
+	var ground := _planet_ground
+	var planet_cfg: Dictionary = _tuning["planet"]
+	_map_bake_task = WorkerThreadPool.add_task(func() -> void: map.bake(ground, planet_cfg), false, "planet map")
+	_player.map_screen.use_planet(map, cfg, _tuning["travel"]["sites"], func() -> Vector2:
+		return PlanetFrame.lat_lon(_day_night.planet_sun.sun_dir(_day_night.sol, _day_night.time_of_day)))
+	_apply_planet_map_args(map)
+
+
+## Evidence/debug aids for the planet map: `-- --map_walk=<lat>,<lon>` records a walk from home to there and back
+## (path and cleared fog), `-- --map_reveal_all` clears all its fog and `-- --map_view=globe|flat` opens the map on
+## that view.
+func _apply_planet_map_args(map: PlanetMap) -> void:
+	for arg in _args:
+		if arg.begins_with("--map_walk="):
+			var parts := arg.trim_prefix("--map_walk=").split_floats(",")
+			var from := _site.frame.to_world(Vector3.ZERO).normalized()
+			var to := PlanetFrame.dir(parts[0], parts[1])
+			var steps := ceili(from.angle_to(to) * float(_tuning["planet"]["radius"]) / float(_tuning["map"]["planet"]["path_step_m"]))
+			# Out and back, so the path ends where the player stands and the next point joins it there.
+			for i in 2 * steps + 1:
+				map.walk(from.slerp(to, 1.0 - absf(1.0 - float(i) / maxi(steps, 1))))
+		elif arg == "--map_reveal_all":
+			map.reveal_all()
+		elif arg.begins_with("--map_view="):
+			var view: String = arg.trim_prefix("--map_view=")
+			_player.map_screen.set_open(true)
+			_player.map_screen.show_planet_view(PlanetMapView.View.GLOBE if view == "globe" else PlanetMapView.View.FLAT)
+
+
+func _exit_tree() -> void:
+	if _map_bake_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_map_bake_task)
+		_map_bake_task = -1
+
+
+## Where a new unit wakes on the planet (story 059): the pod, built outpost shelter or sealed-room cradle nearest
+## world point `fell` (where the last unit fell) at any site. Makes that site current and returns the spot in its
+## local map (x, z), or Vector2.INF for its pod.
+func _wake_on_planet(fell: Vector3) -> Vector2:
+	var best_site := _sites.current()
+	var best := Vector2.INF
+	var best_gap := INF
+	for site: SiteWorld in _sites.all():
+		var spots: Array[Vector2] = []
+		if site.pod != null:
+			spots.append(Vector2.INF)
+		for entry: Dictionary in site.machines.list:
+			if entry["id"] == _unit_respawn.shelter_id:
+				spots.append(Vector2(entry["x"], entry["z"]))
+		if site.base != null:
+			spots.append_array(site.base.wake_points())
+		for spot in spots:
+			var world := site.pod.spawn_position() if not spot.is_finite() \
+				else site.frame.to_world(Vector3(spot.x, site.terrain.height_at(spot.x, spot.y), spot.y))
+			if world.distance_to(fell) < best_gap:
+				best_gap = world.distance_to(fell)
+				best_site = site
+				best = spot
+	if best_site != _sites.current():
+		_sites.travel(best_site.site_id, false)
+	return best
+
+
+## Lays every far preset site at its real latitude and longitude (ADR-0002 decisions 2, 3, story 057): its own ground
+## (`SiteTerrain`, no edge rise) stands in for the real one round its landing zone, drawn by the planet's tiles in its
+## own ground look, and the site is built through that frame when first reached.
+func _prepare_far_sites() -> void:
+	var cfg: Dictionary = _tuning["planet"]
+	for id: String in _tuning["travel"]["presets"]:
+		var at := Sites.find(_tuning["travel"]["sites"], id)
+		if at.is_empty():
+			continue
+		var preset := _site_preset(id)
+		var terrain := SiteTerrain.new(preset["world"], preset["terrain"], preset["landing"],
+			SiteWorld.terrain_seed(int(preset["seed"])))
+		terrain.edge_rise = false
+		var dir := PlanetFrame.dir(float(at["lat"]), float(at["lon"]))
+		var lift := _planet_ground.real_height(dir) - terrain.height_at(preset["landing"].x, preset["landing"].y)
+		var frame := SiteFrame.on_sphere(float(at["lat"]), float(at["lon"]), float(cfg["radius"]), lift)
+		var material := ShaderMaterial.new()
+		material.shader = GROUND_SHADER
+		for key: String in SiteWorld.GROUND_DETAIL_KEYS:
+			material.set_shader_parameter(key, preset["world"]["surface"][key])
+		material.set_shader_parameter(&"on_planet", true)
+		_planet_ground.add_site(frame, terrain, terrain.play_radius() + float(cfg["site_margin"]), float(cfg["blend"]),
+			0, material)
+		preset["planet"] = {"frame": frame, "terrain": terrain, "material": material}
+		_sites.add_preset(id, preset)
+
+
+## How far from home's landing zone its own ground holds before fading into the real ground.
+func _home_core() -> float:
+	return _terrain.play_radius() + float(_tuning["planet"]["site_margin"])
+
+
+func _enter_planet() -> void:
+	var cfg: Dictionary = _tuning["planet"]
+	var ground := _planet_ground
+	var home := _home_lat_lon()
+	_placement.build_radius = _home_core()
+	_wrap_home()
+	_prepare_far_sites()
+	var spawn := _pod.spawn_position()
+	_player.enter_planet(PlanetWalker.new(ground, cfg), spawn, _site.frame.basis_at(_site.frame.to_local(spawn))
+		* Vector3.BACK, float(cfg["camera_far"]), String(cfg["fly_key"]))
+	_planet_view = PlanetView.new()
+	_planet_view.name = "PlanetView"
+	add_child(_planet_view)
+	_planet_view.setup(ground, cfg, _player, _env)
+	_day_night.planet_sun = PlanetSun.new(cfg, home.y)
+	_sites.spread_on_planet(cfg)
+	_unit_respawn.wake_on_planet = _wake_on_planet
+	_apply_start_arg(_player)
+	_apply_planet_args()
+
+
+## Evidence/debug aids for the planet: `-- --planet_at=<lat>,<lon>[,<heading_deg>[,<pitch_deg>[,<metres up>]]]`
+## starts there (in free flight when metres up is given), `-- --view=<x>,<z>,<metres up>,<heading_deg>,<pitch_deg>`
+## starts in free flight that high over home's local point (x, z), `-- --hover=<metres>[,<pitch_deg>]` lifts the player that
+## high over where the next site change lands them (free flight, facing north, looking down unless a pitch is given),
+## `-- --tour` runs the scripted performance tour (`PlanetTour`, `planet.tour`) and quits, and
+## `-- --frame_log=<label>,<from s>,<seconds>[;...]`
+## prints frame-time lines (`FrameTimeLog`) for each window.
+func _apply_planet_args() -> void:
+	for arg in _args:
+		if arg.begins_with("--planet_at="):
+			var parts := arg.trim_prefix("--planet_at=").split_floats(",")
+			if parts.size() < 2:
+				push_error("--planet_at: expected <lat>,<lon>")
+				continue
+			var heading := parts[2] if parts.size() > 2 else 0.0
+			var pitch := parts[3] if parts.size() > 3 else 0.0
+			var up := parts[4] if parts.size() > 4 else 0.0
+			_player.place_on_planet(PlanetFrame.dir(parts[0], parts[1]), heading, pitch, up)
+		elif arg.begins_with("--view="):
+			var parts := arg.trim_prefix("--view=").split_floats(",")
+			if parts.size() < 5:
+				push_error("--view: expected <x>,<z>,<metres up>,<heading_deg>,<pitch_deg>")
+				continue
+			_player.place_on_planet(_site.frame.to_world(Vector3(parts[0], 0.0, parts[1])), parts[3], parts[4], parts[2])
+		elif arg.begins_with("--hover="):
+			var parts := arg.trim_prefix("--hover=").split_floats(",")
+			var pitch := parts[1] if parts.size() > 1 else -89.0
+			_sites.site_changed.connect(func(_site_now: SiteWorld) -> void:
+				var hover := func() -> void:
+					_player.place_on_planet(_player.global_position, 0.0, pitch, parts[0])
+				hover.call_deferred(), CONNECT_ONE_SHOT)
+		elif arg == "--tour":
+			var tour := PlanetTour.new()
+			tour.name = "PlanetTour"
+			add_child(tour)
+			tour.setup(_tuning["planet"]["tour"], _player, _planet_view.tiles, _site.frame.to_world(Vector3.ZERO),
+				_tuning["travel"]["sites"], float(_tuning["planet"]["radius"]), float(_tuning["player"]["walk_speed"]))
+		elif arg.begins_with("--frame_log="):
+			for window in arg.trim_prefix("--frame_log=").split(";", false):
+				var bits := window.split(",")
+				if bits.size() != 3:
+					push_error("--frame_log: expected <label>,<from>,<seconds>")
+					continue
+				var log := FrameTimeLog.new()
+				add_child(log)
+				log.setup(bits[0], bits[1].to_float(), bits[2].to_float())
+
+
+## Stands home's objects, built in its flat local map, on the curve through its frame: the pod, the water, deposits,
+## resource nodes, machines and base pieces each whole and upright, and every rock, talus shard, channel and puddle on
+## its own. Placement and the base place everything after this through the same frame.
+func _wrap_home() -> void:
+	var frame := _site.frame
+	_placement.frame = frame
+	_player.base.frame = frame
+	# Machines are left out: placement has had home's frame since it was made (`_spawn_player`), so
+	# `add_machine_node` placed each through it.
+	_player.base.replace_models()
+	for child in _site.get_children():
+		# Deposits are left out: `_spawn_deposit` places each through the frame as it is made.
+		if child is DropPod or child is ResourceNode or child == _water:
+			frame.wrap(child)
+		elif child is RockScatter or child is NorthCap:
+			if child is NorthCap:
+				child.frame = frame
+			for part in child.get_children():
+				if part is MultiMeshInstance3D:
+					frame.wrap_multimesh(part)
+				elif part is Node3D:
+					frame.wrap(part)
+
+
+## Evidence aid: `-- --evidence` keeps the window from taking focus and the game from taking any input, so a scripted
+## capture shows exactly what its arguments set up while the machine is in use (no stray mouse look or key presses).
+func _ignore_input() -> void:
+	get_window().set_flag(Window.FLAG_NO_FOCUS, true)
+	get_tree().root.set_disable_input(true)
+
+
+## Home's latitude and longitude (degrees) from the site catalogue.
+func _home_lat_lon() -> Vector2:
+	for site: Dictionary in _tuning["travel"]["sites"]:
+		if site["id"] == _tuning["travel"]["home_site"]:
+			return Vector2(float(site["lat"]), float(site["lon"]))
+	return Vector2.ZERO
+
+
+func _apply_travel_args() -> void:
+	for arg in _args:
+		if arg.begins_with("--travel="):
+			var id := arg.trim_prefix("--travel=").get_slice("@", 0)
+			if not _sites.knows(id):
+				push_error("--travel: unknown site '%s'" % id)
+				continue
+			var wait := arg.get_slice("@", 1).to_float() if arg.contains("@") else 0.0
+			if wait <= 0.0:
+				_sites.travel.call_deferred(id)
+			else:
+				get_tree().create_timer(wait, false).timeout.connect(_sites.travel.bind(id))
+		elif arg.begins_with("--travel_back="):
+			get_tree().create_timer(arg.trim_prefix("--travel_back=").to_float(), false).timeout.connect(
+				_sites.travel.bind(_site.site_id))
+
+
+
+## Evidence/debug aids for the wrecks: `-- --face=<x>,<z>[,<metres>[,<pitch_deg>]]` turns the player to look at ground
+## point (x, z) after each arrival at a site (standing that many metres from it towards the landing zone when given;
+## pitch -8 unless given), and `-- --read_wreck` / `-- --salvage_wreck` press E on the current site's wreck
+## `WRECK_ARGS_DELAY` s after start, reading its plate (and then salvaging it), wherever the player stands.
+func _apply_wreck_args() -> void:
+	for arg in _args:
+		if arg.begins_with("--face="):
+			var parts := arg.trim_prefix("--face=").split_floats(",")
+			if parts.size() < 2:
+				push_error("--face needs <x>,<z>[,<metres>[,<pitch_deg>]], got: " + arg)
+				continue
+			_sites.site_changed.connect(func(_site: SiteWorld) -> void: _face_point.call_deferred(parts))
+		elif arg == "--read_wreck" or arg == "--salvage_wreck":
+			get_tree().create_timer(WRECK_ARGS_DELAY, false).timeout.connect(_debug_wreck.bind(arg == "--salvage_wreck"))
+
+
+func _face_point(parts: PackedFloat64Array) -> void:
+	var target := Vector2(parts[0], parts[1])
+	var from := _player.site_feet()
+	if parts.size() > 2:
+		from = target + (_sites.current().landing_zone - target).normalized() * parts[2]
+	var aim := target - from
+	_player.place(from, rad_to_deg(atan2(-aim.x, -aim.y)), parts[3] if parts.size() > 3 else -8.0)
+
+
+## Debug `-- --boost_all`: gives every placed home machine its boost from the backpack (`Boosts.apply`), in order,
+## while the items last.
+func _boost_all(player: Player) -> void:
+	for entry: Dictionary in player.machines.list:
+		_boosts.apply(entry)
+
+
+func _debug_wreck(salvage: bool) -> void:
+	if _player.wreck == null:
+		push_error("--read_wreck / --salvage_wreck: no wreck at this site")
+		return
+	_player.use_wreck()
+	if salvage:
+		_player.use_wreck()
+
+
+## The globe screen (FLY on the hopper screen) and the flight, on the player's HUD layer above the other screens,
+## then their debug arguments.
+func _build_globe(player: Player) -> void:
+	var cfg: Dictionary = _tuning["travel"]
+	_globe_here = cfg["home_site"]
+	_globe_test = _args.has("--globe_test")
+	_globe = GlobeScreen.new()
+	_flight = Flight.new()
+	for screen: Control in [_globe, _flight]:
+		screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		player.get_node("Hud").add_child(screen)
+	_globe.setup(cfg, player.hud, func(id: String) -> bool: return _preset_for(id) != "", _on_globe_confirm,
+		player._on_inventory_closed)
+	_flight.setup(cfg, player, _sites, _day_night)
+	player.globe_screen = _globe
+	player.hopper_screen.on_fly = func(unit: Dictionary) -> void:
+		var entry: Dictionary = unit["entry"]
+		player.hopper_screen.close()
+		_open_globe(entry)
+	_apply_globe_args(player)
+
+
+func _open_globe(entry: Dictionary) -> void:
+	_globe.here_id = _globe_here
+	_globe.open(entry)
+
+
+## The id `SiteManager` knows globe site `id` by, or "" while it has no buildable preset; with `--globe_test` every
+## globe site without one maps to the debug flat site.
+func _preset_for(id: String) -> String:
+	if _sites.knows(id):
+		return id
+	if _globe_test and not Sites.find(_tuning["travel"]["sites"], id).is_empty():
+		return _tuning["travel"]["test_site"]["id"]
+	return ""
+
+
+## Spends the hop's fuel from the hopper's tank and starts the flight to globe site `site_id`.
+func _on_globe_confirm(site_id: String, plan: Dictionary, entry: Dictionary) -> void:
+	if not Hopper.burn(entry, int(plan["fuel"])):
+		return
+	var from := Sites.find(_tuning["travel"]["sites"], _globe_here)
+	_globe_here = site_id
+	_flight.start(from, plan["site"], _preset_for(site_id), float(plan["hours"]))
+
+
+## Evidence/debug aids for the globe: `-- --globe_test` lets every globe site without a preset yet fly to the debug
+## flat site (`travel.test_site`), `-- --open=globe` opens the globe on the placed hopper's tank,
+## `-- --globe_pick=<site_id>` opens it with that site's marker selected and `-- --fly=<site_id>@<seconds>` confirms
+## a hop there after that many seconds (a refused hop pushes an error).
+func _apply_globe_args(player: Player) -> void:
+	for arg in _args:
+		if arg == "--open=globe":
+			_debug_globe.call_deferred(player, "")
+		elif arg.begins_with("--globe_pick="):
+			_debug_globe.call_deferred(player, arg.trim_prefix("--globe_pick="))
+		elif arg.begins_with("--fly="):
+			var id := arg.trim_prefix("--fly=").get_slice("@", 0)
+			var wait := maxf(arg.get_slice("@", 1).to_float(), 0.1) if arg.contains("@") else 0.1
+			get_tree().create_timer(wait, false).timeout.connect(func() -> void:
+				if _debug_globe(player, id) and not _globe.confirm():
+					push_error("--fly: the hop to '%s' is refused" % id))
+
+
+func _debug_globe(player: Player, pick: String) -> bool:
+	var entry := {}
+	for each: Dictionary in player.machines.list:
+		if each["id"] == _tuning["travel"]["hopper_recipe"]:
+			entry = each
+	if entry.is_empty():
+		push_error("--open=globe / --globe_pick / --fly need a placed hopper")
+		return false
+	if not _globe.is_open:
+		_open_globe(entry)
+	if pick != "" and not _globe.pick(pick):
+		push_error("--globe_pick / --fly: unknown site '%s'" % pick)
+		return false
+	return true
 
 
 func _build_terraform(player: Player) -> void:
@@ -1729,12 +2643,15 @@ func _build_terraform(player: Player) -> void:
 	_terraform.milestone_reached.connect(_on_milestone_reached)
 	_terraform.completed.connect(_on_terraform_completed)
 	var growables := Growables.new()
-	add_child(growables)
+	_site.add_child(growables)
+	growables.frame = _site.frame
 	growables.setup(_tuning["scenery"], _tuning["world"], _tuning["deposits"], _terrain, _visual_rng, _terraform,
 		player.machines)
+	_site.growables = growables
 	_paint = TerrainPaint.new()
-	add_child(_paint)
+	_site.add_child(_paint)
 	_paint.setup(_tuning["scenery"]["patches"], player.machines, _ground_material)
+	_site.paint = _paint
 
 
 func _on_stage_changed(stage: int) -> void:
@@ -1806,8 +2723,8 @@ func _start_ending(from: float) -> void:
 	_player.hud.node_targets.clear()
 	var ending := ENDING_SCENE.instantiate() as Ending
 	add_child(ending)
-	var feet := Vector2(_player.position.x, _player.position.z)
-	var in_room := _player.base != null and _player.base.sealed_at(feet, _player.position.y)
+	var feet := _player.site_feet()
+	var in_room := _player.base != null and _player.base.sealed_at(feet, _player.site_position().y)
 	ending.setup(_tuning["ending"], _ending_texts, _player, _terrain, _day_night, _unit_respawn.unit_number,
 		feet if in_room else Vector2.INF)
 	ending.finished.connect(_show_results)
@@ -1873,8 +2790,9 @@ func _apply_needs_arg(player: Player) -> void:
 ## (no cost, no install line; the tank starts full), `-- --craft=<id>` crafts that piece at start with
 ## its cost and install line, as if picked in the Equipment list, `-- --hold_jump=<seconds>` presses
 ## and holds jump after that many seconds (a jump, then jetpack thrust while airborne) and
-## `-- --hold_mine=<seconds>` presses and holds mine after that many seconds and `-- --hold_x=<seconds>` presses and
-## holds deconstruct after that many seconds.
+## `-- --hold_mine=<seconds>` presses and holds mine after that many seconds, `-- --hold_forward=<seconds>` presses
+## and holds walk forward after that many seconds and `-- --hold_x=<seconds>` presses and holds deconstruct after that
+## many seconds.
 func _apply_equip_args(player: Player) -> void:
 	for arg in _args:
 		if arg.begins_with("--equip="):
@@ -1890,6 +2808,9 @@ func _apply_equip_args(player: Player) -> void:
 		elif arg.begins_with("--hold_mine="):
 			get_tree().create_timer(arg.trim_prefix("--hold_mine=").to_float(), false).timeout.connect(
 				func() -> void: Input.action_press(&"mine"))
+		elif arg.begins_with("--hold_forward="):
+			get_tree().create_timer(arg.trim_prefix("--hold_forward=").to_float(), false).timeout.connect(
+				func() -> void: Input.action_press(&"move_forward"))
 		elif arg.begins_with("--hold_x="):
 			get_tree().create_timer(arg.trim_prefix("--hold_x=").to_float(), false).timeout.connect(
 				func() -> void: Input.action_press(&"deconstruct"))
@@ -1922,7 +2843,7 @@ func _build_map(player: Player) -> void:
 func _apply_map_args(map: MapScreen) -> void:
 	for arg in _args:
 		if arg.begins_with("--reveal="):
-			map.reveal(Vector2(_player.position.x, _player.position.z), arg.trim_prefix("--reveal=").to_float())
+			map.reveal(_player.site_feet(), arg.trim_prefix("--reveal=").to_float())
 		elif arg == "--reveal_all":
 			map.reveal_all()
 		elif arg.begins_with("--pins="):
@@ -1991,6 +2912,9 @@ func _apply_build_args(player: Player) -> void:
 ## every placed battery bank.
 ## `-- --store=locker:iron:30,ice:10` or `-- --store=crate0:iron:6` fills the locker or the n-th placed crate
 ## (as much as fits) and `-- --open=transfer` opens the transfer screen on the nearest storage.
+## `-- --store=hold:iron:6` fills the hopper's cargo hold, `-- --tank=<n>` starts every placed hopper's tank with n
+## methalox (up to its size), `-- --open=hopper` opens the hopper screen and `-- --tank_try=<item>` then pours the
+## backpack's first stack of that item into the tank `TANK_TRY_DELAY` seconds in (refused unless it is methalox).
 ## `-- --pod_fab` fits the fabricator kit in the pod, `-- --fab_queue=iron_plate,glass_panel` queues pod fabricator jobs at no cost and `-- --open=fabricator` (or any
 ## other station id: `smelter`, `assembler`) opens that station's screen.
 func _apply_place_args(player: Player) -> void:
@@ -2040,17 +2964,26 @@ func _apply_place_args(player: Player) -> void:
 		if arg.begins_with("--plant_store="):
 			for i in _power_grid.plants.size():
 				_power_grid.set_store(i, arg.trim_prefix("--plant_store=").to_int())
+		if arg.begins_with("--tank="):
+			for entry: Dictionary in player.machines.list:
+				if entry["id"] == _tuning["travel"]["hopper_recipe"]:
+					entry["tank"] = 0
+					Hopper.pour(entry, arg.trim_prefix("--tank=").to_int(), _tuning["travel"])
 	for arg in _args:
 		if arg.begins_with("--store="):
 			var body := arg.trim_prefix("--store=")
 			var target := body.get_slice(":", 0)
 			var crates := player.storage.crates()
 			var unit := player.storage.locker() if target == "locker" else {}
+			if target == "hold":
+				for each: Dictionary in crates:
+					if player.storage.is_hold(each):
+						unit = each
 			if target.begins_with("crate") and target.trim_prefix("crate").is_valid_int() \
 					and target.trim_prefix("crate").to_int() < crates.size():
 				unit = crates[target.trim_prefix("crate").to_int()]
 			if unit.is_empty():
-				push_error("--store needs locker or crate<n> of a placed crate, got: " + target)
+				push_error("--store needs locker, hold or crate<n> of a placed crate, got: " + target)
 				continue
 			var counts := _parse_counts(body.substr(target.length() + 1), "", player.carried)
 			for type: String in counts:
@@ -2058,9 +2991,18 @@ func _apply_place_args(player: Player) -> void:
 	for arg in _args:
 		if arg == "--open=transfer":
 			player.refresh_available()
-			var unit := player.storage.nearest(Vector2(player.position.x, player.position.z), INF)
+			var unit := player.storage.nearest(player.site_feet(), INF)
 			if not unit.is_empty():
-				player.transfer_screen.open(unit)
+				player.open_storage(unit)
+		elif arg == "--open=hopper":
+			player.refresh_available()
+			for unit: Dictionary in player.storage.units:
+				if player.storage.is_hold(unit):
+					player.hopper_screen.open(unit)
+		elif arg == "--fit_heavy" and player.hopper_screen.is_open:
+			# Evidence aid, after `--open=hopper`: fits a heavy tank from the backpack, then pours its methalox.
+			player.hopper_screen.fit_heavy(player.backpack)
+			player.hopper_screen.pour_all()
 		elif arg.begins_with("--fab_queue="):
 			for id in arg.trim_prefix("--fab_queue=").split(",", false):
 				if player.fabricator == null or not player.fabricator.ids.has(id) or not player.fabricator.enqueue(id, {}):
@@ -2076,16 +3018,24 @@ func _apply_place_args(player: Player) -> void:
 		elif arg.begins_with("--open=") and player.station_screens.has(arg.trim_prefix("--open=")):
 			player.refresh_available()
 			player.station_screens[arg.trim_prefix("--open=")].open()
+	for arg in _args:
+		if arg.begins_with("--tank_try="):
+			get_tree().create_timer(TANK_TRY_DELAY).timeout.connect(_try_tank.bind(player, arg.trim_prefix("--tank_try=")))
+		elif arg == "--boost_all":
+			get_tree().create_timer(TANK_TRY_DELAY).timeout.connect(_boost_all.bind(player))
 	_paint.start_age = 0.0
 	_placement.start_age = 0.0
 
 
 ## Evidence/debug aids for the sol clock: `-- --time=<0..1>` sets the time of day at start
-## (0 = midnight, 0.5 = noon) and `-- --day_seconds=<s>` overrides the length of a sol.
+## (0 = midnight, 0.5 = noon), `-- --sol=<n>` the sol (on the planet, how far into the year: the season) and
+## `-- --day_seconds=<s>` overrides the length of a sol.
 func _apply_day_args() -> void:
 	for arg in _args:
 		if arg.begins_with("--time="):
 			_day_night.time_of_day = fposmod(arg.trim_prefix("--time=").to_float(), 1.0)
+		elif arg.begins_with("--sol="):
+			_day_night.sol = maxi(1, arg.trim_prefix("--sol=").to_int())
 		elif arg.begins_with("--day_seconds="):
 			var seconds := arg.trim_prefix("--day_seconds=").to_float()
 			if seconds > 0.0:
@@ -2144,6 +3094,16 @@ func _apply_clue_args(player: Player) -> void:
 
 
 ## Parses `name:count,name:count` after `prefix`; names in `known` (when not empty) must exist.
+# Pours the backpack's first stack of `type` into the tank of the open hopper screen (debug `--tank_try`).
+func _try_tank(player: Player, type: String) -> void:
+	if not player.hopper_screen.is_open:
+		return
+	for i in player.backpack.slot_count():
+		if player.backpack.slots[i]["type"] == type:
+			player.hopper_screen.pour_slot(Vector2i(0, i), false)
+			return
+
+
 func _parse_counts(arg: String, prefix: String, known: Dictionary) -> Dictionary:
 	var counts := {}
 	for pair in arg.trim_prefix(prefix).split(",", false):

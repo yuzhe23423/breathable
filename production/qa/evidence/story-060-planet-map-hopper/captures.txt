@@ -1,0 +1,10 @@
+Captured 2026-12-16, windowed 1280x720, planet on, `--evidence`, last frame. Shots 01-03 and 05 ran from the working
+tree hashed in stamp.txt; shot 04 ran earlier from a snapshot (map_screen.gd, planet_view.gd and site_manager.gd have
+changed since, in story 061: map relief prebake, tuning keys, far-site hiding; the HUD code it shows has not).
+01 globe, all fog cleared:   --planet --time=0.4 --map_reveal_all --map_view=globe          (900 frames)
+02 flat map, all fog cleared: --planet --time=0.4 --map_reveal_all --map_view=flat          (900 frames)
+03 flat map, two walks from home (to the polar site and to Olympus, out and back) clearing fog and drawing the path:
+   --planet --time=0.4 --map_walk=86,0 --map_walk=18.4,226.8 --map_view=flat                (900 frames)
+04 HUD at the polar site: biome line POLAR ICE under the local clock: --planet --time=0.939 --travel=polar (600 frames)
+05 a hop from home to Olympus, landed beside the hopper (HUD: VOLCANIC HIGHLANDS, Olympus local time):
+   --planet --time=0.4 --place=launch_pad:60:-60,hopper:60:-60 --tank=200 --fly=olympus@3   (1500 frames)

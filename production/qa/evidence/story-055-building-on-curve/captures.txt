@@ -1,0 +1,4 @@
+Captured 2026-12-16, windowed 1280x720, planet on, `--evidence`, last of 600 frames, from the working tree hashed in
+stamp.txt (crater.gd was edited after this capture only in the `--map_walk` debug aid).
+01 a 3 x 3 sealed room 350 m from home's centre, a launch pad and the hopper on it, seen from 25 m up:
+   --planet --time=0.45 --room=250,-245,3,3 --place=launch_pad:215:-200,hopper:215:-200 --view=232,-160,25,0,-35

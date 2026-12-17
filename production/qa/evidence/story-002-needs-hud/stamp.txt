@@ -1,0 +1,9 @@
+Reviewed-Content-Hash: project.godot aa4f754e8ab59a6d7376f1bbcd69422cfbaf1940
+Reviewed-Content-Hash: src/data/tuning.json 90d4ef14cb84e06c91a6e73850a6f0ab6c5d3fdc
+Reviewed-Content-Hash: src/world/crater.gd 564b4a14d88158e6cb3d7f1cbd5a13023f4af527
+Reviewed-Content-Hash: src/world/habitat.gd e928f69ff9691e9008d7c77c6467f29e7db97841
+Reviewed-Content-Hash: src/player/player.tscn 04acf3a3ddc016620dc5d5f8bfbddc24698451c5
+Reviewed-Content-Hash: src/player/player.gd f6860edb96f597523f4cbfbfbbe62c2e1b66ae42
+Reviewed-Content-Hash: src/player/player_hud.gd 5d2a4ba0593cd026f939b53d4a5935c96081a453
+Reviewed-Content-Hash: src/player/needs.gd b59e950dd3a4e7943415ebfdc2f731347af62f2e
+Reviewed-Content-Hash: src/player/visor_frame.gd 0568b28fa2ad6f6eb8a985822b3cae7c69d72c5b

@@ -2,7 +2,10 @@ class_name Terrain
 extends RefCounted
 ## Hand-made crater height field set in rolling highlands: pad under the pod, ice basin, mesa
 ## with a ramp on its south side, and a low, broken rim whose crest wanders in radius and height,
-## opens in gaps and carries a few short rock outcrops (`world.rim_shape`). Outside it the ground
+## stretches into an oval like Arcadia's old degraded craters, opens in gaps and carries a few short rock outcrops
+## (`world.rim_shape`). The ground carries Arcadia Planitia's ground-ice marks seen in HiRISE images: crowded
+## shallow scalloped pits (`world.scallops`), large raised polygon cells parted by shallow troughs and a faint net of
+## smaller thermal-contraction cracks (`world.polygons`), all kept off the ground round the pod. Outside it the ground
 ## rolls on as fractal, domain-warped highlands (`world.highlands`) out to one soft boundary round the
 ## whole map, where it rises gently and the player is held (`world.boundary`). Each region
 ## (`world.regions`: Erebus Montes to the north, Phlegra Montes to the west, Amazonis Planitia to the
@@ -27,6 +30,10 @@ const COLOR_CLIFF := Color("8a4430")
 const COLOR_BASIN := Color("a8908a")
 const COLOR_PAD := Color("9c8c84")
 
+## When false, the ground does not rise toward the mesh edge (`boundary.rise_*`): on the planet the site's ground
+## fades into the real ground instead (ADR-0002 decision 3). Set before any thread reads the ground.
+var edge_rise := true
+
 var _noise := FastNoiseLite.new()
 var _color_noise := FastNoiseLite.new()
 ## Fractal, domain-warped landform noise: the highlands, the regions' swells and their lobed outlines.
@@ -39,6 +46,11 @@ var _pad_radius: float
 var _pad_blend: float
 var _basin: Dictionary
 var _mesa: Dictionary
+var _scallops: Dictionary
+var _polygons: Dictionary
+var _polygon_noise := FastNoiseLite.new()
+var _polygon_cells := FastNoiseLite.new()
+var _scallop_salt := 0.0
 var _rim: Dictionary
 var _highlands: Dictionary
 var _boundary: Dictionary
@@ -73,6 +85,19 @@ func _init(world_cfg: Dictionary) -> void:
 	_pad_blend = world_cfg["pad_blend"]
 	_basin = world_cfg["basin"]
 	_mesa = world_cfg["mesa"]
+	_scallops = world_cfg["scallops"]
+	_polygons = world_cfg["polygons"]
+	_polygon_noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+	_polygon_noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	_polygon_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_polygon_noise.frequency = float(_polygons["frequency"])
+	_polygon_noise.seed = int(world_cfg["terrain_seed"]) + 3
+	_polygon_cells.noise_type = FastNoiseLite.TYPE_CELLULAR
+	_polygon_cells.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	_polygon_cells.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_polygon_cells.frequency = float(_polygons["cell_frequency"])
+	_polygon_cells.seed = int(world_cfg["terrain_seed"]) + 4
+	_scallop_salt = float(int(world_cfg["terrain_seed"]) + 5)
 	_rim = world_cfg["rim_shape"]
 	_highlands = world_cfg["highlands"]
 	_boundary = world_cfg["boundary"]
@@ -123,10 +148,12 @@ func height_at(x: float, z: float) -> float:
 			h += _outcrop_at(p, absf(r - crest)) * rim.z
 	var bd := Vector2(x - _basin["x"], z - _basin["z"]).length()
 	h -= float(_basin["depth"]) * (1.0 - smoothstep(_basin["flat_radius"], _basin["radius"], bd))
+	h += _polygon_relief(x, z) - _scallop_at(x, z)
 	h = lerpf(0.0, h, smoothstep(_pad_radius, _pad_radius + _pad_blend, r))
 	for region in _regions:
 		h = _region_height(region, p, h, bumps, land, r)
-	var rise := float(_boundary["rise_height"]) * smoothstep(_boundary["rise_start"], _boundary["mesh_half"], r)
+	var rise := float(_boundary["rise_height"]) * smoothstep(_boundary["rise_start"], _boundary["mesh_half"], r) \
+		if edge_rise else 0.0
 	return h + _mesa_height(x, z) + rise
 
 
@@ -144,6 +171,25 @@ func rim_open_at(p: Vector2) -> float:
 ## Blend weight (0..1) of region `index` (in `world.regions` order) at the ground position `p`.
 func region_weight_at(index: int, p: Vector2) -> float:
 	return _region_weight(_regions[index], p, p.length())
+
+
+## Radius in metres of the play area round the landing zone (on the planet, where the site's ground starts fading
+## into the real ground).
+func play_radius() -> float:
+	return float(_boundary["radius"])
+
+
+## The look of the ground face centred on the local point `p` (its height in y), whose normal's up component is `up`
+## and which sits `relief` metres below the ground `relief_reach` round it, as the site's own mesh gives it:
+## [sRGB colour with alpha 1 - frost, hollow depth 0..1]. Safe on worker threads.
+func face_look(p: Vector3, up: float, relief: float) -> Array:
+	return _face_color(p, up, relief)
+
+
+## How far (metres) the ground round a face is measured for its relief (`color_at`): `surface.relief_reach` plus half
+## a cell, as the mesh measures it.
+func relief_reach() -> float:
+	return float(_surface["relief_reach"]) + _cell * 0.5
 
 
 ## Nearest point to `at` inside the play area: the disc of `world.boundary.radius` round the pod.
@@ -347,7 +393,8 @@ func _piece_arrays(piece: Dictionary) -> Array:
 func _rim_at(p: Vector2, r: float) -> Vector3:
 	var dir := p / maxf(r, 0.001)
 	var k: float = _rim["frequency"]
-	var shift := float(_rim["radius_wobble"]) * (0.5 + 0.5 * _noise.get_noise_2d(dir.x * k + 61.0, dir.y * k - 17.0))
+	var shift := float(_rim["radius_wobble"]) * (0.5 + 0.5 * _noise.get_noise_2d(dir.x * k + 61.0, dir.y * k - 17.0)) \
+		+ _rim_end * float(_rim["elongation"]) * cos(2.0 * (atan2(dir.y, dir.x) - deg_to_rad(float(_rim["axis_deg"]))))
 	var height := _rim_height * (1.0 + float(_rim["height_wobble"]) * _noise.get_noise_2d(dir.x * k - 37.0, dir.y * k + 93.0))
 	var angle := rad_to_deg(atan2(dir.y, dir.x)) + float(_rim["gap_jitter_deg"]) * _noise.get_noise_2d(dir.x * k * 2.0 + 7.0, dir.y * k * 2.0 - 29.0)
 	var stands := 1.0
@@ -357,6 +404,63 @@ func _rim_at(p: Vector2, r: float) -> Vector3:
 		var open := 1.0 - smoothstep(half, half + float(_rim["gap_shoulder_deg"]), off)
 		stands = minf(stands, 1.0 - float(gap["depth"]) * open)
 	return Vector3(shift, height * stands, stands)
+
+
+## How deep the scalloped pits sink the ground at (x, z) (`world.scallops`): shallow hollows where ground ice has
+## sublimed, as on Arcadia and Utopia Planitia in HiRISE images. Each is a rounded pit `depth` m deep, `radius_min` to
+## `radius_max` m across north-south and `stretch` times that east-west, set at a random spot in about `density` of
+## the cells of a `spacing` m grid; where pits overlap they merge into one hollow. Like the real ones each is lopsided:
+## its south edge (the pole-facing scarp) drops over the outer `steep` of its radius, its north edge slopes in over
+## the outer `gentle` of it; its floor is knobbly with hummocks up to `floor_hummocks` m high and shaded `floor_shade`
+## toward umber. Kept off the ground marks' clear areas
+## (`_ice_marks_at`).
+func _scallop_at(x: float, z: float) -> float:
+	var spacing := float(_scallops["spacing"])
+	var home := Vector2i(floori(x / spacing), floori(z / spacing))
+	var deepest := 0.0
+	for j in range(-1, 2):
+		for i in range(-1, 2):
+			var cell := home + Vector2i(i, j)
+			if _scallop_hash(cell, 1.0) >= float(_scallops["density"]):
+				continue
+			var centre := (Vector2(cell) + Vector2(_scallop_hash(cell, 2.0), _scallop_hash(cell, 3.0))) * spacing
+			var radius := lerpf(float(_scallops["radius_min"]), float(_scallops["radius_max"]), _scallop_hash(cell, 4.0))
+			var d := Vector2(x, z) - centre
+			var q := Vector2(d.x / (radius * float(_scallops["stretch"])), d.y / radius).length()
+			var edge := lerpf(float(_scallops["gentle"]), float(_scallops["steep"]), smoothstep(-0.3, 0.3, d.y / radius))
+			deepest = maxf(deepest, 1.0 - smoothstep(1.0 - edge, 1.0, q))
+	var hummocks := float(_scallops["floor_hummocks"]) * smoothstep(0.5, 1.0, deepest) \
+		* (_noise.get_noise_2d(x * 0.12 + 40.0, z * 0.12 - 70.0) * 0.5 + 0.5)
+	return (float(_scallops["depth"]) * deepest - hummocks) * _ice_marks_at(x, z)
+
+
+## A steady 0..1 value for scallop grid cell `cell`, a different one for each `salt`.
+func _scallop_hash(cell: Vector2i, salt: float) -> float:
+	return fposmod(sin(cell.x * 127.1 + cell.y * 311.7 + salt * 74.7 + _scallop_salt * 0.173) * 43758.5453, 1.0)
+
+
+## How strongly the ground-ice marks (scallops, polygon cells) show at (x, z): 0 within `scallops.clear_radius` of
+## the pod (its building ground), in the ice basin and on the mesa and its ramp, easing up to 1 past them.
+func _ice_marks_at(x: float, z: float) -> float:
+	var near := float(_scallops["clear_radius"])
+	var clear := smoothstep(near, near + float(_scallops["clear_blend"]), Vector2(x, z).length())
+	clear *= smoothstep(float(_basin["radius"]), float(_basin["radius"]) + 10.0,
+		Vector2(x - _basin["x"], z - _basin["z"]).length())
+	var mesa_reach := float(_mesa["radius"]) + float(_mesa["ramp_length"])
+	return clear * smoothstep(mesa_reach, mesa_reach + 10.0, Vector2(x - _mesa["x"], z - _mesa["z"]).length())
+
+
+## How far (m) (x, z) lies from the nearest edge of the large polygon cells (`world.polygons.cell_frequency`).
+## The cellular noise's second-minus-first distance grows about twice its frequency per metre away from an edge.
+func _cell_edge_distance(x: float, z: float) -> float:
+	return (_polygon_cells.get_noise_2d(x, z) + 1.0) / (2.0 * float(_polygons["cell_frequency"]))
+
+
+## How high (m) the large polygon cells stand at (x, z): flat-topped cells `cell_height` up, dropping into a
+## trough along every edge over `trough_width` m each side, like the high-centred polygons of icy Arcadia ground.
+func _polygon_relief(x: float, z: float) -> float:
+	return float(_polygons["cell_height"]) * smoothstep(0.0, float(_polygons["trough_width"]), _cell_edge_distance(x, z)) \
+		* _ice_marks_at(x, z)
 
 
 ## Height of the short rock outcrops along the rim at `p`, `from_crest` metres in or out from the
@@ -551,6 +655,18 @@ func _face_color(p: Vector3, up: float, relief: float) -> Array:
 	c = c.lerp(COLOR_BASIN, 0.6 * (1.0 - smoothstep(6.0, float(_basin["radius"]) * 0.8, bd)))
 	c = c.lerp(COLOR_PAD, 1.0 - smoothstep(_pad_radius - 2.0, _pad_radius + 4.0, Vector2(p.x, p.z).length()))
 	c = c.lerp(COLOR_CLIFF, 1.0 - smoothstep(0.55, 0.85, up))
+	var crack := _polygon_noise.get_noise_2d(p.x, p.z) * 0.5 + 0.5
+	var width := float(_polygons["width"])
+	c = c.lerp(_surface_umber, float(_polygons["strength"]) * (1.0 - smoothstep(width * 0.5, width, crack)))
+	var trough := 1.0 - smoothstep(0.0, float(_polygons["trough_width"]), _cell_edge_distance(p.x, p.z))
+	var marks := _ice_marks_at(p.x, p.z)
+	c = c.lerp(_surface_dust, 0.5 * float(_polygons["trough_strength"]) * (1.0 - trough) * marks)
+	c = c.lerp(_surface_umber.darkened(0.25), float(_polygons["trough_strength"]) * trough * marks)
+	var sunk := _scallop_at(p.x, p.z) / float(_scallops["depth"])
+	c = c.lerp(_surface_umber, float(_scallops["floor_shade"]) * sunk)
+	var scarp := 4.0 * sunk * (1.0 - sunk) * (1.0 - smoothstep(0.97, 0.995, up))
+	var bed := sin(p.y / float(_scallops["layer_height"]) * TAU) * 0.5 + 0.5
+	c = c.lerp(_surface_dust.lerp(_surface_umber, bed), float(_scallops["layer_strength"]) * scarp)
 	var flat := Vector2(p.x, p.z)
 	var r := flat.length()
 	var hollow := 0.0

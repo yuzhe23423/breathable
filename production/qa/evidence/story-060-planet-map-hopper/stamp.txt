@@ -1,0 +1,9 @@
+Reviewed-Content-Hash: src/planet/planet_map.gd 58725fd95fb78793ab0ba8d00f26aeece7795432
+Reviewed-Content-Hash: src/ui/planet_map_view.gd 08a7acdf8020a4467c3c4420deb62f24b9b0a574
+Reviewed-Content-Hash: src/ui/canvas_ui_globe_map.gdshader c4eb1bf5cc82bc28b31db9f9a79eb97f1dba9e54
+Reviewed-Content-Hash: src/ui/map_screen.gd 4b735d0f91f93db54fceb9d6501da1c6b25f73aa
+Reviewed-Content-Hash: src/player/player_hud.gd 7d7c65aad7585361dd6cac439ab6feb67d332ad8
+Reviewed-Content-Hash: src/planet/planet_view.gd 0489335be0fee6a2bc1f5392b897c30fa01b3892
+Reviewed-Content-Hash: src/travel/site_manager.gd e30db02c90249556515ef603224d9c896580b1b9
+Reviewed-Content-Hash: src/world/crater.gd 75f887af32bb6f49360ebfbf732a2e3b43549ba8
+Reviewed-Content-Hash: src/data/tuning.json 573e03d1cdb0de9f795547c1032a702ae967f18d

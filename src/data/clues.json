@@ -1,5 +1,9 @@
 {
   "refuel_prompt": "E  REFUEL",
   "refuel_message": "REFUEL COMPLETE – CELL 100%",
-  "fall_format": "IMPACT %.1f m/s · NO DAMAGE"
+  "fall_format": "IMPACT %.1f m/s · NO DAMAGE",
+  "wreck_03": "[PLACEHOLDER — UNIT 03 log]",
+  "wreck_05": "[PLACEHOLDER — UNIT 05 log]",
+  "wreck_09": "[PLACEHOLDER — UNIT 09 log]",
+  "wreck_11": "[PLACEHOLDER — UNIT 11 log]"
 }

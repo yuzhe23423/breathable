@@ -42,6 +42,27 @@ func set_store(count: int) -> void:
 		reactor["store"] = clampi(count, 0, int(_cfg["store_max"]))
 
 
+## Records each bioreactor's station power share as the player leaves this site; `catch_up` runs at it.
+func note_departure() -> void:
+	for reactor: Dictionary in reactors:
+		reactor["away_share"] = float(_player.station_share.get(reactor["entry"].get("key", ""), 0.0))
+
+
+## Runs the cycles each bioreactor finished in `elapsed` seconds away at its departure share: each takes its inputs
+## from `storage` (the site's) in pull range and adds `units`, stopping when the store would pass `store_max` or the
+## inputs run out (design/gdd/mars-travel.md rule 15).
+func catch_up(elapsed: float, storage: Storage) -> void:
+	var units := int(_cfg["units"])
+	for reactor: Dictionary in reactors:
+		var room := maxi(0, floori(float(int(_cfg["store_max"]) - int(reactor["store"])) / units))
+		var cycles := AwaySim.production(0, room, elapsed, float(_cfg["seconds"]), float(reactor.get("away_share", 0.0)))
+		for i in cycles:
+			if not _has_inputs(reactor["entry"], storage):
+				break
+			storage.take_from_units(_cfg["inputs"], _at(reactor["entry"]))
+			reactor["store"] += units
+
+
 func _on_piece_added(entry: Dictionary) -> void:
 	if entry["id"] != _cfg["id"]:
 		return
@@ -53,8 +74,8 @@ func _on_piece_added(entry: Dictionary) -> void:
 	label.outline_modulate = PlayerHud.SHADOW
 	label.modulate = PlayerHud.CODE_GREEN
 	label.no_depth_test = true
-	label.position = Vector3(entry["x"], float(entry["y"]) + float(_cfg["label_height"]), entry["z"])
 	add_child(label)
+	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], float(entry["y"]) + float(_cfg["label_height"]), entry["z"])))
 	reactors.append({"entry": entry, "store": 0, "progress": 0.0, "waiting": false, "label": label})
 
 
@@ -76,7 +97,7 @@ func _process(delta: float) -> void:
 	for reactor: Dictionary in reactors:
 		var entry: Dictionary = reactor["entry"]
 		var full := int(reactor["store"]) + int(_cfg["units"]) > int(_cfg["store_max"])
-		reactor["waiting"] = not full and not _has_inputs(entry)
+		reactor["waiting"] = not full and not _has_inputs(entry, _player.storage)
 		entry["idle"] = full or reactor["waiting"]
 		if not entry["idle"]:
 			reactor["progress"] += delta * float(_player.station_share.get(entry.get("key", ""), 0.0))
@@ -107,10 +128,10 @@ func _at(entry: Dictionary) -> Vector2:
 	return Vector2(entry["x"], entry["z"])
 
 
-## True when the storage in pull range of the bioreactor `entry` holds every input.
-func _has_inputs(entry: Dictionary) -> bool:
+## True when the units of `storage` in pull range of the bioreactor `entry` hold every input.
+func _has_inputs(entry: Dictionary, storage: Storage) -> bool:
 	var held := {}
-	for unit: Dictionary in _player.storage.in_range(_at(entry), _player.storage.pull_range):
+	for unit: Dictionary in storage.in_range(_at(entry), storage.pull_range):
 		for type: String in _cfg["inputs"]:
 			held[type] = int(held.get(type, 0)) + unit["box"].count(type)
 	for type: String in _cfg["inputs"]:
@@ -124,7 +145,7 @@ func _has_inputs(entry: Dictionary) -> bool:
 func _update_prompt() -> void:
 	_near = {}
 	if _player.is_processing_unhandled_input():
-		var feet := Vector2(_player.position.x, _player.position.z)
+		var feet := _player.site_feet()
 		var best := float(_cfg["collect_range"])
 		for reactor: Dictionary in reactors:
 			var distance := feet.distance_to(_at(reactor["entry"]))

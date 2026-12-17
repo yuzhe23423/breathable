@@ -23,23 +23,23 @@ var _seconds_per_unit: float
 var _progress: float = 0.0
 
 
-## Every node in the scene tree.
-static func all_in(tree: SceneTree) -> Array[ResourceNode]:
+## Every node in the site `scope` stands in (`SiteWorld.of`), or in the whole tree when it stands in none.
+static func all_in(scope: Node) -> Array[ResourceNode]:
 	var nodes: Array[ResourceNode] = []
-	for node in tree.get_nodes_in_group(&"resource_nodes"):
+	for node in SiteWorld.group_in(SiteWorld.of(scope), scope, &"resource_nodes"):
 		nodes.append(node as ResourceNode)
 	return nodes
 
 
-## The node whose centre is nearest `at` (ground x, z) and within `within` metres, or null.
-## With `free_only`, occupied nodes are skipped.
-static func nearest(tree: SceneTree, at: Vector2, within: float, free_only: bool = false) -> ResourceNode:
+## The node of `scope`'s site (`all_in`) whose centre is nearest `at` (ground x, z) and within `within` metres, or
+## null. With `free_only`, occupied nodes are skipped.
+static func nearest(scope: Node, at: Vector2, within: float, free_only: bool = false) -> ResourceNode:
 	var best: ResourceNode = null
 	var best_distance := within
-	for node in all_in(tree):
+	for node in all_in(scope):
 		if free_only and node.occupied:
 			continue
-		var distance := Vector2(node.global_position.x, node.global_position.z).distance_to(at)
+		var distance := SiteFrame.feet_of(node).distance_to(at)
 		if distance <= best_distance:
 			best = node
 			best_distance = distance

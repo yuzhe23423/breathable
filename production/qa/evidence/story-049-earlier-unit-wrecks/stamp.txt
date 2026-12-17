@@ -1,0 +1,8 @@
+Reviewed-Content-Hash: src/world/wreck.gd 5bb4583740d47d0d5a52df99ea1916e8b0194be5
+Reviewed-Content-Hash: src/story/clues.gd 09f554538586bdad43b7dfcf3cefb691e27911bc
+Reviewed-Content-Hash: src/data/clues.json ae38b7a800ef6e55856b62fa46dc32be575cac0f
+Reviewed-Content-Hash: src/data/tuning.json aef64d960e4687d0d9768bb3b6df49608b71de50
+Reviewed-Content-Hash: src/player/player.gd 5c7db321af3d0e814c329605c1d899a62be0cea8
+Reviewed-Content-Hash: src/travel/site_world.gd 0cf76e1cbc8d2926d4a436348aa60c9c394385ec
+Reviewed-Content-Hash: src/world/crater.gd 21fdf20d52eccdd0775d0777a2ed03fc63f83ddf
+Reviewed-Content-Hash: tests/integration/travel/wreck_clue_test.gd 6295884bedd026f1abc7cce9b64dc1df90efa5a1

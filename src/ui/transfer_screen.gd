@@ -112,14 +112,17 @@ func _header() -> float:
 func _update_rect() -> void:
 	var area := _hud.screen_area(_max_width)
 	var fixed := _header() + NAME_HEIGHT + FOOTER_HEIGHT
+	var top := _store_top()
 	_tile = _base_tile
 	var panel := Vector2.ZERO
 	while true:
 		var pitch := _tile + TILE_GAP
 		var rows := maxi(floori((area.size.y - fixed + TILE_GAP) / pitch), 1)
-		_columns = [ceili(float(_backpack.slot_count()) / rows), ceili(float(_box().slot_count()) / rows)]
-		var used := maxi(ceili(float(_backpack.slot_count()) / _columns[0]), ceili(float(_box().slot_count()) / _columns[1]))
-		panel = Vector2(2.0 * PAD + (_columns[0] + _columns[1]) * pitch - 2.0 * TILE_GAP + GAP, fixed + used * pitch)
+		var store_rows := maxi(floori((area.size.y - fixed - top + TILE_GAP) / pitch), 1)
+		_columns = [ceili(float(_backpack.slot_count()) / rows), ceili(float(_box().slot_count()) / store_rows)]
+		var used := maxf(ceili(float(_backpack.slot_count()) / _columns[0]) * pitch,
+			top + ceili(float(_box().slot_count()) / _columns[1]) * pitch)
+		panel = Vector2(2.0 * PAD + (_columns[0] + _columns[1]) * pitch - 2.0 * TILE_GAP + GAP, fixed + used)
 		if _tile <= _min_tile or (panel.x <= area.size.x and panel.y <= area.size.y):
 			break
 		_tile = maxf(_tile - 2.0, _min_tile)
@@ -129,10 +132,20 @@ func _update_rect() -> void:
 	var header_end := PAD + _columns[0] * (_tile + TILE_GAP) - TILE_GAP + GAP \
 		+ font.get_string_size(store_header, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x + GAP \
 		+ font.get_string_size(CLOSE_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x + PAD
-	var footer_end := 2.0 * PAD + font.get_string_size(FOOTER_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x
+	var footer_end := 2.0 * PAD + font.get_string_size(_footer(), HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x
 	panel.x = minf(maxf(panel.x, maxf(header_end, footer_end)), area.size.x)
 	_rect = PlayerHud.place_screen(area, panel)
 	_hud.build_menu_rect = _rect
+
+
+## Pixels kept free above the storage grid, under the header; a subclass draws there.
+func _store_top() -> float:
+	return 0.0
+
+
+## The help line along the bottom.
+func _footer() -> String:
+	return FOOTER_TEXT
 
 
 func _store_x() -> float:
@@ -144,7 +157,8 @@ func _cell(side: int, i: int) -> Rect2:
 	var pitch := _tile + TILE_GAP
 	var x := _rect.position.x + PAD if side == 0 else _store_x()
 	var col := i % _columns[side]
-	return Rect2(x + col * pitch, _rect.position.y + _header() + floori(float(i) / _columns[side]) * pitch, _tile, _tile)
+	var top := _rect.position.y + _header() + (_store_top() if side == 1 else 0.0)
+	return Rect2(x + col * pitch, top + floori(float(i) / _columns[side]) * pitch, _tile, _tile)
 
 
 ## (side, slot) under `pos`, or (-1, -1).
@@ -240,7 +254,7 @@ func _draw() -> void:
 		PlayerHud.draw_label(self, font, Vector2(_cell(_hover.x, 0).position.x, name_y), text,
 			GREY if type == "" else PlayerHud.INK, NAME_SIZE)
 	PlayerHud.draw_label(self, font, Vector2(_rect.position.x + PAD, _rect.end.y - 10.0),
-		PlayerHud.fit_text(font, FOOTER_TEXT,
+		PlayerHud.fit_text(font, _footer(),
 		_rect.size.x - 2.0 * PAD, SMALL_SIZE), GREY, SMALL_SIZE)
 
 

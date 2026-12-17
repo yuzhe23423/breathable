@@ -1,7 +1,7 @@
 class_name Clues
 extends Node
-## The hidden-robot clues: plain game state holding which of the five clues the player has
-## caught, each once. Watches the player, the pod's manifest plate and the respawn for the moments that
+## The hidden-robot clues: plain game state holding which of the five home clues and the earlier units' wreck
+## plates (`add_ids`) the player has caught, each once. Watches the player, the pod's manifest plate and the respawn for the moments that
 ## count, and owns the clue texts (src/data/clues.json) shown at the dispenser and after a hard
 ## landing. It never says what the clues add up to; the ending (story 011) reads the count.
 ##
@@ -10,11 +10,13 @@ extends Node
 ## Emitted the first time a clue is caught.
 signal clue_caught(id: String)
 
-## Every clue id, in no particular order.
+## Every home clue id, in no particular order.
 const IDS: Array[String] = ["unit_number", "manifest", "refuel", "visor_glitch", "fall"]
 
 ## Caught clue ids (the value is always true).
 var caught: Dictionary = {}
+
+var _extra_ids: Array[String] = []
 
 var _texts: Dictionary
 var _player: Player
@@ -52,9 +54,16 @@ func caught_count() -> int:
 	return caught.size()
 
 
+## Adds clue ids beyond the home ones (the wreck plates at the travel sites) to the total; known ids are skipped.
+func add_ids(ids: Array[String]) -> void:
+	for id in ids:
+		if not IDS.has(id) and not _extra_ids.has(id):
+			_extra_ids.append(id)
+
+
 ## How many clues there are.
 func total() -> int:
-	return IDS.size()
+	return IDS.size() + _extra_ids.size()
 
 
 func _process(_delta: float) -> void:
@@ -68,6 +77,8 @@ func _process(_delta: float) -> void:
 func _sees_manifest() -> bool:
 	var camera := _player.get_camera()
 	var aim := -camera.global_basis.z
+	if not _pod.is_inside_tree():
+		return false
 	for plate: Vector3 in _pod.clue_positions():
 		var to_plate := plate - camera.global_position
 		if to_plate.length() <= _look_range and to_plate.normalized().dot(aim) >= _look_dot:

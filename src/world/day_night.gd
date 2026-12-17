@@ -24,6 +24,10 @@ var time_of_day: float
 var day_seconds: float
 ## Sol number shown on the HUD; rises at each midnight.
 var sol: int = 1
+## The planet's one sun while walking the spherical Mars (ADR-0002 decision 7): the sun then stands where it really is
+## for each place, `time_of_day` is home's clock and the HUD shows the local time where the player stands. Null on the
+## flat sites.
+var planet_sun: PlanetSun = null
 
 var _cfg: Dictionary
 var _night_fraction: float
@@ -48,6 +52,14 @@ var _applied_day: float = -1.0
 ## `cfg` is the `day` block. `noon_dir` points at the sun at noon (the fixed sun of the pre-cycle
 ## look), so midday keeps that look. Builds the stars, moons and the lamp on `camera`; `rng` is the
 ## visual generator (star layout, moon lumps).
+## Drives site `sun` and terraform `look` from now on (`SiteManager.site_changed`).
+func set_site(sun: DirectionalLight3D, look: WorldLook) -> void:
+	_sun = sun
+	_look = look
+	# The new look starts in full day; forget the last daylight sent so the next frame composes it.
+	_applied_day = -1.0
+
+
 func setup(cfg: Dictionary, noon_dir: Vector3, sun: DirectionalLight3D, sun_energy: float, look: WorldLook,
 		camera: Camera3D, needs: Needs, hud: PlayerHud, rng: RandomNumberGenerator) -> void:
 	_cfg = cfg
@@ -147,27 +159,50 @@ static func elevation_signal(t: float, night_fraction: float) -> float:
 	return (-cos(TAU * t) + b) / (1.0 + b)
 
 
+## The sun's height signal at world point `at`: 1 at the noon height of the old fixed sun, 0 on the horizon, negative
+## at night. On the flat sites it is `elevation_signal` of the clock; on the planet it is the real sun's height over
+## `at`'s horizon, so night cold, solar output and daylight follow where things stand.
+func signal_at(at: Vector3) -> float:
+	if planet_sun == null:
+		return elevation_signal(time_of_day, _night_fraction)
+	return clampf(planet_sun.sun_dir(sol, time_of_day).dot(at.normalized()) / sin(_noon_elevation), -1.0, 1.0)
+
+
+## Moves the clock on by `hours` game hours on a sol of `sol_hours` hours, counting every sol that passes.
+func advance_hours(hours: float, sol_hours: float) -> void:
+	time_of_day += hours / sol_hours
+	while time_of_day >= 1.0:
+		time_of_day -= 1.0
+		sol += 1
+
+
 func _process(delta: float) -> void:
 	time_of_day += delta / day_seconds
 	if time_of_day >= 1.0:
 		time_of_day -= 1.0
 		sol += 1
-	var signal_now := elevation_signal(time_of_day, _night_fraction)
+	var eye := _camera.global_position
+	var signal_now := signal_at(eye)
 	var sky_fade: Array = _cfg["sky_fade"]
 	var sun_fade: Array = _cfg["sun_fade"]
 	var day := smoothstep(sky_fade[0], sky_fade[1], signal_now)
 	var ramp := float(_cfg["drain_ramp"])
 	_needs.night = 1.0 - smoothstep(-ramp, ramp, signal_now)
-	_hud.time_of_day = time_of_day
+	_hud.time_of_day = planet_sun.local_time(eye, time_of_day) if planet_sun != null else time_of_day
 	_hud.sol = sol
 	_hud.is_night = signal_now < 0.0
 
 	# The sun climbs to the old fixed sun at noon and swings a full turn of azimuth per sol.
-	var elevation := signal_now * _noon_elevation
-	var flat := Vector3(_noon_dir.x, 0.0, _noon_dir.z).normalized().rotated(Vector3.UP, TAU * (0.5 - time_of_day))
-	var sun_dir := flat * cos(elevation) + Vector3.UP * sin(elevation)
-	_sun.basis = Basis.looking_at(-sun_dir)
-	_sun.light_energy = _sun_energy * smoothstep(sun_fade[0], sun_fade[1], signal_now)
+	if planet_sun != null:
+		_sun.global_basis = Basis.looking_at(-planet_sun.sun_dir(sol, time_of_day))
+	else:
+		var elevation := signal_now * _noon_elevation
+		var flat := Vector3(_noon_dir.x, 0.0, _noon_dir.z).normalized().rotated(Vector3.UP, TAU * (0.5 - time_of_day))
+		var sun_dir := flat * cos(elevation) + Vector3.UP * sin(elevation)
+		_sun.basis = Basis.looking_at(-sun_dir)
+	# On the planet the one sun always shines: it lights only what faces it, so the night side stays dark on its own
+	# while the day side, seen from anywhere, stays lit.
+	_sun.light_energy = _sun_energy * (1.0 if planet_sun != null else smoothstep(sun_fade[0], sun_fade[1], signal_now))
 	_sun.visible = _sun.light_energy > 0.0
 	if day != _applied_day and (absf(day - _applied_day) > float(_cfg["look_epsilon"]) or day == 0.0 or day == 1.0):
 		_applied_day = day
@@ -175,7 +210,11 @@ func _process(delta: float) -> void:
 
 	# Storm dust hides the stars and moons as it hides the rim.
 	var dark := clampf(1.0 - day * float(_cfg["stars"]["fade"]), 0.0, 1.0) * (1.0 - _look.get_storm())
-	var eye := _camera.global_position
+	var sky := Basis.IDENTITY
+	if planet_sun != null:
+		var ll := PlanetFrame.lat_lon(eye)
+		var axes := PlanetFrame.site_axes(ll.x, ll.y)
+		sky = Basis(axes["east"], axes["centre"], axes["south"])
 	_stars.visible = dark > 0.0
 	_star_material.albedo_color.a = dark
 	_stars.global_position = eye
@@ -190,8 +229,8 @@ func _process(delta: float) -> void:
 		var peak := Vector3(sin(heading) * cos(peak_up), sin(peak_up), -cos(heading) * cos(peak_up))
 		var across := Vector3(-cos(heading), 0.0, -sin(heading))
 		var phase := TAU * float(moon["laps"]) * (time_of_day - float(moon["peak_time"]))
-		_moons[i].global_position = eye + (peak * cos(phase) + across * sin(phase)) * float(_cfg["moon_distance"])
-		_moons[i].look_at(eye)
+		_moons[i].global_position = eye + sky * (peak * cos(phase) + across * sin(phase)) * float(_cfg["moon_distance"])
+		_moons[i].look_at(eye, sky.y)
 
 	_lamp.light_energy = _lamp_energy * (1.0 - day)
 	_lamp.visible = _lamp.light_energy > 0.0

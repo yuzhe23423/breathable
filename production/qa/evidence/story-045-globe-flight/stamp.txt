@@ -1,0 +1,10 @@
+Reviewed-Content-Hash: src/travel/globe_rules.gd 4248ac19d175305bee21ae580dc8a2e8f6c3be9a
+Reviewed-Content-Hash: src/ui/globe_screen.gd 86bc0a96fa979a89c99203952c2e618abe0aa0e3
+Reviewed-Content-Hash: src/travel/flight.gd 232c5b46431defc7b77515b5605f648ba1db0179
+Reviewed-Content-Hash: src/ui/hopper_screen.gd 63b23b52d15cea9a20f28f9a5fbd8a4620b8ab8e
+Reviewed-Content-Hash: src/building/hopper.gd 8d3084017e6592837189c0480f4554d5e52b56ac
+Reviewed-Content-Hash: src/world/day_night.gd 06439f35d4090d92c956ab78eb0a7cbefc3f0cd9
+Reviewed-Content-Hash: src/player/player.gd 70ed7685888e7040fe0410e8b828a850fcaf3a17
+Reviewed-Content-Hash: src/world/crater.gd 8b53ace68f3eacb4d9d757b1da567e0d02461179
+Reviewed-Content-Hash: src/data/tuning.json 9a5731675c1d82fea1180af7216fb7b8938fb7bc
+Reviewed-Content-Hash: tests/unit/travel/globe_rules_test.gd 571457cd9bc7e02b3e5a146f5fc4bb7d0cd7647c

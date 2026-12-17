@@ -1,0 +1,11 @@
+Reviewed-Content-Hash: project.godot 729ec60893fc16e219075e6699bdc098f47daae6
+Reviewed-Content-Hash: src/data/tuning.json ade21a95da3e751a962ab1bddc76af8b24be5dff
+Reviewed-Content-Hash: src/world/crater.gd cc8e6a8bc8ee9f62ed3e805f67a5487e699b2cbb
+Reviewed-Content-Hash: src/player/needs.gd d19f7c09a4cc9c855f5c37409677b4008937370c
+Reviewed-Content-Hash: src/player/player.gd bdd9d53e0559ef26fc41a65795c3a805288986df
+Reviewed-Content-Hash: src/player/player_hud.gd 5d26b002c3914277b734db3c1e1c6ae0aad853a9
+Reviewed-Content-Hash: src/ui/build_menu.gd 446ba370a2f2012a357953aca10163836e445527
+Reviewed-Content-Hash: src/building/machines.gd e3f540c80a643454d78086137bd1aa720ae19e4b
+Reviewed-Content-Hash: src/building/machine_models.gd e4b14ee824f593f396cee66c22412725b830190f
+Reviewed-Content-Hash: src/building/machine.gd ada3bf1b658b1d9e1fbf4197c54abf42bce1ee5d
+Reviewed-Content-Hash: src/building/placement.gd 0a6410b4b0fb9d5f86b196d0ea32c56653d08c98

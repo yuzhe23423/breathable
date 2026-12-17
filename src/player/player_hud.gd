@@ -127,6 +127,8 @@ var sol: int = 1
 var is_night: bool = false
 ## Storm line under the clock ("STORM IN 0:45 · HEAVY"); blank hides it. `DustStorm` writes it through the crater.
 var storm_line: String = ""
+## The biome underfoot on the spherical Mars, shown under the clock; empty hides it (the flat sites).
+var biome_line: String = ""
 ## True while the storm line is the active storm (red) rather than the forecast (orange).
 var storm_line_alert: bool = false
 ## Power gauge line near a grid ("POWER 9.0 / 12.0 kW"); blank hides the gauge. `PowerGrid` writes it.
@@ -270,10 +272,15 @@ func _draw() -> void:
 		_draw_clock(font, panels[4])
 		draw_rect(panels[3], PANEL)
 		_text(font, panels[3].position + Vector2(14.0, 24.0), "HR -- bpm")
+	var under_clock := panels[4]
+	if biome_line != "" and not _screen_open:
+		under_clock = _draw_line_panel(font, under_clock, biome_line, INK)
+		panels.append(under_clock)
 	if storm_line != "" and not _screen_open:
-		panels.append(_draw_storm_line(font, panels[4]))
+		under_clock = _draw_storm_line(font, under_clock)
+		panels.append(under_clock)
 	if power_line != "" and not _screen_open:
-		panels.append(_draw_power(font, panels[-1] if storm_line != "" else panels[4]))
+		panels.append(_draw_power(font, under_clock))
 	if _build_menu_open:
 		panels.append(build_menu_rect)
 	else:
@@ -476,12 +483,18 @@ func _draw_clock(font: Font, rect: Rect2) -> void:
 		"SOL %d  %02d:%02d" % [sol, minutes / 60, minutes % 60], NIGHT_INK if is_night else INK)
 
 
-## The storm panel under the clock, same style, right-aligned and widened to fit its text.
-func _draw_storm_line(font: Font, clock: Rect2) -> Rect2:
-	var width := maxf(CLOCK_WIDTH, font.get_string_size(storm_line, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x + 28.0)
-	var rect := Rect2(clock.end.x - width, clock.end.y + STORM_LINE_GAP, width, clock.size.y)
+## The storm panel under the panel `above`, same style, right-aligned and widened to fit its text.
+func _draw_storm_line(font: Font, above: Rect2) -> Rect2:
+	return _draw_line_panel(font, above, storm_line, REFUSE_RED if storm_line_alert else MARKER_COLOR)
+
+
+## A one-line panel of `text` in `color` under the panel `above`, in the clock's style, right-aligned and widened to
+## fit its text.
+func _draw_line_panel(font: Font, above: Rect2, text: String, color: Color) -> Rect2:
+	var width := maxf(CLOCK_WIDTH, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x + 28.0)
+	var rect := Rect2(above.end.x - width, above.end.y + STORM_LINE_GAP, width, above.size.y)
 	draw_rect(rect, PANEL)
-	_text(font, rect.position + Vector2(14.0, 24.0), storm_line, REFUSE_RED if storm_line_alert else MARKER_COLOR)
+	_text(font, rect.position + Vector2(14.0, 24.0), text, color)
 	return rect
 
 
@@ -523,7 +536,7 @@ func _draw_banner(font: Font, text: String, at: Vector2, max_width: float, color
 # diamond would overlap one is skipped and an overlapping caption is dropped; otherwise the caption moves down.
 func _draw_marker(font: Font, panels: Array[Rect2], safe: Rect2, target: Node3D, label: String,
 		occupied: Array[Rect2], yields: bool, color: Color = MARKER_COLOR) -> void:
-	var world := target.global_position + Vector3.UP * 5.0
+	var world := target.global_position + target.global_basis.y * 5.0
 	var screen := camera.unproject_position(world)
 	if camera.is_position_behind(world):
 		var local := camera.global_transform.affine_inverse() * world

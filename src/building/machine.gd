@@ -295,6 +295,16 @@ func _add_vapour() -> void:
 	add_child(vapour)
 
 
+## Turns every particle effect's gravity from the local map's down to `upright`'s (the machine's spot on the planet),
+## as each was first set.
+func stand_effects(upright: Basis) -> void:
+	for node in find_children("*", "CPUParticles3D", true, false):
+		var particles := node as CPUParticles3D
+		if not particles.has_meta(&"local_gravity"):
+			particles.set_meta(&"local_gravity", particles.gravity)
+		particles.gravity = upright * Vector3(particles.get_meta(&"local_gravity"))
+
+
 func _add_hiss() -> void:
 	if _hiss == null:
 		_hiss = _make_hiss()

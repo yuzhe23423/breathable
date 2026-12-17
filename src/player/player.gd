@@ -1,5 +1,5 @@
 class_name Player
-extends Node3D
+extends CharacterBody3D
 ## First-person player: walks, looks, sprints and jumps over the crater height field,
 ## and chips deposits while mining is held. Movement is kinematic against the analytic
 ## ground (`Terrain.height_at`), so a step taller than `step_height` blocks the way.
@@ -28,6 +28,10 @@ const LOOK_SETTLE_FRAMES := 10
 ## Cosine of the widest angle off the crosshair that still counts as aiming at the dispenser.
 const DISPENSER_AIM_DOT := 0.8
 const DISPENSER_CHEST := 1.0
+## How squarely (cosine) the walk must point at the hopper's ladder, which faces +z, to climb it.
+## Capsule height above the eyes, so the head stays inside the body on the planet.
+const _HEAD_ROOM := 0.15
+const LADDER_PUSH_DOT := 0.5
 ## Slack when comparing summed frame deltas against the jetpack's per-fuel seconds.
 const BURN_EPSILON := 0.0001
 const PUFF_RADIUS := 0.1
@@ -50,8 +54,14 @@ var storage: Storage
 var available: Dictionary = {}
 ## The storage transfer screen (E at a crate or the locker).
 var transfer_screen: TransferScreen
+## The hopper screen (E at the hopper): its fuel tank and cargo hold.
+var hopper_screen: HopperScreen
+## The current site's earlier-unit wreck, or null where there is none.
+var wreck: Wreck
 ## The full-screen map (built by the crater once the world is placed).
 var map_screen: MapScreen
+## The globe screen (FLY on the hopper screen), set by the crater; null until then.
+var globe_screen: GlobeScreen
 ## The pod fabricator's queue (`stations[POD_FABRICATOR]`), null until the fabricator kit is fitted in the pod.
 var fabricator: Fabricator
 ## The fabricator screen (`station_screens["fabricator"]`).
@@ -108,17 +118,28 @@ var _shelter_id: String
 var _pod_cfg: Dictionary
 var _no_room := Backpack.new(0, {})
 var _shelter_radius: float
+var _travel: Dictionary
 var _storage_prompt: String
 var _station_cfg: Dictionary
 var _base_cfg: Dictionary
 var _types: Dictionary
 var _grids_cfg: Dictionary
 var _food: Dictionary
+## Movement on the spherical Mars (ADR-0002), or null on the flat sites.
+var planet: PlanetWalker = null
+## The current site's frame: turns the body's world position into the site's local map.
+var site_frame := SiteFrame.flat()
+## The site the player is in (`enter_site`); its deposits are the ones the player meets. Null until a site is
+## entered: then every deposit in the tree counts (the flat game, where only the current site is in it).
+var current_site: SiteWorld
+var _fly_key := KEY_NONE
 var _yaw: float = PI
 var _pitch: float = 0.0
 var _velocity_xz: Vector2 = Vector2.ZERO
 var _velocity_y: float = 0.0
 var _grounded: bool = true
+## True while the body climbs the hopper's ladder.
+var _climbing := false
 var _cooldown: float = 0.0
 var _ignore_mine_until_release: bool = false
 var _look_ignored_until_frame: int = 0
@@ -157,15 +178,17 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 		_incoming[type] = 0
 	needs = Needs.new(tuning["needs"], tuning["day"])
 	hud.setup(types, tuning["hud"])
-	hud.sheltered = func() -> bool: return is_sheltered_at(Vector2(position.x, position.z))
+	hud.sheltered = func() -> bool: return is_sheltered_at(site_feet())
 	hud.needs = needs
 	hud.camera = _camera
 	recipes = Recipes.new(tuning["recipes"])
 	machines = Machines.new(tuning["recipes"]["list"], tuning["placement"]["grid"])
 	_shelter_id = tuning["shelter"]["recipe"]
 	_shelter_radius = tuning["shelter"]["radius"]
+	_travel = tuning["travel"]
 	equipment = Equipment.new(tuning["equipment"])
 	storage = Storage.new(tuning["storage"], types.keys())
+	storage.use_hold(_travel)
 	machines.machine_added.connect(storage.on_machine_added)
 	machines.machine_removed.connect(storage.on_machine_removed)
 	var locker_at := pod.locker_position()
@@ -185,8 +208,9 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 	terminal_panel = TerminalPanel.new()
 	inventory_panel = InventoryPanel.new()
 	transfer_screen = TransferScreen.new()
+	hopper_screen = HopperScreen.new()
 	toasts = ToastStack.new()
-	var overlays: Array[Control] = [terminal_panel, inventory_panel, transfer_screen]
+	var overlays: Array[Control] = [terminal_panel, inventory_panel, transfer_screen, hopper_screen]
 	for screen: FabricatorScreen in station_screens.values():
 		overlays.append(screen)
 	overlays.append(toasts)
@@ -204,6 +228,8 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 	inventory_panel.usables = [_pod_cfg["kit_id"], _pod_cfg["canister_id"]]
 	inventory_panel.use_requested.connect(use_item)
 	transfer_screen.setup(backpack, hud, types, _full_message, tuning["storage"]["full_message"], _on_inventory_closed)
+	hopper_screen.setup(backpack, hud, types, _full_message, tuning["storage"]["full_message"], _on_inventory_closed)
+	hopper_screen.use_travel(_travel)
 	for id: String in stations:
 		station_screens[id].setup(stations[id], hud, types, available, pay, _station_cfg[id], _on_inventory_closed)
 	item_icons = ItemIcons.new()
@@ -217,6 +243,7 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 	build_menu.use_icons(item_icons, tuning["grids"])
 	inventory_panel.use_icons(item_icons, tuning["grids"])
 	transfer_screen.use_icons(item_icons, tuning["grids"])
+	hopper_screen.use_icons(item_icons, tuning["grids"])
 	for screen: FabricatorScreen in station_screens.values():
 		screen.use_icons(item_icons, tuning["grids"])
 	backpack.changed.connect(_on_backpack_changed)
@@ -241,7 +268,7 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 
 ## True while the player stands inside the pod dome.
 func is_indoors() -> bool:
-	return _pod.contains(Vector2(position.x, position.z))
+	return _pod != null and _pod.contains(site_feet())
 
 
 ## A queue for station `id` from its `stations` block; a fabricator also makes every equipment piece, each locked
@@ -304,18 +331,18 @@ func use_item(type: String) -> bool:
 
 
 func _fit_kit() -> bool:
-	var feet := Vector2(position.x, position.z)
-	if _pod.contains(feet):
+	var feet := site_feet()
+	if _pod != null and _pod.contains(feet):
 		if stations.has(POD_FABRICATOR):
 			hud.show_message(_pod_cfg["kit_taken_message"])
 			return false
 		add_pod_fabricator()
 		hud.show_message(_pod_cfg["kit_pod_message"])
 		return true
-	if base == null or not base.sealed_at(feet, position.y):
+	if base == null or not base.sealed_at(feet, site_position().y):
 		hud.show_message(_pod_cfg["kit_reason"])
 		return false
-	var spot := base.snap("fabricator", position, 0)
+	var spot := base.snap("fabricator", site_position(), 0)
 	var reason := base.check(spot)
 	if reason != "":
 		hud.show_message(reason.to_upper())
@@ -379,7 +406,9 @@ func station_position(key: String) -> Vector3:
 
 ## The nearest placed station whose kind is in `kinds` within `base.station_range` of the player, or empty.
 func _placed_at_hand(kinds: Array) -> Dictionary:
-	var feet := Vector2(position.x, position.z)
+	if not _can_reach():
+		return {}
+	var feet := site_feet()
 	var best := float(_base_cfg.get("station_range", 0.0))
 	var found := {}
 	for entry: Dictionary in placed.values():
@@ -392,13 +421,21 @@ func _placed_at_hand(kinds: Array) -> Dictionary:
 
 ## The base entry of the nearest placed station of id `id`, or empty.
 func nearest_placed(id: String) -> Dictionary:
-	var feet := Vector2(position.x, position.z)
+	var feet := site_feet()
 	var found := {}
 	for entry: Dictionary in placed.values():
 		if entry["id"] == id and (found.is_empty() or feet.distance_to(Vector2(entry["x"], entry["z"])) \
 				< feet.distance_to(Vector2(found["x"], found["z"]))):
 			found = entry
 	return found
+
+
+## Opens storage unit `unit` on its screen: the hopper screen for the hopper's hold, else the transfer screen.
+func open_storage(unit: Dictionary) -> void:
+	if storage.is_hold(unit):
+		hopper_screen.open(unit)
+	else:
+		transfer_screen.open(unit)
 
 
 ## Opens the nearest placed station of id `id` (debug `--open`); false when none is placed.
@@ -426,22 +463,42 @@ func _use_placed(entry: Dictionary) -> void:
 
 
 ## True when the ground position `p` (x, z) is under the pod dome or within `shelter.radius` of a built
-## outpost shelter, or inside a sealed base room at the player's height: oxygen and warmth refill there and the
-## storm is shut out.
+## outpost shelter, inside a sealed base room at the player's height, or on the floor of the hopper's cabin: oxygen
+## and warmth refill there and the storm is shut out.
 func is_sheltered_at(p: Vector2) -> bool:
-	return _pod.contains(p) or machines.in_field(_shelter_id, p, _shelter_radius) \
-		or (base != null and base.sealed_at(p, position.y))
+	return (_pod != null and _pod.contains(p)) or machines.in_field(_shelter_id, p, _shelter_radius) \
+		or (base != null and base.sealed_at(p, site_position().y)) or _in_cabin(p)
+
+
+## Points the player at `site`'s ground, pod (null at a site without one), machines, storage and base; connect it to
+## `SiteManager.site_changed`. The backpack and equipment stay as they are.
+func enter_site(site: SiteWorld) -> void:
+	current_site = site
+	_terrain = site.terrain
+	site_frame = site.frame
+	_pod = site.pod
+	wreck = site.wreck
+	machines = site.machines
+	storage = site.storage
+	base = site.base
+	refresh_available()
+
+
+## True when the feet stand on the floor of a hopper cabin over ground point `p`.
+func _in_cabin(p: Vector2) -> bool:
+	var hopper := Hopper.cabin_at(machines.list, p, _travel)
+	return not hopper.is_empty() and Hopper.on_cabin_floor(site_position().y, _terrain.height_at(hopper["x"], hopper["z"]))
 
 
 ## Recounts `available` for where the player stands.
 func refresh_available() -> void:
-	storage.fill_available(available, backpack, Vector2(position.x, position.z))
+	storage.fill_available(available, backpack, site_feet())
 
 
 ## Takes `cost` ({material: units}) from the backpack first, then from storage in pull range, nearest first,
 ## and recounts `available`. The caller checks `available` covers it.
 func pay(cost: Dictionary) -> void:
-	storage.take(cost, backpack, Vector2(position.x, position.z))
+	storage.take(cost, backpack, site_feet())
 	refresh_available()
 
 
@@ -539,7 +596,7 @@ func _on_drop_requested(index: int) -> void:
 		return
 	var counts := backpack.drop_slot(index)
 	if not counts.is_empty():
-		stack_dropped.emit(position, counts)
+		stack_dropped.emit(site_position(), counts)
 
 
 ## The first-person camera.
@@ -560,6 +617,10 @@ func place(at: Vector2, yaw_deg: float, pitch_deg: float) -> void:
 	_pitch = deg_to_rad(pitch_deg)
 	rotation.y = _yaw
 	_head.rotation.x = _pitch
+	if planet != null:
+		var local := position
+		planet.place(self, site_frame.to_world(local),
+			site_frame.basis_at(local) * Vector3(-sin(_yaw), 0.0, -cos(_yaw)))
 	_velocity_xz = Vector2.ZERO
 	_velocity_y = 0.0
 	_grounded = true
@@ -573,12 +634,16 @@ func set_input_locked(locked: bool) -> void:
 	build_menu.set_process_unhandled_input(not locked)
 	inventory_panel.set_process_unhandled_input(not locked)
 	transfer_screen.set_process_unhandled_input(not locked)
+	hopper_screen.set_process_unhandled_input(not locked)
 	if map_screen != null:
 		map_screen.set_process_unhandled_input(not locked)
+	if globe_screen != null:
+		globe_screen.set_process_unhandled_input(not locked)
 	for screen: FabricatorScreen in station_screens.values():
 		screen.set_process_unhandled_input(not locked)
 	if locked:
 		transfer_screen.close()
+		hopper_screen.close()
 		for screen: FabricatorScreen in station_screens.values():
 			screen.close()
 		build_menu.set_open(false)
@@ -587,6 +652,8 @@ func set_input_locked(locked: bool) -> void:
 		inventory_panel.set_open(false)
 		if map_screen != null:
 			map_screen.set_open(false)
+		if globe_screen != null:
+			globe_screen.close()
 		hud.refuel_prompt = false
 		hud.storage_prompt = ""
 		hud.terminal_prompt = false
@@ -594,9 +661,12 @@ func set_input_locked(locked: bool) -> void:
 
 ## A new unit: back in the airlock cradle facing the door with full needs and input unlocked.
 func wake(at: Vector2 = Vector2.INF) -> void:
-	position = _pod.spawn_position() if not at.is_finite() else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
+	position = _pod.spawn_position() if not at.is_finite() and _pod != null else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
 	if at.is_finite() and base != null:
 		position.y = maxf(position.y, base.floor_top(at))
+	if planet != null:
+		var world := position if not at.is_finite() and _pod != null else site_frame.to_world(position)
+		planet.place(self, world, site_frame.basis_at(site_frame.to_local(world)) * Vector3.BACK)
 	_yaw = PI
 	_pitch = 0.0
 	rotation.y = _yaw
@@ -625,7 +695,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"interact") and captured and not _storage_at_hand().is_empty():
 		build_menu.set_open(false)
 		inventory_panel.set_open(false)
-		transfer_screen.open(_storage_at_hand())
+		open_storage(_storage_at_hand())
 	elif event.is_action_pressed(&"interact") and captured and _station_at_hand() != "":
 		build_menu.set_open(false)
 		inventory_panel.set_open(false)
@@ -633,6 +703,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"interact") and captured and not inventory_panel.is_open and not terminal_panel.is_open \
 			and not _placed_at_hand(["terminal"]).is_empty():
 		_use_placed(_placed_at_hand(["terminal"]))
+	elif event.is_action_pressed(&"interact") and captured and wreck_at_hand():
+		use_wreck()
 	elif event.is_action_pressed(&"interact") and captured and needs.hunger < Needs.MAX and _carried_food() != "":
 		eat(_carried_food())
 	elif event is InputEventMouseButton and event.pressed and not captured:
@@ -641,10 +713,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and captured and Engine.get_process_frames() >= _look_ignored_until_frame:
 		var max_pitch := deg_to_rad(float(_move["max_pitch_deg"]))
-		_yaw -= event.relative.x * float(_move["mouse_sensitivity"])
 		_pitch = clampf(_pitch - event.relative.y * float(_move["mouse_sensitivity"]), -max_pitch, max_pitch)
-		rotation.y = _yaw
 		_head.rotation.x = _pitch
+		if planet != null:
+			planet.turn(self, -event.relative.x * float(_move["mouse_sensitivity"]))
+		else:
+			_yaw -= event.relative.x * float(_move["mouse_sensitivity"])
+			rotation.y = _yaw
+	elif planet != null and event is InputEventKey and event.pressed and not event.echo and event.keycode == _fly_key:
+		planet.flying = not planet.flying
 
 
 ## Runs every station's queue every frame, whether or not the player is near it or able to act.
@@ -673,17 +750,21 @@ func _physics_process(delta: float) -> void:
 		_velocity_y = _move["jump_speed"]
 		_grounded = false
 	if inventory_panel.is_open and (build_menu.is_open or terminal_panel.is_open or transfer_screen.is_open \
-			or station_open()):
+			or hopper_screen.is_open or station_open()):
 		inventory_panel.yield_to_other()
 	_update_jetpack(delta, captured)
 	_show_jet(jet_state == JetState.THRUSTING)
-	_move_horizontal(_velocity_xz * delta)
-	_move_vertical(delta)
+	if planet != null:
+		_move_on_planet(delta, dir, speed, accel, captured)
+	else:
+		_climbing = captured and _on_ladder(Vector2(wish.x, wish.z))
+		_move_horizontal(_velocity_xz * delta)
+		_move_vertical(delta)
 	_update_mining(delta, captured)
 	_update_foot_dust(captured and dir != Vector2.ZERO and Input.is_action_pressed(&"sprint"))
-	var feet := Vector2(position.x, position.z)
+	var feet := site_feet()
 	refresh_available()
-	var room: Dictionary = base.room_at(feet, position.y) if base != null else {}
+	var room: Dictionary = base.room_at(feet, site_position().y) if base != null else {}
 	var in_room: bool = not room.is_empty() and room["status"] == Rooms.Status.SEALED
 	hud.room_status = base.status_text(room) if not room.is_empty() else ""
 	hud.room_sealed = in_room
@@ -692,30 +773,114 @@ func _physics_process(delta: float) -> void:
 		machines.in_field("o2gen", feet, needs.o2gen_radius), machines.in_field("heater", feet, needs.heater_radius), in_room)
 	if needs.hunger < float(_food["auto_below"]) and _carried_food() != "":
 		eat(_carried_food())
-	hud.heading_deg = fposmod(-rad_to_deg(_yaw), 360.0)
-	var to_dispenser := _pod.refuel_position() + Vector3.UP * DISPENSER_CHEST - _camera.global_position
+	hud.heading_deg = planet.heading_deg(self) if planet != null else fposmod(-rad_to_deg(_yaw), 360.0)
+	var to_dispenser := (_pod.refuel_position() if _pod != null else Vector3(INF, INF, INF)) + global_basis.y * DISPENSER_CHEST - _camera.global_position
 	hud.terminal_prompt = false
 	var at_hand := _storage_at_hand()
 	hud.storage_prompt = _storage_prompt % str(at_hand["label"]).to_upper() \
-		if not at_hand.is_empty() and not transfer_screen.is_open else ""
+		if not at_hand.is_empty() and not transfer_screen.is_open and not hopper_screen.is_open else ""
 	var station := _station_at_hand()
 	if at_hand.is_empty() and station != "" and not station_screens[station].is_open:
 		hud.storage_prompt = _station_cfg[kind_of(station)]["prompt"]
 	if hud.storage_prompt == "" and not _placed_at_hand(["terminal"]).is_empty():
 		hud.terminal_prompt = not terminal_panel.is_open
+	if hud.storage_prompt == "" and not hud.terminal_prompt and wreck_at_hand():
+		hud.storage_prompt = wreck.prompt()
 	hud.refuel_prompt = _dispenser_distance() <= needs.dispenser_range \
 		and to_dispenser.normalized().dot(-_camera.global_basis.z) >= DISPENSER_AIM_DOT
 
 
+## The body's position in the current site's local map (x east, z south, y the height of the feet).
+func site_position() -> Vector3:
+	return site_frame.to_local(global_position) if planet != null else position
+
+
+## The feet's ground position (x, z) in the current site's local map.
+func site_feet() -> Vector2:
+	var at := site_position()
+	return Vector2(at.x, at.z)
+
+
+## Starts walking on the spherical Mars with `walker`: stands on the ground in direction `at` facing `heading`, the
+## camera seeing out to `camera_far` metres; `fly_key` (a key name) toggles free flight.
+func enter_planet(walker: PlanetWalker, at: Vector3, heading: Vector3, camera_far: float, fly_key: String) -> void:
+	planet = walker
+	_fly_key = OS.find_keycode_from_string(fly_key)
+	_camera.far = camera_far
+	walker.enter(self, at, heading, float(_move["body_radius"]), float(_move["eye_height"]) + _HEAD_ROOM)
+	_grounded = false
+	_velocity_y = 0.0
+
+
+## Stands the player on the planet in direction `at`, facing compass `heading_deg` (0 north, 90 east) with the head
+## at `pitch_deg` (negative looks down); `height` metres above the ground puts it in free flight there instead.
+func place_on_planet(at: Vector3, heading_deg: float, pitch_deg: float, height: float = 0.0) -> void:
+	var ll := PlanetFrame.lat_lon(at)
+	var a := deg_to_rad(heading_deg)
+	var forward := PlanetFrame.north_of(ll.x, ll.y) * cos(a) + PlanetFrame.east_of(ll.y) * sin(a)
+	if absf(ll.x) > 89.9:
+		forward = Vector3.RIGHT.slide(at.normalized()).normalized()
+	planet.place(self, at, forward)
+	planet.flying = height > 0.0
+	global_position += global_position.normalized() * height
+	_pitch = deg_to_rad(pitch_deg)
+	_head.rotation.x = _pitch
+	_velocity_y = 0.0
+	_grounded = false
+
+
+## The planet step: the jetpack and jumps act on the speed along the local up, which the walker carries.
+func _move_on_planet(delta: float, dir: Vector2, speed: float, accel: float, captured: bool) -> void:
+	planet.vertical_speed = _velocity_y
+	planet.grounded = _grounded
+	var lift := 0.0
+	if captured and planet.flying:
+		lift = Input.get_axis(&"sprint", &"jump")
+	var landed_speed := planet.step(self, delta, dir, speed, accel, float(_move["gravity"]), _pitch, lift)
+	_velocity_y = planet.vertical_speed
+	_grounded = planet.grounded
+	_climbing = false
+	if landed_speed > 0.0:
+		landed.emit(landed_speed)
+
+
+## True when the current site's wreck is within its interact range of the feet.
+func wreck_at_hand() -> bool:
+	return _can_reach() and wreck != null and wreck.is_inside_tree() and wreck.in_reach(site_position())
+
+
+## Presses E on the current site's wreck (`Wreck.use`): reads its plate, else salvages it into the backpack, and
+## shows the result on the visor (the log line for `Wreck.read_seconds`).
+func use_wreck() -> void:
+	if wreck == null:
+		return
+	var reading := not wreck.is_read or wreck.salvaged
+	var text := wreck.use(backpack)
+	if reading:
+		hud.show_message(text, wreck.read_seconds)
+	else:
+		hud.show_message(text)
+
+
 ## The nearest storage unit within interact range, or empty.
 func _storage_at_hand() -> Dictionary:
-	return storage.nearest(Vector2(position.x, position.z), storage.interact_range)
+	if not _can_reach():
+		return {}
+	return storage.nearest(site_feet(), storage.interact_range)
+
+
+## False in free flight over the planet: the body can be far above what its feet are near in the local map, so
+## nothing is within reach. Walking (and on the flat sites) the feet are on the ground and ranges read in the map.
+func _can_reach() -> bool:
+	return planet == null or not planet.flying
 
 
 
 ## Id of the nearest station within its interact range, or "" for none.
 func _station_at_hand() -> String:
-	var feet := Vector2(position.x, position.z)
+	if not _can_reach():
+		return ""
+	var feet := site_feet()
 	var best := INF
 	var found := ""
 	for id: String in stations:
@@ -729,8 +894,10 @@ func _station_at_hand() -> String:
 
 ## Horizontal distance to the nutrient dispenser.
 func _dispenser_distance() -> float:
+	if _pod == null or not _can_reach():
+		return INF
 	var at := _pod.refuel_position()
-	return Vector2(position.x, position.z).distance_to(Vector2(at.x, at.z))
+	return site_feet().distance_to(Vector2(at.x, at.z))
 
 
 func _move_horizontal(step: Vector2) -> void:
@@ -771,11 +938,19 @@ func _resolve_shelters(to: Vector2, from: Vector2, radius: float) -> Vector2:
 
 func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
 	var radius: float = _move["body_radius"]
-	to = _pod.resolve(to, from, radius)
+	if _pod != null:
+		to = _pod.resolve(to, from, radius)
+	if wreck != null:
+		to = wreck.resolve(to, radius)
 	to = _resolve_shelters(to, from, radius)
+	var hopper := Hopper.find(machines.list, _travel)
+	if not hopper.is_empty():
+		var centre := Vector2(hopper["x"], hopper["z"])
+		to = centre + Hopper.resolve(to - centre, from - centre, radius, position.y - _cabin_floor(hopper),
+			float(_move["step_height"]))
 	if base != null:
 		to = base.resolve(to, from, radius, position.y)
-	for node in get_tree().get_nodes_in_group(&"deposits"):
+	for node in SiteWorld.group_in(current_site, self, &"deposits"):
 		var deposit := node as Deposit
 		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
 		var offset := to - at
@@ -804,6 +979,17 @@ func _move_vertical(delta: float) -> void:
 	var ground := _terrain.height_at(position.x, position.z)
 	if base != null:
 		ground = maxf(ground, base.ground_at(Vector2(position.x, position.z), position.y, float(_move["step_height"])))
+	var hopper := Hopper.find(machines.list, _travel)
+	if not hopper.is_empty():
+		var floor_y := _cabin_floor(hopper)
+		if Hopper.stands_on_floor(Vector2(position.x - hopper["x"], position.z - hopper["z"]), position.y - floor_y,
+				float(_move["step_height"])):
+			ground = maxf(ground, floor_y)
+		if _climbing:
+			position.y = minf(position.y + float(_travel["ladder_speed"]) * delta, floor_y)
+			_velocity_y = 0.0
+			_grounded = false
+			return
 	if _grounded and position.y - ground > float(_move["step_height"]):
 		_grounded = false
 	if _grounded:
@@ -817,6 +1003,20 @@ func _move_vertical(delta: float) -> void:
 		landed.emit(-_velocity_y)
 		_velocity_y = 0.0
 		_grounded = true
+
+
+## Height of the floor of the cabin of hopper entry `hopper`.
+func _cabin_floor(hopper: Dictionary) -> float:
+	return _terrain.height_at(hopper["x"], hopper["z"]) + MachineModels.HOPPER_CABIN_FLOOR
+
+
+## True when the body stands against the hopper's ladder below its cabin floor and walks (`wish`) toward it.
+func _on_ladder(wish: Vector2) -> bool:
+	var hopper := Hopper.find(machines.list, _travel)
+	if hopper.is_empty() or wish.length_squared() < 0.0001 or position.y >= _cabin_floor(hopper):
+		return false
+	var local := Vector2(position.x - hopper["x"], position.z - hopper["z"])
+	return Hopper.at_ladder(local, _move["body_radius"]) and wish.normalized().dot(Vector2(0.0, -1.0)) >= LADDER_PUSH_DOT
 
 
 ## Thrust while jump is held in the air, up to `jet_max_seconds` per airtime and only with fuel carried.
@@ -935,7 +1135,7 @@ func _show_jet(on: bool) -> void:
 func _update_foot_dust(sprinting: bool) -> void:
 	var cfg: Dictionary = _fx["foot_dust"]
 	var walking := _grounded and _velocity_xz.length() >= float(cfg["min_speed"]) \
-		and not is_sheltered_at(Vector2(position.x, position.z))
+		and not is_sheltered_at(site_feet())
 	_foot_dust.global_position = global_position
 	_foot_dust.speed_scale = float(cfg["sprint_scale"]) if sprinting else 1.0
 	if _foot_dust.emitting != walking:
@@ -953,7 +1153,7 @@ func _tint_spray(color: Color) -> void:
 
 func _update_mining(delta: float, captured: bool) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not inventory_panel.is_open and not transfer_screen.is_open and not is_placing() and Input.is_action_pressed(&"mine")
+	var held := captured and not build_menu.is_open and not terminal_panel.is_open and not inventory_panel.is_open and not transfer_screen.is_open and not hopper_screen.is_open and not is_placing() and Input.is_action_pressed(&"mine")
 	if _ignore_mine_until_release:
 		_ignore_mine_until_release = held
 		return
@@ -963,7 +1163,7 @@ func _update_mining(delta: float, captured: bool) -> void:
 	var aim := -_camera.global_basis.z
 	var best: Deposit = null
 	var best_distance: float = _mining["range"]
-	for node in get_tree().get_nodes_in_group(&"deposits"):
+	for node in SiteWorld.group_in(current_site, self, &"deposits"):
 		var deposit := node as Deposit
 		var distance := deposit.ray_distance(origin, aim)
 		if distance >= 0.0 and distance <= best_distance:
@@ -972,27 +1172,29 @@ func _update_mining(delta: float, captured: bool) -> void:
 	if best == null:
 		return
 	_cooldown = _mining["interval"]
-	if backpack.free_for(best.type) - int(_incoming.get(best.type, 0)) <= 0:
+	if backpack.free_for(best.yield_item) - int(_incoming.get(best.yield_item, 0)) < best.yield_units:
 		show_backpack_full()
 		return
 	var hit := origin + aim * best_distance
-	var type := best.type
+	var type := best.yield_item
+	var units := best.yield_units
 	var color := best.color
 	var freed := best.strike(float(_mining["interval"]))
 	_crunch.pitch_scale = randf_range(0.85, 1.15)
 	_crunch.play()
 	_tint_spray(color)
 	_spray.global_position = hit
-	_spray.direction = -aim + Vector3.UP * 0.6
+	_spray.direction = -aim + global_basis.y * 0.6
+	_spray.gravity = -global_basis.y * float(_move["gravity"])
 	_spray.restart()
 	_spray_dust.global_position = hit
 	_spray_dust.restart()
 	if freed:
-		_incoming[type] += 1
-		_throw_pieces(hit, type, color)
+		_incoming[type] += units
+		_throw_pieces(hit, type, color, units)
 
 
-func _throw_pieces(start: Vector3, type: String, color: Color) -> void:
+func _throw_pieces(start: Vector3, type: String, color: Color, units: int = 1) -> void:
 	for i in 3:
 		var piece := MeshInstance3D.new()
 		var box := BoxMesh.new()
@@ -1008,19 +1210,19 @@ func _throw_pieces(start: Vector3, type: String, color: Color) -> void:
 		tween.tween_method(_fly_piece.bind(piece, from), 0.0, 1.0, float(_mining["piece_flight_time"])) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		if i == 0:
-			tween.tween_callback(_collect.bind(type))
+			tween.tween_callback(_collect.bind(type, units))
 		tween.tween_callback(piece.queue_free)
 
 
 func _fly_piece(t: float, piece: Node3D, from: Vector3) -> void:
-	var target := _camera.global_position + Vector3.DOWN * 0.3
-	piece.global_position = from.lerp(target, t) + Vector3.UP * sin(t * PI) * 0.4
+	var target := _camera.global_position - global_basis.y * 0.3
+	piece.global_position = from.lerp(target, t) + global_basis.y * sin(t * PI) * 0.4
 	piece.rotation += Vector3(0.2, 0.3, 0.1)
 
 
-func _collect(type: String) -> void:
-	_incoming[type] -= 1
-	if backpack.add(type, 1) == 0:
+func _collect(type: String, units: int = 1) -> void:
+	_incoming[type] -= units
+	if backpack.add(type, units) == 0:
 		show_backpack_full()
 		return
 	unit_collected.emit(type, carried[type])

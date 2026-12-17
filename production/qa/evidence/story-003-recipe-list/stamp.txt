@@ -1,0 +1,8 @@
+Reviewed-Content-Hash: project.godot c6885772b80f76d9296b818f65f1f5e4d496a722
+Reviewed-Content-Hash: src/data/tuning.json e7a576271994db2d14661181db7ffd3b514860bd
+Reviewed-Content-Hash: src/world/crater.gd abde23a5b8f62b5fc4c7533c24ce99d254af3793
+Reviewed-Content-Hash: src/player/player.tscn 5c737f8f7cc9af2863cfa399aa787b3cc8fc0b5e
+Reviewed-Content-Hash: src/player/player.gd 56b3e037e4a1da3da70e544d179d1531ecd7f289
+Reviewed-Content-Hash: src/player/player_hud.gd 2d1690574ec2d4e3c65cea5e83ab2d2bbbe11361
+Reviewed-Content-Hash: src/ui/build_menu.gd 314b3c6a8608a2cdb29d2095d366dd8050390342
+Reviewed-Content-Hash: src/building/recipes.gd df86b313b6f372975805c439b8c05294a7367f9f

@@ -1,0 +1,16 @@
+Reviewed-Content-Hash: src/travel/site_presets.gd f96c3fb8874a7d955919d948ccab8a67990b5c4a
+Reviewed-Content-Hash: src/travel/site_terrain.gd a21bbcd58d3a58415e0a178b427ac08ac728aa05
+Reviewed-Content-Hash: src/travel/site_backdrop.gd 3f7986ea49962df8b73bcc19e989f1361b81cad7
+Reviewed-Content-Hash: src/travel/site_backdrop.gdshader b11022b7e77fce23509f70b4a9a447b1249ddb0a
+Reviewed-Content-Hash: src/travel/site_world.gd be9576a6dfc6c369b0dfb8f1640d0365f030227e
+Reviewed-Content-Hash: src/travel/site_manager.gd 3995f0bdc01b78a96e9f22dfd32df54af560dd46
+Reviewed-Content-Hash: src/world/crater.gd 59f8150e947c405f4db56e827d81b681bf578064
+Reviewed-Content-Hash: src/world/deposit.gd 1d74d40ee758268db105c4cb1d83239aaf4f89b9
+Reviewed-Content-Hash: src/player/player.gd b0258705e987d4ed52d4af6b2e4b3f5ef6193806
+Reviewed-Content-Hash: src/player/needs.gd e211d578286d1556948e44ca8b8f06aff6183370
+Reviewed-Content-Hash: src/building/power_grid.gd e246e37624c96aeb760236ba3c6fc8a843bf690d
+Reviewed-Content-Hash: src/building/placement.gd bc01ef78d0656e706a42fc6721b84b3baf30e266
+Reviewed-Content-Hash: src/data/tuning.json 388bf5f8e96c166f6ddaa48300a532c3c436a408
+Reviewed-Content-Hash: src/world/day_night.gd 441b22d4a2a33f6e8c7e7d7f0344a0375a7af114
+Reviewed-Content-Hash: tests/unit/travel/site_presets_test.gd 7c38f122ddd7a07d69feb7504fa1169d4223157e
+Reviewed-Content-Hash: tests/integration/travel/site_terrain_test.gd ebeb0d113b452f2d84e5656e2ca6a9707d4253d1

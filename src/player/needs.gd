@@ -33,6 +33,8 @@ var storm_warmth_mult: float = 1.0
 ## Warmth drain multiplier of the region the player stands in (a mountain region's wind-swept cold);
 ## each region's `NorthCap` writes it on the way in and out. Stacks with night and storm.
 var region_warmth_mult: float = 1.0
+## Warmth drain multiplier of the site the player is at (its preset `warmth_drain_mult`; 1 at home).
+var site_warmth_mult: float = 1.0
 
 var _o2_drain: float
 var _o2_sprint_mult: float
@@ -101,7 +103,7 @@ func update(delta: float, indoors: bool, sprinting: bool, in_o2_field: bool = fa
 	elif in_heat_field:
 		warmth += _heater_refill * delta
 	else:
-		warmth -= lerpf(_warmth_drain_day, _warmth_drain_night, night) * lerpf(1.0, storm_warmth_mult, storm) * region_warmth_mult \
+		warmth -= lerpf(_warmth_drain_day, _warmth_drain_night, night) * lerpf(1.0, storm_warmth_mult, storm) * region_warmth_mult * site_warmth_mult \
 			* drain_factor() * delta
 	hunger -= _hunger_drain * delta
 	warmth = clampf(warmth, 0.0, MAX)

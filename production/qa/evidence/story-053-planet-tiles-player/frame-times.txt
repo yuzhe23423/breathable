@@ -1,0 +1,4 @@
+FRAME_LOG standing frames=518 avg_ms=11.60 p99_ms=27.95 max_ms=35.86
+FRAME_LOG walking frames=692 avg_ms=11.57 p99_ms=27.17 max_ms=39.89
+FRAME_LOG orbit frames=540 avg_ms=14.83 p99_ms=25.76 max_ms=28.17
+vsync off, 1280x720, dev machine, 2026-12-16; args in story Dev Record

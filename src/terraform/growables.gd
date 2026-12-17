@@ -39,6 +39,8 @@ class Kind:
 	var start: PackedFloat32Array
 	var shown: PackedFloat32Array
 	var hidden: PackedByteArray
+	## The frame its instances are placed through (the site's).
+	var frame := SiteFrame.flat()
 
 	## Sets every instance to its look at `percent`, touching only those that changed.
 	func apply(percent: float) -> void:
@@ -53,9 +55,15 @@ class Kind:
 			if fade_alpha:
 				multimesh.set_instance_color(i, Color(colors[i], colors[i].a * f))
 			else:
-				multimesh.set_instance_transform(i, Transform3D(base[i].basis * f, base[i].origin))
+				multimesh.set_instance_transform(i, instance_transform(i, f))
+
+	## World transform of instance `i` grown to `f` (0..1): its layout scaled, placed through `frame`.
+	func instance_transform(i: int, f: float) -> Transform3D:
+		return frame.transform_of(Transform3D(base[i].basis * f, base[i].origin))
 
 
+## The site's frame every plant and puddle is placed through (set before `setup`).
+var frame := SiteFrame.flat()
 var _kinds: Array[Kind] = []
 var _terrain: Terrain
 var _rng: RandomNumberGenerator
@@ -150,8 +158,9 @@ func _build_kind(cfg: Dictionary) -> Kind:
 	mm.use_colors = true
 	mm.mesh = _shape_mesh(cfg["shape"])
 	mm.instance_count = spots.size()
+	kind.frame = frame
 	for i in spots.size():
-		mm.set_instance_transform(i, kind.base[i])
+		mm.set_instance_transform(i, kind.instance_transform(i, 1.0))
 		mm.set_instance_color(i, kind.colors[i])
 	kind.multimesh = mm
 	var node := MultiMeshInstance3D.new()

@@ -61,6 +61,9 @@ var pod: DropPod
 ## replaces the pod check for the indoor fade.
 var sheltered: Callable
 
+## The site's frame: the storm reads where the camera is in the local map, bends its wall onto the curve and stands
+## its dust upright to the local up.
+var frame := SiteFrame.flat()
 var _cfg: Dictionary
 var _texts: Dictionary
 ## Storm timing generator, seeded once from the gameplay generator so the same seed gives the same
@@ -135,6 +138,7 @@ func setup(cfg: Dictionary, texts: Dictionary, rng: RandomNumberGenerator, visua
 	add_child(_dust)
 
 	add_child(_wall)
+	_wall.frame = frame
 	_wall.setup(cfg["wall"], dust["wind_deg"], visual_rng)
 	add_child(_wind)
 	_wind.setup(cfg["wind"], visual_rng)
@@ -178,7 +182,7 @@ func stop() -> void:
 
 
 func _process(delta: float) -> void:
-	var cam := _camera.global_position
+	var cam := frame.to_local(_camera.global_position)
 	var at := Vector2(cam.x, cam.z)
 	var inside: bool = sheltered.call(at) if sheltered.is_valid() else pod != null and pod.contains(at)
 	_indoor = move_toward(_indoor, 1.0 if inside else 0.0, delta / float(_cfg["indoor_fade_seconds"]))
@@ -282,7 +286,8 @@ func _update_active() -> void:
 	_wind.set_wind(_forecast_done * ramp_out * _wind_shelter(), strength * _wind_shelter())
 	_refresh_view()
 	Machine.set_dust(ramp_in)
-	_dust.global_position = _camera.global_position
+	var eye := _camera.global_position
+	_dust.global_transform = Transform3D(frame.basis_at(frame.to_local(eye)), eye)
 	_set_line(_texts["line_active"] % _texts["sizes"][_size], true)
 
 

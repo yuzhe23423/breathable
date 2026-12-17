@@ -4,6 +4,10 @@ shader_type spatial;
 // faces inside a growing patch around a greening machine (`patches`: x, z, radius) turn green too.
 // Frosted cap faces carry 1 - frost in the vertex alpha: as `cap_thaw` rises 0..1 their frost thins
 // face by face to `thaw_color`, and moss takes them more slowly (`cap_moss_scale`).
+// On the spherical Mars (`on_planet`, ADR-0002) the ground is planet tiles: UV2 carries the site's local (x, z) in
+// place of the world's, up is away from the planet's centre, and UV.y is the site's blend weight, which fades every
+// terraform effect out where the site's ground fades into the real ground. Tiles there geomorph between levels
+// (planet_morph.gdshaderinc).
 
 uniform float moss : hint_range(0.0, 1.0) = 0.0;
 uniform float moss_strength : hint_range(0.0, 1.0) = 0.85;
@@ -26,11 +30,15 @@ uniform float detail_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float detail_scale = 1.0;
 uniform float detail_far = 40.0;
 
+uniform bool on_planet = false;
+
 varying flat float v_patch;
 varying flat vec2 v_cell;
 varying float v_up;
 varying float v_hollow;
-varying vec3 v_world;
+varying float v_site;
+
+#include "res://src/planet/planet_morph.gdshaderinc"
 
 // Same transfer curve StandardMaterial3D.vertex_color_is_srgb applies.
 vec3 srgb_to_linear(vec3 c) {
@@ -51,22 +59,26 @@ float value_noise(vec2 p) {
 }
 
 void vertex() {
-	vec2 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	if (on_planet) {
+		morph_tile(VERTEX, NORMAL, COLOR, CUSTOM0, CUSTOM1, CUSTOM2);
+	}
+	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec2 p = on_planet ? UV2 : world.xz;
 	v_patch = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 	v_cell = p;
-	v_up = NORMAL.y;
+	v_up = on_planet ? dot(normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz), normalize(world)) : NORMAL.y;
 	v_hollow = UV.x;
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_site = on_planet ? UV.y : 1.0;
 }
 
 void fragment() {
 	vec3 base = srgb_to_linear(COLOR.rgb);
 	float near = 1.0 - smoothstep(detail_far * 0.5, detail_far, length(VERTEX));
-	float grain = 0.65 * value_noise(v_world.xz * detail_scale) + 0.35 * value_noise(v_world.xz * detail_scale * 3.1 + 17.0);
+	float grain = 0.65 * value_noise(v_cell * detail_scale) + 0.35 * value_noise(v_cell * detail_scale * 3.1 + 17.0);
 	base *= 1.0 + detail_amount * clamp((grain - 0.5) * 3.0, -1.0, 1.0) * near;
 	float frost = 1.0 - COLOR.a;
 	float thawed = clamp((cap_thaw - v_patch * 0.6) / 0.4, 0.0, 1.0);
-	base = mix(base, thaw_color, max(frost, v_hollow) * thawed * thaw_strength);
+	base = mix(base, thaw_color, max(frost, v_hollow) * thawed * thaw_strength * v_site);
 	float covered = clamp((moss - v_patch * 0.6) / 0.4, 0.0, 1.0) * mix(1.0, cap_moss_scale, frost);
 	covered = max(covered, v_hollow * clamp((hollow_moss - v_patch * 0.6) / 0.4, 0.0, 1.0));
 	// Per-face position and jitter keep the patch edge ragged and low-poly.
@@ -77,6 +89,6 @@ void fragment() {
 	}
 	float flat_ground = smoothstep(0.55, 0.85, v_up);
 	vec3 green = mix(moss_dark, moss_light, v_patch);
-	ALBEDO = mix(base, green, max(covered * moss_strength, patched * patch_strength) * flat_ground);
+	ALBEDO = mix(base, green, max(covered * moss_strength, patched * patch_strength) * flat_ground * v_site);
 	ROUGHNESS = 1.0;
 }

@@ -8,9 +8,11 @@ extends Node3D
 ## A Sabatier plant on a grid makes one `item` every `seconds_per_unit` × share, scaled by the terraform meter's
 ## `machine_rate_mult`, into its own store of `store_max`; walking within `collect_range` and pressing interact
 ## moves the store into the player's inventory. Its label shows the store, or "NO POWER" at share 0. Near a grid
-## the HUD shows its supply, demand and battery charge, and POWER LOW while its life support is short.
+## the HUD shows its supply, demand and battery charge, and POWER LOW while its life support is short. A plant within
+## `travel.fill_range` of the hopper's pad pours its store into the hopper's tank every frame until the tank is full.
 ##
-## Implements: design/gdd/base-building.md (rules 17-22), design/gdd/expansion.md (Sabatier plant), story 039.
+## Implements: design/gdd/base-building.md (rules 17-22), design/gdd/expansion.md (Sabatier plant), story 039,
+## design/gdd/mars-travel.md (rule 7).
 
 ## Keys the `power` tuning block must hold.
 const KEYS := ["plant_id", "item", "seconds_per_unit", "store_max", "collect_range", "label_height", "label_font_size",
@@ -27,17 +29,22 @@ var plants: Array[Dictionary] = []
 var grids: Array[Dictionary] = []
 ## Charge, in kWh, a newly placed battery bank starts with (0 in play; `--battery` for evidence).
 var battery_start: float = 0.0
+## The `travel` tuning block; while empty no plant fills the hopper's tank.
+var travel: Dictionary = {}
 
 var _cfg: Dictionary
 var _item_label: String
+## The grid's site frame: its solar output follows the sun over the site's centre.
+var frame := SiteFrame.flat()
 var _player: Player
+## Multiplier on solar output at this grid's site (its preset `solar_mult`; 1 at home).
+var solar_mult: float = 1.0
 var _machines: Machines
 var _terraform: Terraform
 var _terrain: Terrain
 var _pod: DropPod
 var _day_night: DayNight
 var _storm: DustStorm
-var _night_fraction: float
 var _day_seconds: float
 var _near: Dictionary = {}
 
@@ -46,7 +53,7 @@ var _near: Dictionary = {}
 ## `day` block (night length and sol length for the solar curve and battery hours).
 func setup(cfg: Dictionary, items: Dictionary, player: Player, terraform: Terraform, terrain: Terrain,
 		pod: DropPod, day_night: DayNight, storm: DustStorm, day_cfg: Dictionary) -> void:
-	_cfg = cfg
+	configure(cfg)
 	_item_label = items[cfg["item"]]["label"]
 	_player = player
 	_machines = player.machines
@@ -55,10 +62,28 @@ func setup(cfg: Dictionary, items: Dictionary, player: Player, terraform: Terraf
 	_pod = pod
 	_day_night = day_night
 	_storm = storm
-	_night_fraction = float(day_cfg["night_fraction"])
 	_day_seconds = float(day_cfg["day_seconds"])
 	_machines.machine_added.connect(_on_machine_added)
 	_machines.machine_removed.connect(_on_machine_removed)
+
+
+## Sets the `power` tuning block alone (`setup` calls it), for catching up plants without a scene.
+func configure(cfg: Dictionary) -> void:
+	_cfg = cfg
+
+
+## Records each plant's power share as the player leaves this grid's site; `catch_up` produces at it.
+func note_departure() -> void:
+	for plant: Dictionary in plants:
+		plant["away_share"] = float(plant["entry"].get("share", 0.0))
+
+
+## Adds what each plant made in `elapsed` seconds away at its departure share, up to `store_max`
+## (design/gdd/mars-travel.md Formulas "Away production").
+func catch_up(elapsed: float) -> void:
+	for plant: Dictionary in plants:
+		plant["store"] = AwaySim.production(int(plant["store"]), int(_cfg["store_max"]), elapsed,
+			float(_cfg["seconds_per_unit"]), float(plant.get("away_share", 0.0)))
 
 
 ## Methalox (or the configured item) waiting in the plant at `index` of `plants`.
@@ -73,9 +98,12 @@ func set_store(index: int, count: int) -> void:
 
 
 ## Output of one solar panel's worth of sun now, 0..1: the sun's height (0 at sunrise, sunset and night, 1 at
-## noon) times the storm's factor for its size, blended in by the storm's strength.
+## noon) times the site's `solar_mult` and the storm's factor for its size, blended in by the storm's strength (no
+## storm factor at a site without storms).
 func sun_factor() -> float:
-	var sun := clampf(DayNight.elevation_signal(_day_night.time_of_day, _night_fraction), 0.0, 1.0)
+	var sun := clampf(_day_night.signal_at(frame.to_world(Vector3.ZERO)), 0.0, 1.0) * solar_mult
+	if _storm == null:
+		return sun
 	var factors: Dictionary = _cfg["storm_factor"]
 	var size := _storm.get_size()
 	if factors.has(size):
@@ -95,8 +123,8 @@ func _on_machine_added(entry: Dictionary) -> void:
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.outline_size = LABEL_OUTLINE
 	label.outline_modulate = PlayerHud.SHADOW
-	label.position = Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + float(_cfg["label_height"]), entry["z"])
 	add_child(label)
+	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + float(_cfg["label_height"]), entry["z"])))
 	var plant := {"entry": entry, "store": 0, "progress": 0.0, "powered": false, "label": label}
 	plants.append(plant)
 	_show(plant)
@@ -130,6 +158,7 @@ func _process(delta: float) -> void:
 				plant["store"] += 1
 			if plant["store"] >= store_max:
 				plant["progress"] = 0.0
+		_fill_hopper(plant)
 		plant["powered"] = powered
 		plant["entry"]["running"] = powered and plant["store"] < store_max
 		plant["entry"]["idle"] = plant["store"] >= store_max
@@ -138,14 +167,26 @@ func _process(delta: float) -> void:
 	_update_hud()
 
 
+# Pours the plant's store into the tank of every hopper whose pad centre is within `travel.fill_range`.
+func _fill_hopper(plant: Dictionary) -> void:
+	if travel.is_empty() or plant["store"] <= 0 or not Hopper.tank_takes(_cfg["item"], travel):
+		return
+	var at := Vector2(plant["entry"]["x"], plant["entry"]["z"])
+	for entry: Dictionary in _machines.list:
+		if entry["id"] == travel["hopper_recipe"] and at.distance_to(Vector2(entry["x"], entry["z"])) <= float(travel["fill_range"]):
+			plant["store"] -= Hopper.pour(entry, int(plant["store"]), travel)
+
+
 ## Builds the node list, groups it into grids, solves each grid for this frame and writes the shares back.
 func _tick(delta: float) -> void:
 	var reach := float(_cfg["link_range"])
 	var sources: Dictionary = _cfg["sources"]
 	var loads: Dictionary = _cfg["loads"]
 	var station_loads: Dictionary = _cfg["station_loads"]
-	var nodes: Array = [{"pos": Vector2.ZERO, "reach": _pod.get_radius() + reach, "kind": GridSolver.Kind.SOURCE}]
-	var refs: Array[Dictionary] = [{"kw": float(_cfg["cell_kw"])}]
+	# A site without a pod keeps the cell's slot (index 0) with no reach and no output.
+	var cell_reach := _pod.get_radius() + reach if _pod != null else 0.0
+	var nodes: Array = [{"pos": Vector2.ZERO, "reach": cell_reach, "kind": GridSolver.Kind.SOURCE}]
+	var refs: Array[Dictionary] = [{"kw": float(_cfg["cell_kw"]) if _pod != null else 0.0}]
 	for entry: Dictionary in _machines.list:
 		var id: String = entry["id"]
 		var at := Vector2(entry["x"], entry["z"])
@@ -238,7 +279,7 @@ func _tick(delta: float) -> void:
 
 ## The gauge shows the first grid with a member whose reach covers the player.
 func _update_hud() -> void:
-	var feet := Vector2(_player.position.x, _player.position.z)
+	var feet := _player.site_feet()
 	var near: Dictionary = {}
 	var best := INF
 	for grid: Dictionary in grids:
@@ -279,7 +320,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _update_prompt() -> void:
 	_near = {}
 	if _player.is_processing_unhandled_input():
-		var feet := Vector2(_player.position.x, _player.position.z)
+		var feet := _player.site_feet()
 		var best := float(_cfg["collect_range"])
 		for plant: Dictionary in plants:
 			var distance := feet.distance_to(Vector2(plant["entry"]["x"], plant["entry"]["z"]))

@@ -1,0 +1,9 @@
+Reviewed-Content-Hash: src/building/hopper.gd c8c276e37f6cb86a917cfa6e28996ec604c9a254
+Reviewed-Content-Hash: src/ui/hopper_screen.gd ad0ef13ee470f1efb2c45ca3abf877f2768ef894
+Reviewed-Content-Hash: src/ui/globe_screen.gd 749ba3593249e2932c43f674f0925742ddb3a44f
+Reviewed-Content-Hash: src/building/placement.gd bc01ef78d0656e706a42fc6721b84b3baf30e266
+Reviewed-Content-Hash: src/building/machine_models.gd 87936fcd81fb3bc500cae1f4709670abe660cb39
+Reviewed-Content-Hash: src/ui/item_icons.gd e22129cf4e8ca604c43b52be5aec9acb20708c72
+Reviewed-Content-Hash: src/world/crater.gd 84a8e6b5956d59edf612ffbfc61c33c6c042fa45
+Reviewed-Content-Hash: src/data/tuning.json 487ec96e635e0c094c34d8ced8be020879077541
+Reviewed-Content-Hash: tests/integration/travel/heavy_tank_test.gd cd94f27c9a902c6817308da322e9b86a03ea8112

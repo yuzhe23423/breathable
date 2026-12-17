@@ -40,6 +40,8 @@ var _region: Dictionary
 var _toast: Dictionary
 var _home: Dictionary
 var _terrain: Terrain
+## The site's frame its talus, channels and puddles are placed through (flat until home is wrapped onto the planet).
+var frame := SiteFrame.flat()
 var _player: Player
 var _ground: ShaderMaterial
 var _cap: Vector2
@@ -81,7 +83,7 @@ func setup(cfg: Dictionary, region: Dictionary, toast: Dictionary, home: Diction
 
 
 func _process(_delta: float) -> void:
-	var d := Vector2(_player.global_position.x, _player.global_position.z).distance_to(_cap)
+	var d := _player.site_feet().distance_to(_cap)
 	if not inside and d <= _radius:
 		inside = true
 		_player.toasts.push(_toast["header"], _toast["body"])
@@ -92,7 +94,7 @@ func _process(_delta: float) -> void:
 		_player.needs.region_warmth_mult = 1.0
 	# The home toast needs a walk down the pass after leaving the region: crossing the crater-side
 	# mouth inward by less than a stride. A respawn jumps further, and clears the flag silently.
-	var along := Vector2(_player.global_position.x, _player.global_position.z).dot(_cap.normalized())
+	var along := _player.site_feet().dot(_cap.normalized())
 	if along < _home_line:
 		if _returning and _last_along >= _home_line and _last_along - along < _max_stride:
 			_player.toasts.push(_home["header"], _home["body"])
@@ -111,7 +113,7 @@ func _on_look_applied(percent: float) -> void:
 		if f == _seg_shown[i]:
 			continue
 		_seg_shown[i] = f
-		_channels.set_instance_transform(i, Transform3D(_segments[i].basis * f, _segments[i].origin))
+		_channels.set_instance_transform(i, frame.transform_of(Transform3D(_segments[i].basis * f, _segments[i].origin)))
 
 
 ## Talus blocks heaped along both long sides of every massif.

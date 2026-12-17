@@ -49,6 +49,21 @@ func set_store(index: int, count: int) -> void:
 	_show(producers[index])
 
 
+## Records each producer's power share as the player leaves this site; `catch_up` produces at it.
+func note_departure() -> void:
+	for producer: Dictionary in producers:
+		producer["away_share"] = float(producer["entry"].get("share", 1.0))
+
+
+## Adds what each producer made in `elapsed` seconds away at its departure share, up to its `store_max`
+## (design/gdd/mars-travel.md Formulas "Away production").
+func catch_up(elapsed: float) -> void:
+	for producer: Dictionary in producers:
+		var kind: Dictionary = producer["kind"]
+		producer["store"] = AwaySim.production(int(producer["store"]), int(kind["store_max"]), elapsed,
+			float(kind["seconds_per_unit"]) / Boosts.mult_of(producer["entry"]), float(producer.get("away_share", 1.0)))
+
+
 func _on_machine_added(entry: Dictionary) -> void:
 	if not _kinds.has(entry["id"]):
 		return
@@ -59,8 +74,8 @@ func _on_machine_added(entry: Dictionary) -> void:
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.outline_size = LABEL_OUTLINE
 	label.outline_modulate = PlayerHud.SHADOW
-	label.position = Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + float(kind["label_height"]), entry["z"])
 	add_child(label)
+	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + float(kind["label_height"]), entry["z"])))
 	var producer := {"entry": entry, "kind": kind, "store": 0, "progress": 0.0, "label": label}
 	producers.append(producer)
 	_show(producer)
@@ -86,7 +101,8 @@ func _process(delta: float) -> void:
 		var store_max := int(producer["kind"]["store_max"])
 		var seconds := float(producer["kind"]["seconds_per_unit"])
 		if producer["store"] < store_max:
-			producer["progress"] += delta * _terraform.machine_rate_mult * float(producer["entry"].get("share", 1.0))
+			producer["progress"] += delta * _terraform.machine_rate_mult * float(producer["entry"].get("share", 1.0)) \
+				* Boosts.mult_of(producer["entry"])
 			while producer["progress"] >= seconds and producer["store"] < store_max:
 				producer["progress"] -= seconds
 				producer["store"] += 1
@@ -95,6 +111,11 @@ func _process(delta: float) -> void:
 		producer["entry"]["idle"] = producer["store"] >= store_max
 		_show(producer)
 	_update_prompt()
+
+
+## True while a producer in range with something stored holds the interact key (its collect prompt is up).
+func has_target() -> bool:
+	return not _near.is_empty()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -117,7 +138,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _update_prompt() -> void:
 	_near = {}
 	if _player.is_processing_unhandled_input():
-		var feet := Vector2(_player.position.x, _player.position.z)
+		var feet := _player.site_feet()
 		var best := float(_cfg["collect_range"])
 		for producer: Dictionary in producers:
 			var distance := feet.distance_to(Vector2(producer["entry"]["x"], producer["entry"]["z"]))

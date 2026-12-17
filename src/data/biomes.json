@@ -1,0 +1,15 @@
+{
+  "_doc": "Planet biomes (ADR-0002 decision 9; the five biomes of the user's art and UI pipeline document). Regions are latitude/longitude boxes (degrees, longitude east 0-360), checked in order; the first that contains a point wins, else 'default'.",
+  "default": "dust_plains",
+  "regions": [
+    {"biome": "polar_ice", "name": "north polar cap", "lat_min": 80.0, "lat_max": 90.0, "lon_min": 0.0, "lon_max": 360.0},
+    {"biome": "polar_ice", "name": "south polar cap", "lat_min": -90.0, "lat_max": -80.0, "lon_min": 0.0, "lon_max": 360.0},
+    {"biome": "canyon_systems", "name": "Valles Marineris", "lat_min": -16.0, "lat_max": -1.0, "lon_min": 270.0, "lon_max": 322.0},
+    {"biome": "volcanic_highlands", "name": "Tharsis", "lat_min": -22.0, "lat_max": 40.0, "lon_min": 220.0, "lon_max": 270.0},
+    {"biome": "volcanic_highlands", "name": "Elysium", "lat_min": 15.0, "lat_max": 35.0, "lon_min": 140.0, "lon_max": 155.0},
+    {"biome": "impact_crater_fields", "name": "Hellas", "lat_min": -58.0, "lat_max": -28.0, "lon_min": 45.0, "lon_max": 95.0},
+    {"biome": "impact_crater_fields", "name": "Argyre", "lat_min": -62.0, "lat_max": -38.0, "lon_min": 305.0, "lon_max": 335.0},
+    {"biome": "impact_crater_fields", "name": "Isidis and Jezero", "lat_min": 5.0, "lat_max": 25.0, "lon_min": 70.0, "lon_max": 95.0},
+    {"biome": "impact_crater_fields", "name": "southern highlands", "lat_min": -80.0, "lat_max": -10.0, "lon_min": 0.0, "lon_max": 360.0}
+  ]
+}

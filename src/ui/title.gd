@@ -23,6 +23,9 @@ const BAND := Color(0.05, 0.03, 0.02, 0.55)
 
 ## Set before reloading the crater scene; the crater reads it once and resets it to `LAUNCH`.
 static var next_load: Load = Load.LAUNCH
+## Launch arguments the next crater load reads in place of the command line's (tests that need start-up arguments);
+## the crater reads them once and clears them.
+static var next_args := PackedStringArray()
 
 var _cfg: Dictionary
 var _texts: Dictionary

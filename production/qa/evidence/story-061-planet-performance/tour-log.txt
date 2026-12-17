@@ -1,0 +1,29 @@
+Windowed performance tour, 2026-12-16, dev machine (Intel i7-7700HQ, 4 cores / 8 threads), Godot 4.7.2, 1280x720, vsync off.
+godot --path . --windowed --resolution 1280x720 --disable-vsync res://src/world/crater.tscn -- --planet --evidence --time=0.4 --tour \
+  --room=20,20,4,4 --place=solar:-30:30,battery:-38:30,pole:-20:40,o2gen:-10:50,crate:0:55 --battery=10
+Legs and timings: planet.tour in src/data/tuning.json. tiles_max_ms = most tile bookkeeping in one frame of the leg;
+pop_min_m = nearest level change shown as a jump (99999.0: none).
+
+load before: 20:25  up 2 days,  4:14, 6 users, load averages: 3.81 4.78 5.13
+ 70.3 claude
+ 23.2 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+  4.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.9 claude
+load after: 20:27  up 2 days,  4:15, 6 users, load averages: 5.26 4.97 5.16
+
+TOUR home frames=179 avg_ms=22.31 p99_ms=28.07 max_ms=28.12 tiles_max_ms=4.29 pop_min_m=99999.0
+TOUR home_walk frames=818 avg_ms=14.68 p99_ms=21.80 max_ms=23.80 tiles_max_ms=8.85 pop_min_m=99999.0
+TOUR polar frames=342 avg_ms=11.68 p99_ms=18.58 max_ms=20.08 tiles_max_ms=8.56 pop_min_m=99999.0
+TOUR olympus frames=315 avg_ms=12.70 p99_ms=18.51 max_ms=20.75 tiles_max_ms=1.67 pop_min_m=99999.0
+TOUR valles frames=379 avg_ms=10.52 p99_ms=16.43 max_ms=18.53 tiles_max_ms=1.91 pop_min_m=99999.0
+TOUR jezero frames=254 avg_ms=15.75 p99_ms=25.65 max_ms=27.94 tiles_max_ms=9.56 pop_min_m=99999.0
+TOUR open_planet frames=372 avg_ms=10.75 p99_ms=18.26 max_ms=21.67 tiles_max_ms=9.58 pop_min_m=99999.0
+TOUR up_9km frames=687 avg_ms=5.82 p99_ms=11.68 max_ms=12.30 tiles_max_ms=0.25 pop_min_m=99999.0
+TOUR hop_300m frames=1164 avg_ms=10.30 p99_ms=18.20 max_ms=21.54 tiles_max_ms=3.96 pop_min_m=99999.0
+TOUR_DONE
+
+Whole tour: 11.52 ms average over 4510 frames.
+Exit printed no leak lines (no "leaked" in the run's output).
+
+An earlier run the same evening, with other programs using about 3 cores (load average 6-14), averaged 17.35 ms
+and reached 6.95 ms of bookkeeping in the hop; the flat game at home measured 18.2 ms then.

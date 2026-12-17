@@ -1,0 +1,11 @@
+Reviewed-Content-Hash: src/travel/site_manager.gd c539f6aae187c1322ed2209730470aab4026f4f8
+Reviewed-Content-Hash: src/travel/site_world.gd 5ea797f261f6196d85e9a379575ee2bf6f6da3de
+Reviewed-Content-Hash: src/player/respawn.gd a94d2950994f36906b284af7ac34812ac4b93278
+Reviewed-Content-Hash: src/world/crater.gd e3f37d5a6ca8a841818a57c2fd1321124e1011b9
+Reviewed-Content-Hash: src/building/placement.gd 3c5fba0fd9d7fd3cc37ff9b722daf96439d94cfe
+Reviewed-Content-Hash: src/player/player.gd c972da3f6a41dda1befed2a3b0a7ab6130a98051
+Reviewed-Content-Hash: src/world/deposit_respawn.gd c0d2e823211e0a0a508a29b2a23a90685795ec8e
+Reviewed-Content-Hash: src/ui/map_screen.gd d64696c5809dd6e7a41ec2d7cfed34a99add46ed
+Reviewed-Content-Hash: src/world/resource_node.gd 5c66c43831a079f6826effe1bb7372202051ae70
+Reviewed-Content-Hash: src/data/tuning.json 022479dfe17031b95871e0e7495be44a85e65f98
+Reviewed-Content-Hash: tests/integration/planet/sites_by_distance_test.gd 65d0a71d64acca816002ddc5f1cfcbeca7052e19

@@ -1,11 +1,13 @@
 class_name Terraform
 extends Node
-## The terraform meter: the single source of truth for 0-100 progress. Every running placed machine adds
-## its own per-second rate, shrunk as the meter nears 100. It owns the stage (0-3), announces
+## The terraform meter: the single source of truth for the planet's 0-100 progress. Every running placed machine
+## at every site adds its own per-second rate (the current site's live, scaled by its storm; each away site's at the
+## shares it was left with), shrunk as the meter nears 100. It owns the stage (0-3), announces
 ## stages, every milestone step and completion, pushes the world look when the percent has moved,
 ## and is the only writer of the HUD's terraform fields.
 ##
-## Implements: design/game-brief.md (Features item 5, Look and references), story 005.
+## Implements: design/game-brief.md (Features item 5, Look and references), story 005;
+## design/gdd/mars-travel.md (rules 14 and 16), story 046.
 
 ## Emitted when the stage index (0-3) changes.
 signal stage_changed(stage: int)
@@ -30,6 +32,8 @@ var machine_rate_mult: float = 1.0
 
 var _cfg: Dictionary
 var _machines: Machines
+var _away: Array[Machines] = []
+var _offset: float = 0.0
 var _hud: PlayerHud
 var _look: WorldLook
 var _thresholds: Array
@@ -52,6 +56,20 @@ func setup(cfg: Dictionary, machines: Machines, hud: PlayerHud, look: WorldLook)
 
 
 ## Display name of stage `index`.
+## Applies the planet % to site `look` from now on (`SiteManager.site_changed`), at once, moved by the site's
+## `temperature_offset` (`AwaySim.effective_percent`).
+func set_look(look: WorldLook, temperature_offset: float = 0.0) -> void:
+	_look = look
+	_offset = temperature_offset
+	_publish(true)
+
+
+## Counts `current` (the site in the tree) live and the machines of every site in `away` at their frozen state.
+func set_machines(current: Machines, away: Array[Machines]) -> void:
+	_machines = current
+	_away = away
+
+
 func stage_name(index: int) -> String:
 	return _cfg["stage_names"][index]
 
@@ -73,9 +91,12 @@ func _process(delta: float) -> void:
 	var gain := 0.0
 	for entry: Dictionary in _machines.list:
 		if entry.get("running", true):
-			gain += float(rates[entry["id"]]) * float(entry.get("share", 1.0))
-	if gain > 0.0:
-		_set_percent(percent + gain * scale * machine_rate_mult * delta, true)
+			gain += float(rates[entry["id"]]) * float(entry.get("share", 1.0)) * Boosts.mult_of(entry)
+	var away := 0.0
+	for machines: Machines in _away:
+		away += AwaySim.terraform_gain(AwaySim.machine_rates(machines.list, rates), 1.0)
+	if gain > 0.0 or away > 0.0:
+		_set_percent(percent + gain * scale * machine_rate_mult * delta + away * scale * delta, true)
 
 
 func _set_percent(value: float, announce: bool) -> void:
@@ -107,5 +128,5 @@ func _publish(force: bool) -> void:
 	_hud.terraform_stage_name = stage_name(stage)
 	if force:
 		_applied = percent
-		_look.apply(percent)
+		_look.apply(AwaySim.effective_percent(percent, _offset))
 		look_applied.emit(percent)

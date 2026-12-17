@@ -79,9 +79,9 @@ func _find_spot(area: Dictionary) -> Vector2:
 func _is_free(type: String, spot: Vector2) -> bool:
 	if _pod.contains(spot):
 		return false
-	for node in get_tree().get_nodes_in_group(&"deposits"):
+	for node in SiteWorld.group_in(SiteWorld.of(self), self, &"deposits"):
 		var other := node as Deposit
-		if Vector2(other.global_position.x, other.global_position.z).distance_to(spot) < float(_cfg["min_spacing"]):
+		if SiteFrame.feet_of(other).distance_to(spot) < float(_cfg["min_spacing"]):
 			return false
 	if machines == null:
 		return true

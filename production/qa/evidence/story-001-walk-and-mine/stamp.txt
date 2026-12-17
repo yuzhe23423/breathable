@@ -1,0 +1,11 @@
+Reviewed-Content-Hash: project.godot 813aeb25f2c53c32746268970827e2de6a3c0712
+Reviewed-Content-Hash: src/data/tuning.json bd82dc86da4eec825ddd017ae10aaeffa2437421
+Reviewed-Content-Hash: src/world/crater.tscn 1ac4a73d11e71b828fc7379f5fcbbf1b3ee63a8d
+Reviewed-Content-Hash: src/world/crater.gd 3ec6ce6be521fcec5dce5d0b0da666b6f0afd927
+Reviewed-Content-Hash: src/world/terrain.gd 946bf0296a90eb6e5d3bcb3c9faa026586743c2f
+Reviewed-Content-Hash: src/world/habitat.gd 8f0d171fb1d332a0c494241909345eba157243aa
+Reviewed-Content-Hash: src/world/deposit.gd a1aec5e8ff38033c8f97cceb3d6d741e99b2f1eb
+Reviewed-Content-Hash: src/world/flat_mesh.gd 08c4ecd6514ab0d5eec694d5abc4c9d8c6d424a5
+Reviewed-Content-Hash: src/player/player.tscn 634f957089ca650f1a5ad1431eb2be32b3bb2690
+Reviewed-Content-Hash: src/player/player.gd 34b1980f2d47d59f266a233ac0f8b2f7747a9d76
+Reviewed-Content-Hash: src/player/player_hud.gd 19f37863536f91cca981bfabea5902856b57c924

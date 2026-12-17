@@ -1,0 +1,8 @@
+Captured 2026-12-16, windowed 1280x720 (`--write-movie`, last frame), from a snapshot of the working tree whose file
+hashes are in stamp.txt. Flat = today's game, planet = `--planet`. Each pair shares one start.
+01 pod      --time=0.4 --start=0,28,0,-4
+02 pits     --time=0.4 --start=-10,60,60,-12
+03 cells    --time=0.4 --start=60,60,90,-25
+04 erebus   --time=0.4 --start=0,-110,0,-3
+05 phlegra  --time=0.4 --start=-110,0,90,-3
+06 above    flat: --time=0.4 --start=0,0,0,-89 --fall=700 (one frame in, falling); planet: --planet_at=47,176,0,-89,700

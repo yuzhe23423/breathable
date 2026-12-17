@@ -1,0 +1,8 @@
+Headless run, 2026-12-16: godot --headless --path . -s <scratch>/sites_log.gd (crater on the planet; the player moved to home, the polar site, then Jezero, half a second apart). Each line lists the current site and which sites process.
+SITES t=0.5s current=arcadia  arcadia=RUNNING  polar=idle  olympus=idle  valles=idle  jezero=idle
+MOVE player to arcadia (47.0 N, 176.0 E)
+SITES t=1.0s current=arcadia  arcadia=RUNNING  polar=idle  olympus=idle  valles=idle  jezero=idle
+MOVE player to polar (86.0 N, 0.0 E)
+SITES t=1.5s current=polar  arcadia=idle  polar=RUNNING  olympus=idle  valles=idle  jezero=idle
+MOVE player to jezero (18.4 N, 77.5 E)
+SITES t=2.0s current=jezero  arcadia=idle  polar=idle  olympus=idle  valles=idle  jezero=RUNNING

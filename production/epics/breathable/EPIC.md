@@ -58,3 +58,24 @@ The Godot version is written fresh from the brief; nothing is ported from `proto
 | 038 | Drop pod start | Integration | Complete | N/A |
 | 039 | Power grid | Integration | Complete | N/A |
 | 040 | Map | UI | Complete | N/A |
+| 041 | Launch pad and hopper | Integration | In Progress | N/A |
+| 042 | Hopper tank and cargo hold | UI | In Progress | N/A |
+| 043 | Site catalogue and hop fuel | Logic | In Progress | N/A |
+| 044 | Site switching | Integration | In Progress | ADR-0001 |
+| 045 | Globe screen and flight | UI | In Progress | N/A |
+| 046 | Planet-wide terraform and sites while away | Logic | In Progress | ADR-0001 |
+| 047 | Polar cap and Olympus sites | Visual/Feel | In Progress | ADR-0001 |
+| 048 | Valles and Jezero sites | Visual/Feel | In Progress | ADR-0001 |
+| 049 | Earlier units' wrecks | Integration | In Progress | N/A |
+| 050 | Cross-site materials | Logic | In Progress | N/A |
+| 051 | Heavy tank and atmosphere factory | Integration | In Progress | N/A |
+| 052 | Planet frame and ground data | Logic | Ready | ADR-0002 |
+| 053 | Planet tiles and the player on the sphere | Integration | Ready | ADR-0002 |
+| 054 | Home on the sphere | Integration | Ready | ADR-0002 |
+| 055 | Building on the curve | Integration | Ready | ADR-0002 |
+| 056 | Machines, storage, power and effects on the curve | Integration | Ready | ADR-0002 |
+| 057 | The four far sites on the sphere | Visual/Feel | Ready | ADR-0002 |
+| 058 | One sun, axial tilt and local time | Integration | Ready | ADR-0002 |
+| 059 | Sites run by distance | Integration | Ready | ADR-0002 |
+| 060 | Planet map, biome readout and the hopper in one world | UI | Ready | ADR-0002 |
+| 061 | Planet performance pass | Integration | Ready | ADR-0002 |

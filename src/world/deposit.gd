@@ -13,7 +13,7 @@ const MIN_SCALE := 0.55
 const PUNCH_SCALE := 1.15
 const PUNCH_TIME := 0.15
 
-## Deposit kind: "ice", "iron", "rock", "sulfur" or "deep_ice".
+## Deposit kind: a `deposits.types` key, such as "ice", "rock", "dry_ice" or "basalt".
 var type: String
 ## Units still inside.
 var units: int
@@ -26,6 +26,10 @@ var color: Color
 ## Second colour of the model: frost base (ice), ore veins (iron), dark strata (rock), host rock
 ## (sulfur) or dust crust (glacier ice).
 var accent: Color
+## Material one stroke gives (`deposits.types.<type>.yield.item`; the deposit type itself without a yield).
+var yield_item: String
+## Units of `yield_item` one stroke gives (`yield.units`, else 1).
+var yield_units: int = 1
 
 var _max_units: int
 var _center_height: float
@@ -43,6 +47,9 @@ func setup(deposit_type: String, cfg: Dictionary, visual_rng: RandomNumberGenera
 	_center_height = cfg["height"]
 	color = Color(cfg["color"])
 	accent = Color(cfg["accent"])
+	var gives := yield_of(type, cfg)
+	yield_item = gives["item"]
+	yield_units = gives["units"]
 	add_to_group(&"deposits")
 	add_child(_body)
 	match type:
@@ -62,12 +69,29 @@ func setup(deposit_type: String, cfg: Dictionary, visual_rng: RandomNumberGenera
 			_build_anorthosite(visual_rng)
 		"perchlorate":
 			_build_salt(visual_rng)
+		"dry_ice":
+			_build_dry_ice(visual_rng)
+		"basalt":
+			_build_basalt(visual_rng)
+		"hematite":
+			_build_hematite(visual_rng)
+		"sulfate":
+			_build_sulfate(visual_rng)
+		"clay":
+			_build_clay(visual_rng)
 	rotation.y = visual_rng.randf() * TAU
+
+
+## What one hit on a deposit of type `deposit_type` (its `deposits.types` entry `cfg`) gives: {item, units}, from
+## the entry's `yield` block, else one of the deposit's own material.
+static func yield_of(deposit_type: String, cfg: Dictionary) -> Dictionary:
+	var gives: Dictionary = cfg.get("yield", {})
+	return {"item": str(gives.get("item", deposit_type)), "units": int(gives.get("units", 1))}
 
 
 ## World-space point the mining ray aims at.
 func center() -> Vector3:
-	return global_position + Vector3.UP * _center_height
+	return global_position + global_basis.y * _center_height
 
 
 ## Distance along the ray (origin, unit direction) to this deposit, or -1.0 on a miss.
@@ -333,3 +357,64 @@ func _build_salt(rng: RandomNumberGenerator) -> void:
 		_add_mesh(cube, color.lerp(Color.WHITE, rng.randf_range(0.0, 0.6)), 0.2,
 			Vector3(cos(turn), 0.0, sin(turn)) * rng.randf_range(0.0, 0.6) + Vector3.UP * 0.15,
 			Vector3(rng.randf(), rng.randf() * TAU, rng.randf()), 0.4)
+
+
+## Pale white-blue slabs of CO2 frost, tilted and stacked, each with a brighter rime on top.
+func _build_dry_ice(rng: RandomNumberGenerator) -> void:
+	for i in 4:
+		var angle := i * TAU / 4.0 + rng.randf() * 0.8
+		var width := 0.6 if i == 0 else rng.randf_range(0.32, 0.46)
+		var thick := rng.randf_range(0.16, 0.28)
+		var lift := thick * 0.5 + (0.2 if i == 0 else 0.0)
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * (0.0 if i == 0 else rng.randf_range(0.4, 0.62)) + Vector3.UP * lift
+		var tilt := Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))
+		var slab := BoxMesh.new()
+		slab.size = Vector3(width * 1.6, thick, width * 1.1)
+		_add_mesh(_jagged(slab, rng, 0.04), color.lerp(accent, rng.randf_range(0.0, 0.4)), 0.12, at, tilt, 0.25)
+		var rime := BoxMesh.new()
+		rime.size = Vector3(width * 1.45, 0.03, width * 0.95)
+		_add_mesh(rime, accent, 0.3, _on_part(at, tilt, Vector3.UP * thick * 0.5), tilt, 0.15)
+
+
+## A cluster of dark six-sided basalt columns of uneven height with paler weathered tops.
+func _build_basalt(rng: RandomNumberGenerator) -> void:
+	for i in 7:
+		var off := Vector2.ZERO if i == 0 else Vector2.from_angle(i * TAU / 6.0 + PI / 6.0) * 0.34
+		var height := rng.randf_range(0.5, 1.1) * (1.3 if i == 0 else 1.0)
+		var lean := Vector3(rng.randf_range(-0.06, 0.06), 0.0, rng.randf_range(-0.06, 0.06))
+		_add_mesh(_slab(0.19, 0.19, height, 6), color.lightened(rng.randf_range(0.0, 0.1)), 0.0,
+			Vector3(off.x, height * 0.5, off.y), lean, 0.85)
+		_add_mesh(_slab(0.18, 0.18, 0.03, 6), accent, 0.0, _on_part(Vector3(off.x, height * 0.5, off.y), lean,
+			Vector3.UP * height * 0.5), lean, 0.6)
+
+
+## A low dark mound studded with clusters of small grey-red hematite spherules.
+func _build_hematite(rng: RandomNumberGenerator) -> void:
+	var mound := _add_mesh(_jagged(_ball(0.8, 8, 4), rng, 0.08), color.darkened(0.45), 0.0, Vector3.ZERO, Vector3.ZERO, 0.95)
+	mound.scale = Vector3(1.0, 0.4, 1.0)
+	for i in 22:
+		var turn := rng.randf() * TAU
+		var out := sqrt(rng.randf()) * 0.85
+		var top := 0.32 * sqrt(maxf(1.0 - out * out / 0.64, 0.0))
+		_add_mesh(_ball(rng.randf_range(0.08, 0.15), 6, 3), color.lerp(accent, rng.randf_range(0.0, 0.6)), 0.05,
+			Vector3(cos(turn) * out, top + 0.04, sin(turn) * out), Vector3.ZERO, 0.35)
+
+
+## A tilted outcrop of thin pale yellow-white sulfate layers, each a little smaller than the one below.
+func _build_sulfate(rng: RandomNumberGenerator) -> void:
+	var tilt := Vector3(rng.randf_range(0.2, 0.35), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))
+	for i in 6:
+		var slab := BoxMesh.new()
+		slab.size = Vector3(rng.randf_range(1.5, 1.7) - i * 0.14, 0.14, rng.randf_range(0.9, 1.0) - i * 0.08)
+		_add_mesh(_jagged(slab, rng, 0.03), color if i % 2 == 0 else accent, 0.06,
+			_on_part(Vector3.ZERO, tilt, Vector3.UP * (0.07 + i * 0.15)), tilt, 0.8)
+
+
+## Smooth, rounded pale grey-green clay mounds, one large and two small.
+func _build_clay(rng: RandomNumberGenerator) -> void:
+	for i in 3:
+		var size := 0.8 if i == 0 else rng.randf_range(0.42, 0.55)
+		var angle := i * TAU / 3.0 + rng.randf() * 0.6
+		var at := Vector3(cos(angle), 0.0, sin(angle)) * (0.0 if i == 0 else rng.randf_range(0.6, 0.8))
+		var lump := _add_mesh(_ball(size, 16, 8), color.lerp(accent, rng.randf_range(0.0, 0.4)), 0.0, at, Vector3.ZERO, 0.95)
+		lump.scale = Vector3(1.25, 0.5, 1.0)

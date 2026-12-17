@@ -5,7 +5,7 @@
 [ext_resource type="Script" path="res://src/player/visor_frame.gd" id="3_visor"]
 [ext_resource type="Script" path="res://src/ui/build_menu.gd" id="4_menu"]
 
-[node name="Player" type="Node3D"]
+[node name="Player" type="CharacterBody3D"]
 script = ExtResource("1_player")
 
 [node name="Head" type="Node3D" parent="."]

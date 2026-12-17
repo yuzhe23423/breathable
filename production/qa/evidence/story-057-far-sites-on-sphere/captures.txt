@@ -1,0 +1,8 @@
+Captured 2026-12-16 from the snapshot hashed in stamp.txt; windowed 1280x720, `--evidence`, last frame.
+flat day    --time=0.45 --travel=<site>                        (300 frames)
+flat night  --time=0.05 --travel=<site>                        (300 frames)
+planet day  --planet --time=<day> --travel=<site>              (600 frames)
+planet night --planet --time=<night> --travel=<site>           (600 frames)
+planet above --planet --time=<day> --travel=<site> --hover=700 (600 frames)
+<day>/<night>: polar 0.939/0.539, olympus 0.309/0.909, valles 0.133/0.733, jezero 0.724/0.324 (home's clock that puts the
+site's local time near noon / 02:30).

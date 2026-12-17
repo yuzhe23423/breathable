@@ -78,7 +78,8 @@ func get_radius() -> float:
 
 ## True when the ground position `p` (x, z) is inside the capsule.
 func contains(p: Vector2) -> bool:
-	return p.distance_to(Vector2(global_position.x, global_position.z)) < _radius
+	var at := SiteFrame.local_position(self)
+	return p.distance_to(Vector2(at.x, at.z)) < _radius
 
 
 ## World position of the base of the REFUEL fuel port's wall.
@@ -115,7 +116,8 @@ func show_fabricator() -> void:
 ## Keeps a body (xz position `p`, previous position `prev`) out of the shell; the hatch on the +z side is
 ## open. Returns the corrected position.
 func resolve(p: Vector2, prev: Vector2, body_radius: float) -> Vector2:
-	var centre := Vector2(global_position.x, global_position.z)
+	var at := SiteFrame.local_position(self)
+	var centre := Vector2(at.x, at.z)
 	var local := p - centre
 	if absf(local.length() - _radius) >= body_radius or local.length() < 0.0001:
 		return p

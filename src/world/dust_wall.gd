@@ -13,6 +13,8 @@ extends Node3D
 const KEYS: Array[String] = ["layers", "radius", "height", "base_y", "arc_deg", "segments", "jitter", "alpha", "top_alpha",
 	"color", "night_color"]
 
+## The site's frame the wall's points are bent onto (set before `setup`).
+var frame := SiteFrame.flat()
 var _day_color: Color
 var _night_color: Color
 var _material := StandardMaterial3D.new()
@@ -55,7 +57,7 @@ func setup(cfg: Dictionary, wind_deg: float, visual_rng: RandomNumberGenerator) 
 				colors.append(Color(1.0, 1.0, 1.0, layer_alpha * (float(cfg["top_alpha"]) if top else 1.0)))
 			for k: int in [0, 1, 2, 1, 3, 2]:
 				tool.set_color(colors[k])
-				tool.add_vertex(corners[k])
+				tool.add_vertex(frame.to_world(corners[k]))
 	_mesh_instance(tool.commit())
 	visible = false
 

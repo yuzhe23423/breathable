@@ -39,6 +39,10 @@ var list: Array[Dictionary] = []
 ## Cell size in metres.
 var grid: float = 3.0
 
+## The site's frame the pieces are placed through. Pieces of one connected structure share the frame of the first
+## piece placed (its `anchor`), so they meet exactly and the structure is rigid (ADR-0002 decision 5).
+var frame := SiteFrame.flat()
+
 var _cfg: Dictionary
 var _terrain: Terrain
 var _watch: Node3D
@@ -169,15 +173,47 @@ func add(spot: Dictionary) -> Dictionary:
 		if not _cells.has(entry["cell"]):
 			_cells[entry["cell"]] = {}
 		_cells[entry["cell"]][ROLES[entry["id"]]] = entry
+	entry["anchor"] = anchor_for(entry)
 	var model := MachineModels.build(entry["id"])
-	model.scale = model_scale(entry["id"])
-	model.position = Vector3(entry["x"], entry["y"], entry["z"])
-	model.rotation.y = yaw_of(entry)
 	add_child(model)
+	frame.place_rigid(model, local_transform(entry), entry["anchor"])
 	entry["node"] = model
 	_recompute()
 	piece_added.emit(entry)
 	return entry
+
+
+## The local transform of piece `entry`'s model: at its spot, turned by its yaw, scaled to the grid.
+func local_transform(entry: Dictionary) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, yaw_of(entry)) * Basis.from_scale(model_scale(entry["id"])),
+		Vector3(entry["x"], entry["y"], entry["z"]))
+
+
+## Re-places every piece's model through `frame` (after the frame changes).
+func replace_models() -> void:
+	for entry in list:
+		if is_instance_valid(entry.get("node")):
+			frame.place_rigid(entry["node"], local_transform(entry), entry["anchor"])
+
+
+## The anchor of the structure `entry` joins: that of a piece it touches (in its cell, on its cell's edges, or the
+## foundation across an edge), else its own spot, starting a new structure.
+func anchor_for(entry: Dictionary) -> Vector3:
+	var cells: Array[Vector2i] = []
+	if entry["edge"] != "":
+		cells = Rooms.edge_cells(entry["edge"])
+	else:
+		cells = [entry["cell"]]
+		for pair: Array in Rooms.cell_edges(entry["cell"]):
+			cells.append(pair[1])
+	for other in list:
+		if is_same(other, entry) or not other.has("anchor"):
+			continue
+		var touches: bool = cells.has(other["cell"]) if other["edge"] == "" \
+			else Rooms.edge_cells(other["edge"]).any(func(c: Vector2i) -> bool: return cells.has(c))
+		if touches:
+			return other["anchor"]
+	return Vector3(entry["x"], entry["y"], entry["z"])
 
 
 ## Takes `entry` out, frees its model and recomputes the rooms.
@@ -398,13 +434,14 @@ func _try(id: String, at: Vector3, turns: int) -> Array[String]:
 func _process(delta: float) -> void:
 	if _watch == null:
 		return
-	var near := Vector2(_watch.global_position.x, _watch.global_position.z)
+	var watched: Vector3 = (_watch as Player).site_position() if _watch is Player else _watch.global_position
+	var near := Vector2(watched.x, watched.z)
 	for key: String in _edges:
 		var entry: Dictionary = _edges[key]
 		if ROLES[entry["id"]] != "airlock":
 			continue
 		var close := near.distance_to(Vector2(entry["x"], entry["z"])) <= float(_cfg["door_range"]) \
-			and absf(_watch.global_position.y - float(entry["y"])) < float(_cfg["wall_height"])
+			and absf(watched.y - float(entry["y"])) < float(_cfg["wall_height"])
 		entry["open"] = move_toward(float(entry["open"]), 1.0 if close else 0.0, float(_cfg["door_speed"]) * delta)
 		for child: Node in entry["node"].get_children():
 			if child.has_meta(MachineModels.DOOR_META):

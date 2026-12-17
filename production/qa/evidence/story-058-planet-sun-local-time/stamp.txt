@@ -1,0 +1,6 @@
+Reviewed-Content-Hash: src/planet/planet_sun.gd 72f0e88a7f9cec9e92f3f69d7170f36430017bab
+Reviewed-Content-Hash: src/world/day_night.gd c94a486df5551f51487e85ab9038d10e2c8e03e7
+Reviewed-Content-Hash: src/building/power_grid.gd 44535ca4792175ac4c42fd49ed29f34c42573f99
+Reviewed-Content-Hash: src/planet/planet_view.gd bd902819008c783b291ec69a6e9dcdfa8daba558
+Reviewed-Content-Hash: src/world/crater.gd c350866d2aa091da67e4e6a7971c643b86167ceb
+Reviewed-Content-Hash: src/data/tuning.json 022479dfe17031b95871e0e7495be44a85e65f98

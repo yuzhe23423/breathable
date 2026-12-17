@@ -1,0 +1,8 @@
+Captured 2026-12-16, windowed 1280x720, planet on, `--evidence`, last of 600 frames, from the working tree hashed in
+stamp.txt (crater.gd was edited after these captures only in the `--map_walk` debug aid).
+01 solar panel, battery, pole, O2 generator and crate at home, seen from 12 m up:
+   --planet --time=0.45 --place=solar:120:100,battery:112:100,pole:130:96,o2gen:140:92,crate:146:100 --battery=10 --view=128,130,12,0,-30
+02 the same base in a dust storm: the same args plus --storm
+An earlier capture of these shots showed no machines: `--place` machines made before the planet started were wrapped
+onto the sphere twice and stood 5.8 km away. Fixed in `_wrap_home` (crater.gd), with a regression test in
+tests/integration/planet/machines_on_curve_test.gd.

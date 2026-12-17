@@ -22,8 +22,8 @@ const LINE_HEIGHT := 18.0
 const STEEL := Color("a3adb8")
 const TAN := Color("c4a46a")
 const BADGE := Color(0.05, 0.03, 0.02, 0.78)
-## Tier badge text colours, T0 to T3.
-const TIER_COLORS: Array[Color] = [Color("c9beb2"), Color("8fd16a"), Color("6fc8ff"), Color("ffa24a")]
+## Tier badge text colours, T0 to T4.
+const TIER_COLORS: Array[Color] = [Color("c9beb2"), Color("8fd16a"), Color("6fc8ff"), Color("ffa24a"), Color("ff6ad5")]
 
 ## Milliseconds spent on the main thread reading renders back, summed over every frame.
 var render_msec: float = 0.0
@@ -152,7 +152,7 @@ static func draw_badge(canvas: CanvasItem, font: Font, rect: Rect2, text: String
 		font_size, color)
 
 
-## Draws item `id`'s tier badge ("T0" to "T3", its `tier` in the material table) at the top-left corner of
+## Draws item `id`'s tier badge ("T0" to "T4", its `tier` in the material table) at the top-left corner of
 ## `rect`; draws nothing for ids without a tier (machines, equipment).
 func draw_tier(canvas: CanvasItem, id: String, rect: Rect2) -> void:
 	if not _types.has(id) or not _types[id].has("tier"):
@@ -347,6 +347,37 @@ func _build(id: String) -> Node3D:
 			_part(root, _cyl(0.16, 0.48, 0.75), _colors[id], Vector3(0.0, 0.38, 0.0))
 			_part(root, _cyl(0.2, 0.2, 0.25), MachineModels.ORANGE, Vector3(0.0, 0.88, 0.0))
 			_part(root, _cyl(0.49, 0.49, 0.05), MachineModels.DARK, Vector3(0.0, 0.02, 0.0))
+		"basalt_fibre":
+			_part(root, _cyl(0.46, 0.46, 0.08), MachineModels.GREY, Vector3(0.0, 0.04, 0.0))
+			_part(root, _cyl(0.38, 0.38, 0.5), _colors[id], Vector3(0.0, 0.33, 0.0))
+			for y: float in [0.18, 0.33, 0.48]:
+				_part(root, _cyl(0.39, 0.39, 0.03), _colors[id].lightened(0.35), Vector3(0.0, y, 0.0))
+			_part(root, _cyl(0.46, 0.46, 0.08), MachineModels.GREY, Vector3(0.0, 0.62, 0.0))
+			_part(root, _cyl(0.03, 0.03, 0.7), _colors[id].lightened(0.35), Vector3(0.55, 0.3, 0.1), Vector3(0.0, 0.0, 1.2))
+		"clay_soil":
+			_part(root, _box(Vector3(1.1, 0.3, 0.75)), MachineModels.GREY, Vector3(0.0, 0.15, 0.0))
+			_part(root, _box(Vector3(1.0, 0.08, 0.65)), _colors[id], Vector3(0.0, 0.32, 0.0))
+			for at: Vector3 in [Vector3(-0.25, 0.38, -0.1), Vector3(0.1, 0.4, 0.12), Vector3(0.32, 0.37, -0.15)]:
+				_part(root, _ball(0.16), _colors[id].darkened(0.12), at)
+		"fertiliser":
+			_part(root, _box(Vector3(0.8, 0.9, 0.45)), _colors[id], Vector3(0.0, 0.45, 0.0), Vector3(0.0, 0.2, 0.0))
+			_part(root, _box(Vector3(0.82, 0.24, 0.47)), Color("5ea84a"), Vector3(0.0, 0.48, 0.0), Vector3(0.0, 0.2, 0.0))
+			_part(root, _box(Vector3(0.6, 0.1, 0.3)), _colors[id].darkened(0.15), Vector3(0.0, 0.95, 0.0), Vector3(0.0, 0.2, 0.0))
+		"heavy_tank":
+			_part(root, _cyl(0.4, 0.4, 1.2), _colors[id], Vector3(0.0, 0.42, 0.0), Vector3(0.0, 0.0, PI / 2.0))
+			_part(root, _ball(0.4), _colors[id], Vector3(0.6, 0.42, 0.0))
+			_part(root, _ball(0.4), _colors[id], Vector3(-0.6, 0.42, 0.0))
+			for x: float in [-0.36, -0.12, 0.12, 0.36]:
+				_part(root, _cyl(0.42, 0.42, 0.1), _colors["basalt_fibre"], Vector3(x, 0.42, 0.0), Vector3(0.0, 0.0, PI / 2.0))
+			_part(root, _cyl(0.09, 0.09, 0.24), MachineModels.ORANGE, Vector3(0.0, 0.9, 0.0))
+		"atmo_core":
+			_part(root, _cyl(0.5, 0.5, 0.12), MachineModels.DARK, Vector3(0.0, 0.06, 0.0))
+			_part(root, _cyl(0.5, 0.5, 0.12), MachineModels.DARK, Vector3(0.0, 1.06, 0.0))
+			for k in 4:
+				var a := k * TAU / 4.0 + PI / 4.0
+				_part(root, _cyl(0.05, 0.05, 1.0), MachineModels.ORANGE, Vector3(cos(a) * 0.42, 0.56, sin(a) * 0.42))
+			_part(root, _cyl(0.24, 0.24, 0.85), _colors[id], Vector3(0.0, 0.56, 0.0), Vector3.ZERO, 1.0)
+			_part(root, _torus(0.26, 0.36), MachineModels.SULFUR, Vector3(0.0, 0.56, 0.0))
 		"boots":
 			for x: float in [-0.25, 0.25]:
 				_part(root, _box(Vector3(0.3, 0.18, 0.62)), MachineModels.DARK, Vector3(x, 0.09, 0.08))

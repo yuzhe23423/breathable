@@ -46,6 +46,16 @@ var _stacks: Array[Dictionary] = []
 
 
 ## Reads the `death` tuning block and adds the signal-lost overlay to the player's HUD layer.
+## False while the player is at a site without the home pod; set on `SiteManager.site_changed`.
+var pod_here: bool = true
+## Called when a unit dies at a site with no pod and no shelter, before it wakes at the home pod (switches home).
+var go_home: Callable
+## On the planet: called with the world point where the last unit fell, makes the site of the nearest wake point at
+## any site current and returns that point (local x, z; Vector2.INF for its pod). Unset on the flat sites.
+var wake_on_planet: Callable
+var _fell_world: Vector3
+
+
 func setup(cfg: Dictionary, player: Player) -> void:
 	_player = player
 	_delay = cfg["signal_lost_seconds"]
@@ -103,13 +113,13 @@ func _process(_delta: float) -> void:
 func drop_stack(at: Vector3, counts: Dictionary) -> void:
 	var node := Cache.new()
 	node.small = true
-	node.position = at
 	get_parent().add_child(node)
+	_player.site_frame.place(node, Transform3D(Basis(), at))
 	_stacks.append({"node": node, "counts": counts.duplicate(), "armed": false})
 
 
 func _within(at: Vector3) -> bool:
-	return Vector2(_player.position.x, _player.position.z).distance_to(Vector2(at.x, at.z)) <= _pickup_radius
+	return _player.site_feet().distance_to(Vector2(at.x, at.z)) <= _pickup_radius
 
 
 ## Moves as much of `counts` into the backpack as fits, leaving the rest in `counts`; returns what was taken.
@@ -127,11 +137,12 @@ func _take(counts: Dictionary) -> Dictionary:
 
 func _die() -> void:
 	is_dead = true
-	_fell_at = Vector2(_player.position.x, _player.position.z)
+	_fell_at = _player.site_feet()
+	_fell_world = _player.global_position
 	_player.set_input_locked(true)
 	var dropped := _player.backpack.take_all()
 	if not dropped.is_empty():
-		drop_cache(_player.position, dropped)
+		drop_cache(_player.site_position(), dropped)
 	_signal_lost.show_for(_delay)
 	unit_died.emit(unit_number)
 	get_tree().create_timer(_delay, false).timeout.connect(_wake)
@@ -139,7 +150,14 @@ func _die() -> void:
 
 func _wake() -> void:
 	unit_number += 1
-	_player.wake(nearest_shelter(_fell_at))
+	var at: Vector2
+	if wake_on_planet.is_valid():
+		at = wake_on_planet.call(_fell_world)
+	else:
+		at = nearest_shelter(_fell_at)
+		if not at.is_finite() and not pod_here and go_home.is_valid():
+			go_home.call()
+	_player.wake(at)
 	is_dead = false
 	_player.hud.show_message(ONLINE_FORMAT % unit_number)
 	unit_respawned.emit(unit_number)
@@ -149,7 +167,7 @@ func _wake() -> void:
 ## (at the origin) is at least as near.
 func nearest_shelter(at: Vector2) -> Vector2:
 	var best := Vector2.INF
-	var best_distance := at.length()
+	var best_distance := at.length() if pod_here else INF
 	for entry: Dictionary in _player.machines.list:
 		var centre := Vector2(entry["x"], entry["z"])
 		if entry["id"] == shelter_id and centre.distance_to(at) < best_distance:

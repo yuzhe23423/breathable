@@ -1,0 +1,9 @@
+Captured 2026-12-16, windowed 1280x720, `--evidence`, last frame of 600, from the snapshot hashed in stamp.txt. The HUD
+clock is the local time where the player stands; it runs on through the capture (about 1 h 20 min of game time).
+01 home at noon            --planet --time=0.5 --start=0,28,0,-4                -> HUD 13:19 (12:00 + capture time)
+02 Olympus at home's noon  --planet --time=0.5 --travel=olympus                 -> HUD 16:43, 3 h 24 min after home
+03 polar, midsummer noon   --planet --sol=168 --time=0.939 --travel=polar       -> daylight
+04 polar, midsummer midnight --planet --sol=168 --time=0.439 --travel=polar     -> sun low over the ice dome, still day
+05 polar, midwinter noon   --planet --sol=502 --time=0.939 --travel=polar       -> night, stars
+06 9 km over home, morning --planet --time=0.33 --planet_at=47,176,0,-89,9000   -> planet lit, terminator to one side
+07 9 km over home, evening --planet --time=0.72 --planet_at=47,176,0,-89,9000   -> half lit, sharp terminator

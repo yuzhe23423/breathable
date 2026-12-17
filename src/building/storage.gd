@@ -1,6 +1,6 @@
 class_name Storage
 extends RefCounted
-## Every storage the player can reach: placed storage crates and the pod locker. Each unit is a
+## Every storage the player can reach: placed storage crates, the pod locker and the hopper's cargo hold. Each unit is a
 ## `Backpack` with its own slot count and one stack limit for every material, at a fixed ground position.
 ## It also answers the nearby pull: what the backpack plus every unit in range holds, and taking a cost from
 ## the backpack first, then from the units in range, nearest first. Units are never touched by a death.
@@ -21,9 +21,13 @@ var crate_recipe: String
 var pull_range: float
 ## Metres within which the interact key opens a unit.
 var interact_range: float
+## Recipe id of the hopper, whose cargo hold is a unit; empty until `use_hold`.
+var hopper_recipe: String = ""
 
 var _cfg: Dictionary
 var _limits: Dictionary = {}
+var _hold_cfg: Dictionary = {}
+var _hold_limits: Dictionary = {}
 
 
 ## Takes the `storage` tuning block and every material name (each gets the block's `stack_limit`).
@@ -34,6 +38,20 @@ func _init(cfg: Dictionary, materials: Array) -> void:
 	interact_range = cfg["interact_range"]
 	for type: String in materials:
 		_limits[type] = int(cfg["stack_limit"])
+
+
+## Takes the `travel` tuning block: a placed hopper gets a cargo hold unit labelled `hold_label` with `hold_slots`
+## slots and one stack limit of `hold_stack` for every material.
+func use_hold(travel: Dictionary) -> void:
+	_hold_cfg = travel
+	hopper_recipe = travel["hopper_recipe"]
+	for type: String in _limits:
+		_hold_limits[type] = int(travel["hold_stack"])
+
+
+## True when `unit` is the hopper's cargo hold.
+func is_hold(unit: Dictionary) -> bool:
+	return hopper_recipe != "" and not unit.is_empty() and unit["entry"].get("id", "") == hopper_recipe
 
 
 ## Adds the pod's supply locker with `slots` slots at ground position `at` and returns its unit.
@@ -54,15 +72,23 @@ func unit_of(entry: Dictionary) -> Dictionary:
 	return {}
 
 
-## Adds a crate unit for machine `entry` when it is a storage crate; connect it to `Machines.machine_added`.
+## Adds a crate unit for machine `entry` when it is a storage crate, or a cargo hold unit when it is the hopper;
+## connect it to `Machines.machine_added`.
 func on_machine_added(entry: Dictionary) -> void:
 	if entry["id"] == crate_recipe:
 		_add(_cfg["crate_label"], int(_cfg["crate_slots"]), Vector2(entry["x"], entry["z"]), entry)
+	elif hopper_recipe != "" and entry["id"] == hopper_recipe:
+		_add(_hold_cfg["hold_label"], int(_hold_cfg["hold_slots"]), Vector2(entry["x"], entry["z"]), entry, _hold_limits)
 
 
-## Removes the crate unit of machine `entry` and adds whatever it held to the entry's `spill`; connect it to
-## `Machines.machine_removed`.
+## Removes the unit of machine `entry` and adds whatever it held (and a hopper's tank fuel) to the entry's `spill`;
+## connect it to `Machines.machine_removed`.
 func on_machine_removed(entry: Dictionary) -> void:
+	if Hopper.tank_of(entry) > 0 and not _hold_cfg.is_empty():
+		var fuel: String = _hold_cfg["fuel_item"]
+		var tank_spill: Dictionary = entry.get_or_add("spill", {})
+		tank_spill[fuel] = int(tank_spill.get(fuel, 0)) + Hopper.tank_of(entry)
+		entry["tank"] = 0
 	for i in units.size():
 		if is_same(units[i]["entry"], entry):
 			var held: Dictionary = units[i]["box"].take_all()
@@ -73,7 +99,7 @@ func on_machine_removed(entry: Dictionary) -> void:
 			return
 
 
-## The crate units, oldest first.
+## The units of placed things (crates, station lockers, the hopper's hold), oldest first.
 func crates() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for unit: Dictionary in units:
@@ -162,7 +188,8 @@ static func move_all(from: Backpack, to: Backpack) -> int:
 	return moved
 
 
-func _add(label: String, slot_count: int, at: Vector2, entry: Dictionary) -> Dictionary:
-	var unit := {"label": label, "at": at, "box": Backpack.new(slot_count, _limits), "entry": entry}
+func _add(label: String, slot_count: int, at: Vector2, entry: Dictionary, limits: Dictionary = {}) -> Dictionary:
+	var unit := {"label": label, "at": at, "box": Backpack.new(slot_count, _limits if limits.is_empty() else limits),
+		"entry": entry}
 	units.append(unit)
 	return unit

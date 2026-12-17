@@ -5,14 +5,17 @@ extends Node3D
 ## with the reason on the HUD. A node-only machine (the Sabatier plant) snaps to the centre of the
 ## free resource node under the aim and is red anywhere else; it stands over the dome on legs, so
 ## the slope and deposit checks skip that node. An outside-the-rim machine (the outpost shelter) is red
-## anywhere its footprint reaches inside the crater rim. R turns the ghost a quarter turn and the machine is built
+## anywhere its footprint reaches inside the crater rim. An outdoor-only machine (the launch pad, and each id in
+## `outdoor_only`) is red where its footprint touches a base piece. R turns the ghost a quarter turn and the machine is built
 ## facing that way. Left click, F or Enter places it and takes the cost; the right mouse button cancels. The cost
 ## comes from the backpack first, then from storage in range (`Player.pay`); a storage crate gives no terraform
 ## boost. Placed machines are plain data in `Machines`; this node builds a `Machine` node for every entry that is
 ## added and frees it when the entry is removed.
 ## With no recipe selected, aiming at a built machine within the `deconstruct` reach shows the hold prompt; holding X
 ## for `hold_seconds` removes it and refunds its cost (see `deconstruct`). Base pieces (`BasePieces`) snap to the base
-## grid instead, give no terraform boost and are deconstructed the same way.
+## grid instead, give no terraform boost and are deconstructed the same way. A launch pad needs flatter ground
+## (`travel.pad_max_spread`) clear of the base; the hopper snaps to the centre of the launch pad under the aim and is
+## red anywhere else or while one already stands (`Hopper`), and a pad with the hopper on it is not deconstructed.
 ##
 ## Implements: design/game-brief.md (Features items 4, 31, First minute); design/gdd/inventory-crafting.md (Core Rule 10).
 
@@ -34,6 +37,13 @@ var start_age: float = 0.0
 var turns: int = 0
 ## The base pieces; base piece recipes snap to its grid instead of the machine grid.
 var base: BasePieces
+## The site's frame: the aim is turned into the local map and the ghost and machines are placed through it.
+var frame := SiteFrame.flat()
+## Nothing is built farther than this from the landing zone (on the planet, where the site's own ground ends).
+var build_radius := INF
+## The `travel` tuning block: the launch pad's flatness and outdoor rule, and the hopper's pad and one-hopper rules
+## (see `Hopper`).
+var travel: Dictionary
 
 var _player: Player
 var _terrain: Terrain
@@ -51,6 +61,7 @@ var _shown_id: String = ""
 var _spot := Vector2.ZERO
 var _reason: String = ""
 var _node: ResourceNode = null
+var _pad: Dictionary = {}
 var _piece: Dictionary = {}
 var _dc: Dictionary
 var _target: Dictionary = {}
@@ -84,16 +95,24 @@ func _on_machine_removed(entry: Dictionary) -> void:
 		if child is Machine and is_same(child.entry, entry):
 			child.queue_free()
 	if _player.recipes.on_node(entry["id"]):
-		var node := ResourceNode.nearest(get_tree(), Vector2(entry["x"], entry["z"]), INF, false)
-		if node != null and Vector2(node.global_position.x, node.global_position.z).distance_to(Vector2(entry["x"], entry["z"])) <= node.dome_radius:
+		var node := ResourceNode.nearest(self, Vector2(entry["x"], entry["z"]), INF, false)
+		if node != null and SiteFrame.feet_of(node).distance_to(Vector2(entry["x"], entry["z"])) <= node.dome_radius:
 			node.occupied = false
 
 
 func _on_machine_added(entry: Dictionary) -> void:
 	claim_node(entry)
+	add_machine_node(entry)
+
+
+## Builds the node of placed machine `entry` under this placement, standing on the ground at its centre.
+func add_machine_node(entry: Dictionary) -> void:
 	var machine := Machine.new()
 	add_child(machine)
 	machine.setup(entry, _terrain.height_at(entry["x"], entry["z"]), growth, start_age)
+	frame.wrap(machine)
+	if frame.on_planet:
+		machine.stand_effects(frame.basis_at(SiteFrame.local_position(machine)))
 
 
 ## Marks the free resource node under a node-only machine's `entry` as occupied (none when the
@@ -108,8 +127,8 @@ func claim_node(entry: Dictionary) -> void:
 
 ## The free node whose dome covers `at`, or null.
 func _node_at(at: Vector2) -> ResourceNode:
-	var node := ResourceNode.nearest(get_tree(), at, INF, true)
-	if node != null and Vector2(node.global_position.x, node.global_position.z).distance_to(at) <= node.dome_radius:
+	var node := ResourceNode.nearest(self, at, INF, true)
+	if node != null and SiteFrame.feet_of(node).distance_to(at) <= node.dome_radius:
 		return node
 	return null
 
@@ -140,8 +159,9 @@ func _process(delta: float) -> void:
 		_ghost.visible = false
 		_hud.placement_note = ""
 		return
-	var origin := _camera.global_position
-	var aim := -_camera.global_basis.z
+	var ray := _local_ray()
+	var origin: Vector3 = ray[0]
+	var aim: Vector3 = ray[1]
 	var hit := _aim_point(origin, aim)
 	var label := _player.recipes.label_of(id)
 	if _player.is_indoors():
@@ -166,7 +186,13 @@ func _process(delta: float) -> void:
 	_spot = Vector2(roundf(hit.x / grid) * grid, roundf(hit.z / grid) * grid)
 	_node = _node_at(Vector2(hit.x, hit.z)) if _player.recipes.on_node(id) else null
 	if _node != null:
-		_spot = Vector2(_node.global_position.x, _node.global_position.z)
+		_spot = SiteFrame.feet_of(_node)
+	_pad = {}
+	if id == travel["hopper_recipe"]:
+		var pad_id: String = travel["pad_recipe"]
+		_pad = Hopper.pad_under(_machines.list, Vector2(hit.x, hit.z), pad_id, _machines.size_of(pad_id))
+		if not _pad.is_empty():
+			_spot = Vector2(_pad["x"], _pad["z"])
 	_reason = _check(id, origin.distance_to(hit))
 	_show_ghost(id)
 	_show_note(label)
@@ -199,12 +225,20 @@ func _show_ghost(id: String) -> void:
 		_shown_id = id
 	_ghost_material.albedo_color = GHOST_VALID if _reason == "" else GHOST_INVALID
 	if _piece.is_empty():
-		_ghost.position = Vector3(_spot.x, _terrain.height_at(_spot.x, _spot.y), _spot.y)
-		_ghost.rotation.y = turns * PI * 0.5
+		frame.place(_ghost, Transform3D(Basis(Vector3.UP, turns * PI * 0.5),
+			Vector3(_spot.x, _terrain.height_at(_spot.x, _spot.y), _spot.y)))
 	else:
-		_ghost.position = Vector3(_piece["x"], _piece["y"], _piece["z"])
-		_ghost.rotation.y = BasePieces.yaw_of(_piece)
+		frame.place_rigid(_ghost, Transform3D(Basis(Vector3.UP, BasePieces.yaw_of(_piece)),
+			Vector3(_piece["x"], _piece["y"], _piece["z"])), base.anchor_for(_piece))
 	_ghost.visible = true
+
+
+## The camera's ray in the site's local map, as [origin, unit direction]: building and aiming work there, so they
+## are the same on the flat sites and on the planet.
+func _local_ray() -> Array[Vector3]:
+	var origin := frame.to_local(_camera.global_position)
+	var aim := (frame.basis_at(origin).inverse() * -_camera.global_basis.z).normalized()
+	return [origin, aim]
 
 
 ## First point where the ray (origin, unit direction) meets the ground within `ray_limit`,
@@ -236,6 +270,11 @@ func _aim_point(origin: Vector3, aim: Vector3) -> Vector3:
 func _check(id: String, distance: float) -> String:
 	if distance > float(_cfg["reach"]):
 		return "too far — step closer"
+	if _spot.length() > build_radius:
+		return _cfg["outside_site_reason"]
+	if id == travel["hopper_recipe"]:
+		var refusal := Hopper.place_reason(_machines.list, _pad, travel)
+		return refusal if refusal != "" else _menu.reason(id, -1.0)
 	if _player.recipes.on_node(id) and _node == null:
 		return _cfg["off_node_reason"]
 	var half := _machines.size_of(id) * 0.5
@@ -250,17 +289,23 @@ func _check(id: String, distance: float) -> String:
 			var h := _terrain.height_at(x, z)
 			low = minf(low, h)
 			high = maxf(high, h)
-	if _node == null and high - low > float(_cfg["max_slope_spread"]):
+	var spread := float(travel["pad_max_spread"]) if id == travel["pad_recipe"] else float(_cfg["max_slope_spread"])
+	if _node == null and high - low > spread:
 		return "too steep — find flatter ground"
-	if _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
+	var outdoor_only: bool = id == travel["pad_recipe"] or (_cfg["outdoor_only"] as Array).has(id)
+	if outdoor_only and base != null and base.list.any(func(entry: Dictionary) -> bool:
+			return absf(float(entry["x"]) - _spot.x) < half + base.grid * 0.5 \
+				and absf(float(entry["z"]) - _spot.y) < half + base.grid * 0.5):
+		return travel["pad_outdoor_reason"] if id == travel["pad_recipe"] else _cfg["outdoor_reason"]
+	if _pod != null and _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
 		return "inside the pod — build outside"
 	if _machines.overlaps(id, _spot):
 		return "overlaps another machine"
-	for node in get_tree().get_nodes_in_group(&"deposits"):
+	for node in SiteWorld.group_in(SiteWorld.of(self), self, &"deposits"):
 		var deposit := node as Deposit
 		if deposit == _node:
 			continue
-		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
+		var at := SiteFrame.feet_of(deposit)
 		var nearest := Vector2(clampf(at.x, _spot.x - half, _spot.x + half), clampf(at.y, _spot.y - half, _spot.y + half))
 		if nearest.distance_to(at) < deposit.collide_radius:
 			return "overlaps a deposit"
@@ -272,20 +317,22 @@ func _check(id: String, distance: float) -> String:
 func _check_piece(distance: float) -> String:
 	if distance > float(_cfg["reach"]):
 		return "too far — step closer"
+	if _spot.length() > build_radius:
+		return _cfg["outside_site_reason"]
 	var reason := base.check(_piece)
 	if reason != "":
 		return reason
 	if BasePieces.ROLES[_piece["id"]] == "foundation":
 		var half := base.grid * 0.5
-		if _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
+		if _pod != null and _pod.contains(Vector2(clampf(0.0, _spot.x - half, _spot.x + half), clampf(0.0, _spot.y - half, _spot.y + half))):
 			return "inside the pod — build outside"
 		for entry: Dictionary in _machines.list:
 			var reach := half + _machines.size_of(entry["id"]) * 0.5
 			if absf(_spot.x - float(entry["x"])) < reach and absf(_spot.y - float(entry["z"])) < reach:
 				return "overlaps another machine"
-		for node in get_tree().get_nodes_in_group(&"deposits"):
+		for node in SiteWorld.group_in(SiteWorld.of(self), self, &"deposits"):
 			var deposit := node as Deposit
-			var at := Vector2(deposit.global_position.x, deposit.global_position.z)
+			var at := SiteFrame.feet_of(deposit)
 			var nearest := Vector2(clampf(at.x, _spot.x - half, _spot.x + half), clampf(at.y, _spot.y - half, _spot.y + half))
 			if nearest.distance_to(at) < deposit.collide_radius:
 				return "overlaps a deposit"
@@ -304,9 +351,14 @@ func _place(id: String) -> void:
 	_player.pay(_player.recipes.cost_of(id))
 	_player.recipes.add_built(id)
 	_machines.add(id, _spot.x, _spot.y, turns)
-	if id != _player.storage.crate_recipe:
+	if _boosts(id):
 		_terraform.add(float(_cfg["terraform_boost"]))
 	_hud.show_message("%s built" % _player.recipes.label_of(id))
+
+
+## True when placing machine `id` gives the terraform boost: not a storage crate, launch pad or hopper.
+func _boosts(id: String) -> bool:
+	return id not in [_player.storage.crate_recipe, travel["pad_recipe"], travel["hopper_recipe"]]
 
 
 ## Tracks the machine under the aim and the X hold on it; a negative `delta` (a recipe is selected) clears both.
@@ -339,15 +391,17 @@ func _update_deconstruct(delta: float) -> void:
 ## The built machine whose footprint box (`aim_height` tall) the camera ray meets first within the `deconstruct`
 ## reach, or an empty dictionary.
 func aimed_machine() -> Dictionary:
-	var origin := _camera.global_position
-	var aim := -_camera.global_basis.z
+	var ray := _local_ray()
+	var origin: Vector3 = ray[0]
+	var aim: Vector3 = ray[1]
 	var best := float(_dc["reach"])
 	var found := {}
 	for entry: Dictionary in _machines.list:
 		var size := _machines.size_of(entry["id"])
 		var ground := _terrain.height_at(entry["x"], entry["z"])
+		var height := MachineModels.PAD_TOP if entry["id"] == travel["pad_recipe"] else float(_dc["aim_height"])
 		var box := AABB(Vector3(float(entry["x"]) - size * 0.5, ground - PAD_HEIGHT, float(entry["z"]) - size * 0.5),
-			Vector3(size, float(_dc["aim_height"]) + PAD_HEIGHT, size))
+			Vector3(size, height + PAD_HEIGHT, size))
 		var hit: Variant = box.intersects_ray(origin, aim)
 		if hit == null:
 			continue
@@ -377,6 +431,10 @@ func deconstruct(entry: Dictionary) -> void:
 			return
 		base.remove(entry)
 	else:
+		var refusal := Hopper.remove_reason(_machines.list, entry, _machines.size_of(travel["pad_recipe"]), travel)
+		if refusal != "":
+			_hud.show_message(refusal)
+			return
 		_machines.remove(entry)
 	_player.recipes.remove_built(id)
 	var refund := _player.recipes.cost_of(id).duplicate()
@@ -384,7 +442,7 @@ func deconstruct(entry: Dictionary) -> void:
 	for material: String in queued:
 		refund[material] = int(refund.get(material, 0)) + int(queued[material])
 	var left: Dictionary = entry.get("spill", {}).duplicate()
-	var near := _player.storage.in_range(Vector2(_player.position.x, _player.position.z), _player.storage.pull_range)
+	var near := _player.storage.in_range(_player.site_feet(), _player.storage.pull_range)
 	for material: String in refund:
 		var rest: int = int(refund[material]) - _player.backpack.add(material, int(refund[material]))
 		for unit: Dictionary in near:
@@ -397,6 +455,6 @@ func deconstruct(entry: Dictionary) -> void:
 		var ground := float(entry["y"]) if piece else _terrain.height_at(entry["x"], entry["z"])
 		_player.stack_dropped.emit(Vector3(entry["x"], ground, entry["z"]), left)
 	_player.refresh_available()
-	if id != _player.storage.crate_recipe and not piece:
+	if _boosts(id) and not piece:
 		_terraform.add(-float(_cfg["terraform_boost"]))
 	_hud.show_message(str(_dc["done_format"]) % _player.recipes.label_of(id))

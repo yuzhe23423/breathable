@@ -9,7 +9,9 @@ extends Control
 ## The map key opens it centred on the player (mouse freed, walking and mining stop; the game keeps running);
 ## the map key or Esc closes it. The wheel zooms about the cursor, dragging pans, the centre key recentres, a
 ## click on empty ground drops a pin (up to `map.max_pins`) and a click on a pin removes it. Each pin is also a
-## world marker on the HUD. Display and input only; the map reads the world and owns nothing but the pins.
+## world marker on the HUD. On the spherical Mars (`use_planet`) the view key also shows the whole planet as a turning
+## globe or a flat map (`PlanetMapView`). Display and input only; the map reads the world and owns nothing but the
+## pins.
 ##
 ## Implements: design/game-brief.md (Features item 39); production/epics/breathable/story-040-map.md.
 
@@ -42,6 +44,8 @@ var _cfg: Dictionary
 var _hud: PlayerHud
 var _player: Player
 var _pod: DropPod
+## The site whose deposits the map shows; null shows every deposit in the tree.
+var site: SiteWorld
 var _terrain: Terrain
 var _closed: Callable
 var _world_root: Node
@@ -49,6 +53,9 @@ var _radius: float = 1.0
 var _size: int = 256
 var _cell: float = 1.0
 var _terrain_texture: ImageTexture
+# Relief textures by terrain, and the bakes still running on worker threads: terrain -> {holder, task}.
+var _reliefs := {}
+var _baking := {}
 var _fog_image: Image
 var _fog_texture: ImageTexture
 var _fog_color: Color
@@ -62,6 +69,12 @@ var _dragging: bool = false
 var _press_at := Vector2.ZERO
 var _centre_key: Key = KEY_NONE
 var _tab_of: Dictionary = {}
+## On the spherical Mars: the whole planet's map and its views (`use_planet`); null on the flat sites.
+var planet_map: PlanetMap
+var planet_view: PlanetMapView
+var _planet_cfg: Dictionary
+var _view_key: Key = KEY_NONE
+var _sun_lat_lon: Callable
 var _pin_nodes: Array[Node3D] = []
 
 
@@ -97,52 +110,117 @@ func setup(cfg: Dictionary, hud: PlayerHud, player: Player, pod: DropPod, terrai
 	_fog_image = Image.create(_size, _size, false, Image.FORMAT_RGBA8)
 	_fog_image.fill(_fog_color)
 	_fog_texture = ImageTexture.create_from_image(_fog_image)
-	reveal(Vector2(pod.global_position.x, pod.global_position.z), float(cfg["reveal_radius"]))
+	reveal(SiteFrame.feet_of(pod), float(cfg["reveal_radius"]))
 
 
-# Heights on the grid, then a colour ramp from `low_color` to `high_color` over the play disc's height span,
-# darkened or lit by the slope against a light from `light_deg` (clockwise from north) at `light_elevation_deg`.
+## Shows site ground `terrain` and its `pod` (null for none) after `SiteManager.site_changed`. Its relief comes from
+## the bakes kept per terrain; one still baking on a worker thread (`prebake`) shows when it finishes, and a terrain
+## never seen is baked then.
+func set_site(pod: DropPod, terrain: Terrain) -> void:
+	_pod = pod
+	_terrain = terrain
+	if _baking.has(terrain):
+		_terrain_texture = null
+	else:
+		_bake_terrain()
+	queue_redraw()
+
+
 func _bake_terrain() -> void:
+	_terrain_texture = _relief_of(_terrain)
+	if _terrain_texture == null:
+		_terrain_texture = ImageTexture.create_from_image(bake_relief(_terrain, _size, _radius, _cfg))
+		_reliefs[_terrain] = _terrain_texture
+
+
+## The relief image of `terrain` over a play disc of `radius` metres, `size` pixels square, with the `map` tuning
+## block `cfg`: heights on the grid, then a colour ramp from `low_color` to `high_color` over the play disc's height
+## span, darkened or lit by the slope against a light from `light_deg` (clockwise from north) at
+## `light_elevation_deg`. Pure: reads only its arguments (the terrain's heights), so it runs on a worker thread.
+static func bake_relief(terrain: Terrain, size: int, radius: float, cfg: Dictionary) -> Image:
+	var cell := 2.0 * radius / size
 	var heights := PackedFloat32Array()
-	heights.resize(_size * _size)
+	heights.resize(size * size)
 	var low := INF
 	var high := -INF
-	for j in _size:
-		for i in _size:
-			var p := _pixel_world(i, j)
-			var h := _terrain.height_at(p.x, p.y)
-			heights[j * _size + i] = h
-			if p.length() <= _radius:
+	for j in size:
+		for i in size:
+			var p := _pixel_at(i, j, radius, cell)
+			var h := terrain.height_at(p.x, p.y)
+			heights[j * size + i] = h
+			if p.length() <= radius:
 				low = minf(low, h)
 				high = maxf(high, h)
 	var span := maxf(high - low, 0.001)
-	var az := deg_to_rad(float(_cfg["light_deg"]))
-	var el := deg_to_rad(float(_cfg["light_elevation_deg"]))
+	var az := deg_to_rad(float(cfg["light_deg"]))
+	var el := deg_to_rad(float(cfg["light_elevation_deg"]))
 	var light := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
-	var relief := float(_cfg["relief"])
-	var shade_amount := float(_cfg["hillshade"])
-	var low_color := Color(_cfg["low_color"])
-	var high_color := Color(_cfg["high_color"])
-	var outside := Color(_cfg["outside_color"])
-	var image := Image.create(_size, _size, false, Image.FORMAT_RGBA8)
-	for j in _size:
-		for i in _size:
-			var h := heights[j * _size + i]
-			var dx := (heights[j * _size + mini(i + 1, _size - 1)] - heights[j * _size + maxi(i - 1, 0)]) / (2.0 * _cell)
-			var dz := (heights[mini(j + 1, _size - 1) * _size + i] - heights[maxi(j - 1, 0) * _size + i]) / (2.0 * _cell)
+	var relief := float(cfg["relief"])
+	var shade_amount := float(cfg["hillshade"])
+	var low_color := Color(cfg["low_color"])
+	var high_color := Color(cfg["high_color"])
+	var outside := Color(cfg["outside_color"])
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for j in size:
+		for i in size:
+			var h := heights[j * size + i]
+			var dx := (heights[j * size + mini(i + 1, size - 1)] - heights[j * size + maxi(i - 1, 0)]) / (2.0 * cell)
+			var dz := (heights[mini(j + 1, size - 1) * size + i] - heights[maxi(j - 1, 0) * size + i]) / (2.0 * cell)
 			var normal := Vector3(-dx * relief, 1.0, -dz * relief).normalized()
 			var lit := clampf(normal.dot(light) / sin(el), 0.0, 2.0)
 			var c := low_color.lerp(high_color, clampf((h - low) / span, 0.0, 1.0))
 			c = c * lerpf(1.0, lit, shade_amount)
 			c.a = 1.0
-			if _pixel_world(i, j).length() > _radius:
+			if _pixel_at(i, j, radius, cell).length() > radius:
 				c = c.lerp(outside, 0.6)
 			image.set_pixel(i, j, c)
-	_terrain_texture = ImageTexture.create_from_image(image)
+	return image
+
+
+static func _pixel_at(i: int, j: int, radius: float, cell: float) -> Vector2:
+	return Vector2(-radius + (i + 0.5) * cell, -radius + (j + 0.5) * cell)
+
+
+## Bakes the relief of each of `terrains` not baked yet on worker threads, so a later `set_site` to that ground shows
+## its map at once (the spherical Mars changes site as the player walks).
+func prebake(terrains: Array) -> void:
+	for terrain: Terrain in terrains:
+		if _reliefs.has(terrain) or _baking.has(terrain):
+			continue
+		var holder := {}
+		var size := _size
+		var radius := _radius
+		var cfg := _cfg
+		_baking[terrain] = {"holder": holder, "task": WorkerThreadPool.add_task(func() -> void:
+			holder["image"] = MapScreen.bake_relief(terrain, size, radius, cfg))}
+
+
+func _relief_of(terrain: Terrain) -> ImageTexture:
+	return _reliefs.get(terrain) as ImageTexture
+
+
+# Turns finished worker bakes into textures, showing one at once when it is the current site's.
+func _collect_bakes() -> void:
+	for terrain: Terrain in _baking.keys():
+		var bake: Dictionary = _baking[terrain]
+		if not WorkerThreadPool.is_task_completed(bake["task"]):
+			continue
+		WorkerThreadPool.wait_for_task_completion(bake["task"])
+		_baking.erase(terrain)
+		_reliefs[terrain] = ImageTexture.create_from_image(bake["holder"]["image"])
+		if terrain == _terrain:
+			_terrain_texture = _reliefs[terrain]
+			queue_redraw()
+
+
+func _exit_tree() -> void:
+	for bake: Dictionary in _baking.values():
+		WorkerThreadPool.wait_for_task_completion(bake["task"])
+	_baking.clear()
 
 
 func _pixel_world(i: int, j: int) -> Vector2:
-	return Vector2(-_radius + (i + 0.5) * _cell, -_radius + (j + 0.5) * _cell)
+	return _pixel_at(i, j, _radius, _cell)
 
 
 func _world_pixel(p: Vector2) -> Vector2i:
@@ -211,6 +289,26 @@ func _sync_pins() -> void:
 
 
 ## Opens or closes the map; opening centres it on the player at `map.open_zoom` and releases the mouse.
+## Adds the whole-planet views (story 060): `map` (baked by the caller), the `map.planet` block `cfg`, the globe sites
+## `sites` (`travel.sites`) and `sun_lat_lon`, a callable giving the sub-solar point (degrees). The view key then
+## cycles the site map, the globe and the flat map while the map is open.
+func use_planet(map: PlanetMap, cfg: Dictionary, sites: Array, sun_lat_lon: Callable) -> void:
+	planet_map = map
+	_planet_cfg = cfg
+	_sun_lat_lon = sun_lat_lon
+	_view_key = OS.find_keycode_from_string(String(cfg["view_key"]))
+	planet_view = PlanetMapView.new()
+	add_child(planet_view)
+	planet_view.setup(map, cfg, sites)
+
+
+## Shows the site map (`PlanetMapView.View.SITE`), the globe or the flat map of the planet.
+func show_planet_view(view: PlanetMapView.View) -> void:
+	_update_rect()
+	planet_view.show_view(view if is_open else PlanetMapView.View.SITE, _map_rect)
+	queue_redraw()
+
+
 func set_open(open: bool) -> void:
 	if open == is_open:
 		return
@@ -225,6 +323,8 @@ func set_open(open: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		_closed.call()
+	if planet_view != null:
+		show_planet_view(planet_view.view)
 	queue_redraw()
 
 
@@ -251,7 +351,7 @@ func view_zoom() -> float:
 
 
 func _player_ground() -> Vector2:
-	return Vector2(_player.global_position.x, _player.global_position.z)
+	return _player.site_feet()
 
 
 func _update_rect() -> void:
@@ -294,6 +394,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_open(false)
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == _centre_key:
 		recentre()
+	elif event is InputEventKey and event.pressed and not event.echo and planet_view != null \
+			and event.physical_keycode == _view_key:
+		show_planet_view(((planet_view.view + 1) % PlanetMapView.View.size()) as PlanetMapView.View)
 	elif event is InputEventMouseButton:
 		_mouse_button(event)
 	elif event is InputEventMouseMotion and _pressing:
@@ -330,11 +433,16 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 					add_pin(_to_world(event.position))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if not _baking.is_empty():
+		_collect_bakes()
 	var at := _player_ground()
 	if not _last_reveal.is_finite() or at.distance_to(_last_reveal) >= float(_cfg["reveal_step"]):
 		_last_reveal = at
 		reveal(at, float(_cfg["reveal_radius"]))
+	if planet_map != null:
+		var changed := planet_map.walk(_player.global_position)
+		planet_view.refresh(_player.global_position, _sun_lat_lon.call(), delta, changed)
 	if is_open:
 		_update_rect()
 		queue_redraw()
@@ -354,6 +462,13 @@ func _draw() -> void:
 	PlayerHud.draw_label(self, font, _rect.position + Vector2(PAD, 24.0), count, GREY, SMALL_SIZE,
 		HORIZONTAL_ALIGNMENT_RIGHT, inner)
 	_hud.draw_vitals(self, font, Rect2(x, _rect.position.y + HEADER_HEIGHT - 4.0, inner, PlayerHud.VITALS_ROW))
+	if planet_view != null and planet_view.view != PlanetMapView.View.SITE:
+		draw_rect(_map_rect, Color(_cfg["outside_color"]))
+		var titles: Dictionary = _planet_cfg["titles"]
+		PlayerHud.draw_label(self, font, Vector2(x, _rect.end.y - 10.0),
+			"%s  ·  %s" % [titles[PlanetMapView.View.keys()[planet_view.view].to_lower()], _planet_cfg["legend"]], GREY,
+			SMALL_SIZE)
+		return
 	draw_rect(_map_rect, Color(_cfg["outside_color"]))
 	_draw_ground()
 	_draw_base()
@@ -375,7 +490,8 @@ func _draw_ground() -> void:
 		return
 	var dest := Rect2(_to_screen(visible.position), visible.size * s)
 	var src := Rect2((visible.position + Vector2.ONE * _radius) / _cell, visible.size / _cell)
-	draw_texture_rect_region(_terrain_texture, dest, src)
+	if _terrain_texture != null:
+		draw_texture_rect_region(_terrain_texture, dest, src)
 	draw_texture_rect_region(_fog_texture, dest, src)
 
 
@@ -445,11 +561,11 @@ func _draw_square(at: Vector2, side: float, color: Color) -> void:
 
 # Deposits and nodes standing on explored ground, as diamonds in their resource colour.
 func _draw_deposits() -> void:
-	for node in get_tree().get_nodes_in_group(&"deposits"):
+	for node in SiteWorld.group_in(site, self, &"deposits"):
 		var deposit := node as Deposit
 		if deposit == null or deposit.is_queued_for_deletion():
 			continue
-		var at := Vector2(deposit.global_position.x, deposit.global_position.z)
+		var at := SiteFrame.feet_of(deposit)
 		var screen := _to_screen(at)
 		if _shows(screen) and is_revealed(at):
 			var r := float(_cfg["deposit_px"]) * (1.4 if deposit is ResourceNode else 1.0)
@@ -457,7 +573,9 @@ func _draw_deposits() -> void:
 
 
 func _draw_pod(font: Font) -> void:
-	var at := Vector2(_pod.global_position.x, _pod.global_position.z)
+	if _pod == null:
+		return
+	var at := SiteFrame.feet_of(_pod)
 	var screen := _to_screen(at)
 	if not _shows(screen):
 		return
