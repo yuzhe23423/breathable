@@ -2,10 +2,12 @@ extends GdUnitTestSuite
 ## The spherical Mars in the scene tree: ground tiles built from their keys, collision only on the finest tiles and not
 ## while flying, and the player's body walking on the radial up without ever falling under the ground.
 ## Values come from design/gdd/walkable-planet.md (rules 1, 2, 9), docs/architecture/adr-0002-spherical-world.md
-## (decisions 4, 6) and story 053.
+## (decisions 4, 6), story 053 and src/data/mars_color_4ppd.md.
 
 const TUNING_PATH := "res://src/data/tuning.json"
 const HOME := Vector2(47.0, 176.0)
+## The dark Syrtis Major plateau, well inside one biome box and away from every site.
+const SYRTIS_MAJOR := Vector2(8.375, 69.375)
 ## Places the scripted walk visits: both poles, the far side from home and the Tharsis bulge.
 const WALK_SPOTS: Array[Vector2] = [Vector2(89.5, 0.0), Vector2(-89.5, 0.0), Vector2(-47.0, 356.0), Vector2(0.0, 245.0)]
 const WALK_SECONDS := 3.0
@@ -80,15 +82,14 @@ func test_only_the_finest_tiles_carry_collision_faces() -> void:
 	assert_int(fine["faces"].size()).is_equal(int(_cfg["tile_grid"]) * int(_cfg["tile_grid"]) * 6)
 
 
-func test_ground_colour_comes_from_the_biome_palette() -> void:
+func test_ground_colour_is_the_real_mars_colour_darkened_on_slopes() -> void:
 	# Arrange
-	var palette: Dictionary = _cfg["palette"]
-	var pole := PlanetFrame.dir(88.0, 0.0)
+	var at := PlanetFrame.dir(SYRTIS_MAJOR.x, SYRTIS_MAJOR.y)
 	# Act
-	var flat := PlanetTiles.ground_color(_ground, pole, 0.0, 1.0, _cfg)
-	var steep := PlanetTiles.ground_color(_ground, pole, 0.0, 0.6, _cfg)
+	var flat := PlanetTiles.ground_color(_ground, at, 0.0, 1.0, _cfg)
+	var steep := PlanetTiles.ground_color(_ground, at, 0.0, 0.6, _cfg)
 	# Assert
-	assert_bool(flat.is_equal_approx(Color(String(palette["polar_ice"])))).is_true()
+	assert_bool(flat.is_equal_approx(_ground.color_at(at))).is_true()
 	assert_float(steep.get_luminance()).is_less(flat.get_luminance())
 
 

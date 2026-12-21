@@ -98,6 +98,11 @@ and every system works in flat x/z metres with y up.
    `radius / 3389.5 km × planet.relief`) plus fractal noise. Inside a site it is the site's own height function at the
    wrapped local point, raised to the real ground's height at the site centre, faded into the real ground over
    `planet.blend` (400 m) by ground distance from the core (a round blend: the spike's square one showed from orbit).
+   Amended 2026-12-17 at the user's request (sites still showed from above as discs of another colour): the colour
+   blend's outer edge is ragged, ending up to `planet.site_edge_ragged` of the blend early by noise round the site
+   (heights keep the round blend, so the walk into a site is no steeper), and from
+   `planet.site_color_match_from` of the core outward the site's colours are scaled toward the real ground's tone
+   round it (`planet.site_color_match` at the core's edge); the walkable core's ground is never faded.
    The site generators (`Terrain`, `SiteTerrain`) stay as the height and colour functions; their own meshes, edge
    rises, play clamps and far backdrops are no longer built.
 
@@ -107,8 +112,10 @@ and every system works in flat x/z metres with y up.
    tasks; the main thread uploads at most `planet.uploads_per_frame` (3) a frame; a tile shows its parent until its
    children exist; the finest tiles carry `ConcavePolygonShape3D` collision, not built while flying; skirts hide
    cracks between levels. Tiles are drawn in the game's look: flat-shaded facets with softened normals, vertex colours
-   from the site's colour function inside a site and from the art material palette (Mars Orange, Rust Red, Basalt,
-   Martian Sand, Ice) by biome, height and slope outside.
+   from the site's colour function inside a site and, outside, from real Mars's colour (the Viking colour mosaic,
+   `src/data/mars_color_4ppd.rgb`, warmed by `planet.color_tint`) shaded by slope and height. Amended 2026-12-17 at
+   the user's request ("please match the mars planet view, now just look square"): the first build coloured the
+   outside by the art palette per biome box, which showed the biome boxes as squares from above.
 
 5. **Everything placed on the curve.** Every object a site owns (deposits, nodes, rocks, the pod or wreck, the pad and
    hopper, machines, storage, base pieces, growables, ground paint) is positioned with `site_to_world` and stood
@@ -143,7 +150,8 @@ and every system works in flat x/z metres with y up.
 
 9. **Biomes.** A coarse biome map (`src/data/biomes.json`: the art document's five biomes as latitude and longitude
    polygons: volcanic highlands, canyon systems, polar ice, impact crater fields, dust plains) answers `biome_at(dir)`
-   for the HUD's current biome, the map, tile colours and the deposit table between sites.
+   for the HUD's current biome and the deposit table between sites. (Tile and map colours come from the colour
+   mosaic since the 2026-12-17 amendment to decision 4.)
 
 10. **Seeing the planet.** The same quadtree draws the planet from any height; the sky turns black above about 6 km
     (`planet.space_height`). The hopper's later flight moves the camera along an arc over the same tiles; the map

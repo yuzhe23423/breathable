@@ -191,6 +191,7 @@ var _map_bake_task: int = -1
 var _sites: SiteManager
 var _globe: GlobeScreen
 var _flight: Flight
+var _hop_view: HopView
 # The `travel.sites` id the player is at (a globe site flown to with `--globe_test` lands on the debug flat site).
 var _globe_here: String = ""
 var _globe_test: bool = false
@@ -2290,8 +2291,7 @@ func _add_planet_map() -> void:
 	var cfg: Dictionary = _tuning["map"]["planet"]
 	var map := PlanetMap.new(cfg, float(_tuning["planet"]["radius"]))
 	var ground := _planet_ground
-	var planet_cfg: Dictionary = _tuning["planet"]
-	_map_bake_task = WorkerThreadPool.add_task(func() -> void: map.bake(ground, planet_cfg), false, "planet map")
+	_map_bake_task = WorkerThreadPool.add_task(func() -> void: map.bake(ground), false, "planet map")
 	_player.map_screen.use_planet(map, cfg, _tuning["travel"]["sites"], func() -> Vector2:
 		return PlanetFrame.lat_lon(_day_night.planet_sun.sun_dir(_day_night.sol, _day_night.time_of_day)))
 	_apply_planet_map_args(map)
@@ -2566,12 +2566,33 @@ func _build_globe(player: Player) -> void:
 	_globe.setup(cfg, player.hud, func(id: String) -> bool: return _preset_for(id) != "", _on_globe_confirm,
 		player._on_inventory_closed)
 	_flight.setup(cfg, player, _sites, _day_night)
+	if _planet_ground != null:
+		_add_hop_view(cfg)
 	player.globe_screen = _globe
 	player.hopper_screen.on_fly = func(unit: Dictionary) -> void:
 		var entry: Dictionary = unit["entry"]
 		player.hopper_screen.close()
 		_open_globe(entry)
 	_apply_globe_args(player)
+
+
+## On the spherical Mars the hop's coast is seen in 3D: the hopper's copy over the real planet (`HopView`).
+func _add_hop_view(cfg: Dictionary) -> void:
+	for key: String in HopView.KEYS:
+		if not cfg.has(key):
+			push_error("tuning.json: travel block is missing '%s'; the hop's coast shows the drawn globe" % key)
+			return
+	_hop_view = HopView.new()
+	_hop_view.name = "HopView"
+	add_child(_hop_view)
+	var hopper_id := String(cfg["hopper_recipe"])
+	_hop_view.setup(cfg, _planet_ground, float(_tuning["planet"]["radius"]), hopper_id, func() -> Array[Node3D]:
+		var out: Array[Node3D] = []
+		for node: Node in _sites.current().find_children("*", "Machine", true, false):
+			if (node as Machine).entry["id"] == hopper_id:
+				out.append(node as Node3D)
+		return out)
+	_flight.use_hop_view(_hop_view)
 
 
 func _open_globe(entry: Dictionary) -> void:

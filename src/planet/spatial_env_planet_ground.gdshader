@@ -6,7 +6,6 @@ shader_type spatial;
 
 group_uniforms surface;
 uniform float roughness : hint_range(0.0, 1.0) = 1.0;
-uniform float specular : hint_range(0.0, 1.0) = 0.2;
 group_uniforms;
 
 // Same transfer curve StandardMaterial3D.vertex_color_is_srgb applies.
@@ -25,6 +24,6 @@ void vertex() {
 void fragment() {
 	ALBEDO = srgb_to_linear(COLOR.rgb);
 	ROUGHNESS = roughness;
-	SPECULAR = specular;
+	SPECULAR = PLANET_GROUND_SPECULAR;
 	METALLIC = 0.0;
 }

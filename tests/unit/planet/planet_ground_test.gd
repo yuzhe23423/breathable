@@ -1,6 +1,8 @@
 extends GdUnitTestSuite
-## The planet's ground and biomes: real Mars elevation scaled to the 5 km planet, and the art document's five biomes.
-## Values come from design/gdd/walkable-planet.md (rule 2, Formulas: height), src/data/mola_4ppd.md and story 052.
+## The planet's ground and biomes: real Mars elevation scaled to the 5 km planet, real Mars colour from the Viking
+## colour mosaic, and the art document's five biomes.
+## Values come from design/gdd/walkable-planet.md (rule 2, Formulas: height), src/data/mola_4ppd.md,
+## src/data/mars_color_4ppd.md and story 052.
 
 const TUNING_PATH := "res://src/data/tuning.json"
 const HEIGHT_TOLERANCE := 0.5
@@ -9,6 +11,11 @@ const OLYMPUS_SUMMIT_CELL := Vector2(18.625, 226.125)
 const HELLAS_CELL := Vector2(-42.375, 70.625)
 const OLYMPUS_SUMMIT_M := 20013.0
 const HELLAS_M := -6155.0
+## Cell centres of the colour grid (4 per degree): the dark Syrtis Major plateau and bright Arabia Terra beside it.
+const SYRTIS_CELL := Vector2(8.375, 69.375)
+const ARABIA_CELL := Vector2(20.125, 10.125)
+## Colours are stored as 8-bit sRGB.
+const COLOR_TOLERANCE := 0.5 / 255.0
 
 var _cfg: Dictionary
 
@@ -84,6 +91,39 @@ func test_each_biome_is_found_where_the_art_document_puts_it() -> void:
 	for biome: String in expect:
 		var at: Vector2 = expect[biome]
 		assert_str(String(ground.biome_at(PlanetFrame.dir(at.x, at.y)))).is_equal(biome)
+
+
+func _stored_color(cfg: Dictionary, cell: Vector2) -> Color:
+	var bytes := FileAccess.get_file_as_bytes(String(cfg["color_path"]))
+	var width := int(cfg["color_width"])
+	var height := int(cfg["color_height"])
+	var j := int((90.0 - cell.x) * height / 180.0)
+	var i := int(cell.y * width / 360.0)
+	var k := (j * width + i) * 3
+	var tint: Array = cfg["color_tint"]
+	return Color8(bytes[k], bytes[k + 1], bytes[k + 2]) * Color(float(tint[0]), float(tint[1]), float(tint[2]))
+
+
+func test_ground_colour_at_a_cell_centre_is_the_colour_maps_value_tinted() -> void:
+	# Arrange
+	var ground := PlanetGround.from_config(_cfg)
+	var want := _stored_color(_cfg, SYRTIS_CELL)
+	# Act
+	var got := ground.color_at(PlanetFrame.dir(SYRTIS_CELL.x, SYRTIS_CELL.y))
+	# Assert
+	assert_float(got.r).is_equal_approx(want.r, COLOR_TOLERANCE)
+	assert_float(got.g).is_equal_approx(want.g, COLOR_TOLERANCE)
+	assert_float(got.b).is_equal_approx(want.b, COLOR_TOLERANCE)
+
+
+func test_dark_syrtis_major_is_darker_than_bright_arabia_terra() -> void:
+	# Arrange
+	var ground := PlanetGround.from_config(_cfg)
+	# Act
+	var syrtis := ground.color_at(PlanetFrame.dir(SYRTIS_CELL.x, SYRTIS_CELL.y))
+	var arabia := ground.color_at(PlanetFrame.dir(ARABIA_CELL.x, ARABIA_CELL.y))
+	# Assert
+	assert_float(syrtis.get_luminance()).is_less(arabia.get_luminance())
 
 
 func test_planet_is_off_by_default() -> void:

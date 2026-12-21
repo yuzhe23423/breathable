@@ -5,7 +5,7 @@ extends Node3D
 ## level slides between its parent's surface and its own over `morph_seconds` instead of popping (story 061).
 ##
 ## Each tile is `tile_grid` × `tile_grid` cells of flat-shaded facets (normals softened toward the ground's slope, as
-## on the crater) coloured from the art palette by biome, height and slope, with skirts that hide cracks between
+## on the crater) coloured from real Mars's colour map, shaded by height and slope, with skirts that hide cracks between
 ## levels. Tile arrays are built on worker threads by the pure `build_tile`; finished tiles become meshes within a
 ## frame budget (`upload_budget_ms`, at most `uploads_per_frame`); a tile's nearest built ancestor is shown until it
 ## exists. The finest tiles carry collision, which is not built while `flying`.
@@ -57,7 +57,7 @@ var _tick := 0
 
 
 ## Uses `ground` for heights and biomes and the tuning `planet` block `cfg` (radius, tile_grid, max_level, split_k,
-## uploads_per_frame, upload_budget_ms, max_in_flight, cache_limit, skirt_fraction, normal_soften, palette,
+## uploads_per_frame, upload_budget_ms, max_in_flight, cache_limit, skirt_fraction, normal_soften,
 ## slope_shade, height_shade, morph_seconds, refine_move_ratio).
 ## Builds the two coarsest levels at once so something is always drawn.
 func setup(ground: PlanetGround, cfg: Dictionary) -> void:
@@ -119,7 +119,7 @@ static func build_tile(ground: PlanetGround, key: Vector4i, cfg: Dictionary) -> 
 			hs[j * side + i] = h
 			dirs[j * side + i] = d
 			if i > 0 and j > 0 and i < side - 1 and j < side - 1:
-				base[j * side + i] = biome_color(ground, d, cfg)
+				base[j * side + i] = ground.color_at(d)
 	var soften := float(cfg["normal_soften"])
 	var outward := origin.normalized()
 	var near_site := _reaches_site(ground, key, origin)
@@ -281,23 +281,9 @@ static func _pack_normal(v: Vector3) -> int:
 
 
 ## sRGB colour of ground in direction `d` at height `h` (metres above the radius) whose facet faces `up_dot` toward
-## the local up: the blended biome colour (`biome_color`), shaded by `shade`.
+## the local up: real Mars's colour there (`PlanetGround.color_at`), shaded by `shade`.
 static func ground_color(ground: PlanetGround, d: Vector3, h: float, up_dot: float, cfg: Dictionary) -> Color:
-	return shade(biome_color(ground, d, cfg), h, up_dot, cfg)
-
-
-## The palette colour of the biome in direction `d`, averaged with the biomes `biome_blend_deg` north, south, east and
-## west of it so biome borders fade instead of showing as hard lines from height.
-static func biome_color(ground: PlanetGround, d: Vector3, cfg: Dictionary) -> Color:
-	var palette: Dictionary = cfg["palette"]
-	var ll := PlanetFrame.lat_lon(d)
-	var t := deg_to_rad(float(cfg["biome_blend_deg"]))
-	var north := PlanetFrame.north_of(ll.x, ll.y) * t
-	var east := PlanetFrame.east_of(ll.y) * t
-	var sum := Color(0.0, 0.0, 0.0, 0.0)
-	for p: Vector3 in [d, d + north, d - north, d + east, d - east]:
-		sum += Color(String(palette.get(String(ground.biome_at(p.normalized())), palette["dust_plains"])))
-	return sum / 5.0
+	return shade(ground.color_at(d), h, up_dot, cfg)
 
 
 ## `base` darkened on steep facets (`up_dot` is how far the facet faces the local up) and on high ground (`h` metres).
@@ -336,9 +322,9 @@ static func _site_looks(ground: PlanetGround, pts: PackedVector3Array, hs: Packe
 				around += hs[clampi(j + corner.y, 0, side - 1) * side + clampi(i + corner.x, 0, side - 1)]
 			var up := _slope_normal(pts, side, a, outward).dot(dirs[a])
 			var look := terrain.face_look(Vector3(local.x, hs[a] - frame.lift, local.z), up, around * 0.25 - hs[a])
-			colors[a] = look[0]
+			colors[a] = look[0] * site["tone"]
 			hollows[a] = look[1]
-			weights[a] = float(site["weight"])
+			weights[a] = float(site["color_weight"])
 			locals[a] = Vector2(local.x, local.z)
 			if material == null:
 				material = site["material"]

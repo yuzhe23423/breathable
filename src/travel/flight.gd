@@ -3,7 +3,9 @@ extends Control
 ## The hop's full-screen sequence, about `travel.flight_seconds` long: a launch burn (`travel.launch_seconds`: the
 ## camera shakes and an orange glow rises until it fills the screen), the coast (the globe from orbit-like height
 ## with the great-circle arc from origin to destination and a dot moving along it) and a landing burn
-## (`travel.landing_seconds`: the glow falls away over the destination while the camera shakes). The site switch
+## (`travel.landing_seconds`: the glow falls away over the destination while the camera shakes). On the spherical
+## Mars the coast is seen in 3D instead (`HopView`, given by `use_hop_view`): the real planet below a copy of the
+## hopper, with the visor's overlays hidden until the landing burn. The site switch
 ## (`SiteManager.travel`) and the clock's advance by the flight hours happen as the landing burn starts, behind the
 ## full glow. Player input is locked throughout and nothing cancels a flight once it starts.
 ##
@@ -22,6 +24,8 @@ var _target: String = ""
 var _hours: float = 0.0
 var _t: float = 0.0
 var _switched: bool = false
+var _hop_view: HopView
+var _hidden_overlays: Array[CanvasItem] = []
 
 
 ## Takes the `travel` tuning block, the player (input lock, camera), the site manager and the sol clock.
@@ -30,6 +34,11 @@ func setup(cfg: Dictionary, player: Player, sites: SiteManager, day_night: DayNi
 	_player = player
 	_sites = sites
 	_day_night = day_night
+
+
+## Shows the coast through `view` (on the spherical Mars) instead of the drawn globe.
+func use_hop_view(view: HopView) -> void:
+	_hop_view = view
 
 
 ## Flies from globe site `from` to globe site `to` ({id, label, lat, lon}), landing on the site `target_id` (the
@@ -65,12 +74,46 @@ func _process(delta: float) -> void:
 	elif _t >= total - landing:
 		amp = 1.0 - smoothstep(total - landing, total, _t)
 	_shake(amp * float(_cfg["flight_shake"]))
+	_update_hop_view(launch, total - landing)
 	if _t >= total:
 		is_flying = false
 		_shake(0.0)
 		_player.set_input_locked(false)
 		_player.capture_mouse()
 	queue_redraw()
+
+
+# Runs the 3D coast between the end of the launch burn (`from`) and the start of the landing burn (`to`), both behind
+# the full glow.
+func _update_hop_view(from: float, to: float) -> void:
+	if _hop_view == null:
+		return
+	var coasting := _t >= from and _t < to
+	if coasting and not _hop_view.active:
+		_hop_view.begin(PlanetFrame.dir(float(_from["lat"]), float(_from["lon"])),
+			PlanetFrame.dir(float(_to["lat"]), float(_to["lon"])))
+		_show_overlays(false)
+	if not _hop_view.active:
+		return
+	if coasting:
+		_hop_view.show_at((_t - from) / (to - from))
+	else:
+		_hop_view.end()
+		_show_overlays(true)
+
+
+# Hides (or shows again) the visor's other overlays on this layer: the coast is seen from outside the helmet.
+func _show_overlays(show: bool) -> void:
+	if show:
+		for item in _hidden_overlays:
+			if is_instance_valid(item):
+				item.visible = true
+		_hidden_overlays.clear()
+		return
+	for child in get_parent().get_children():
+		if child != self and child is CanvasItem and (child as CanvasItem).visible:
+			(child as CanvasItem).visible = false
+			_hidden_overlays.append(child)
 
 
 func _shake(amount: float) -> void:
@@ -99,7 +142,8 @@ func _draw() -> void:
 		cover = smoothstep(launch - fade, launch, _t)
 		label = str(_cfg["launch_text"])
 	elif _t < total - landing:
-		_draw_coast(font, colors, clampf((_t - launch) / (total - launch - landing), 0.0, 1.0))
+		if _hop_view == null or not _hop_view.active:
+			_draw_coast(font, colors, clampf((_t - launch) / (total - launch - landing), 0.0, 1.0))
 		cover = maxf(1.0 - smoothstep(launch, launch + fade, _t), smoothstep(total - landing - fade, total - landing, _t))
 		label = str(_cfg["coast_format"]) % _to.get("label", "")
 	else:

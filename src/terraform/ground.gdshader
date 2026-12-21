@@ -40,6 +40,10 @@ varying float v_site;
 
 #include "res://src/planet/planet_morph.gdshaderinc"
 
+// The ground's specular in a site (Godot's default, the flat game's look); on the planet it fades to the open
+// planet's toward the site's edge.
+const float SITE_SPECULAR = 0.5;
+
 // Same transfer curve StandardMaterial3D.vertex_color_is_srgb applies.
 vec3 srgb_to_linear(vec3 c) {
 	vec3 low = c / 12.92;
@@ -91,4 +95,5 @@ void fragment() {
 	vec3 green = mix(moss_dark, moss_light, v_patch);
 	ALBEDO = mix(base, green, max(covered * moss_strength, patched * patch_strength) * flat_ground * v_site);
 	ROUGHNESS = 1.0;
+	SPECULAR = on_planet ? mix(PLANET_GROUND_SPECULAR, SITE_SPECULAR, v_site) : SITE_SPECULAR;
 }

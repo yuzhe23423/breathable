@@ -1,7 +1,7 @@
 class_name PlanetMap
 extends RefCounted
 ## What the map knows of the whole planet (ADR-0002 decision 10, story 060): an equirectangular image of the real
-## ground (each biome's palette colour, lighter on high ground and hill-shaded, from `PlanetGround`), a fog image of
+## ground (real Mars's colour, lighter on high ground and hill-shaded, from `PlanetGround`), a fog image of
 ## the same grid cleared round every point the player has stood, and the path walked as latitude/longitude points.
 ## Longitude runs east 0..360 across the image from its left edge, latitude 90..-90 down it.
 ##
@@ -37,12 +37,11 @@ func _init(cfg: Dictionary, planet_radius: float) -> void:
 	fog.fill(Color(1.0, 1.0, 1.0, 1.0))
 
 
-## Builds the ground image from `ground_of` (the planet's ground) and the tuning `planet` block `planet_cfg` (its
-## biome palette). Reads the ground only, so it may run on a worker thread.
-func bake(ground_of: PlanetGround, planet_cfg: Dictionary) -> void:
+## Builds the ground image from `ground_of` (the planet's ground). Reads the ground only, so it may run on a worker
+## thread.
+func bake(ground_of: PlanetGround) -> void:
 	var width := int(_cfg["width"])
 	var height := int(_cfg["height"])
-	var palette: Dictionary = planet_cfg["palette"]
 	var relief := float(_cfg["relief_shade"])
 	var hill := float(_cfg["hillshade"])
 	var image := Image.create(width, height, false, Image.FORMAT_RGB8)
@@ -59,8 +58,7 @@ func bake(ground_of: PlanetGround, planet_cfg: Dictionary) -> void:
 			var east := heights[j * width + (i + 1) % width] - h
 			var south := heights[mini(j + 1, height - 1) * width + i] - h
 			var lit := clampf(-(east + south) / cell * hill, -1.0, 1.0)
-			var biome := String(ground_of.biome_at(PlanetFrame.dir(_lat_of(j, height), _lon_of(i, width))))
-			var color := Color(String(palette.get(biome, palette["dust_plains"])))
+			var color := ground_of.color_at(PlanetFrame.dir(_lat_of(j, height), _lon_of(i, width)))
 			color = color.lightened(clampf(h * relief, 0.0, 1.0)) if h > 0.0 else color.darkened(clampf(-h * relief, 0.0, 1.0))
 			color = color.lightened(lit) if lit > 0.0 else color.darkened(-lit)
 			image.set_pixel(i, j, color)

@@ -9,7 +9,9 @@ extends Node3D
 ## Implements: design/game-brief.md (Features 8, Challenge), story 008.
 
 ## Keys every entry of `day.moons` must carry.
-const MOON_KEYS: Array[String] = ["radius", "stretch", "lumpiness", "color", "laps", "peak_time", "heading_deg", "peak_deg"]
+## `span_deg` is how many degrees of sky the moon's longest axis spans from the eye (the real size seen from the
+## surface of Mars, or a bright star's point for a moon whose real size is under a pixel).
+const MOON_KEYS: Array[String] = ["span_deg", "stretch", "lumpiness", "color", "laps", "peak_time", "heading_deg", "peak_deg"]
 const STAR_KEYS: Array[String] = ["count", "distance", "point_size", "min_height", "brightness", "fade"]
 const LAMP_KEYS: Array[String] = ["energy", "range", "angle_deg", "attenuation", "color", "tilt_deg", "offset"]
 const MOON_SEGMENTS := 8
@@ -134,7 +136,11 @@ func setup(cfg: Dictionary, noon_dir: Vector3, sun: DirectionalLight3D, sun_ener
 		body.mesh = st.commit()
 		body.material_override = _moon_material
 		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body.scale = Vector3(moon["stretch"][0], moon["stretch"][1], moon["stretch"][2]) * float(moon["radius"])
+		var stretch := Vector3(moon["stretch"][0], moon["stretch"][1], moon["stretch"][2])
+		# The sphere mesh is 1 m across, so scaling by the span's chord at `moon_distance` over the longest stretch
+		# makes the longest axis span `span_deg`.
+		var chord := 2.0 * tan(deg_to_rad(float(moon["span_deg"])) * 0.5) * float(cfg["moon_distance"])
+		body.scale = stretch * chord / maxf(stretch.x, maxf(stretch.y, stretch.z))
 		add_child(body)
 		_moons.append(body)
 		_moon_cfgs.append(moon)
@@ -181,7 +187,9 @@ func _process(delta: float) -> void:
 	if time_of_day >= 1.0:
 		time_of_day -= 1.0
 		sol += 1
-	var eye := _camera.global_position
+	# The stars and moons ride with whichever camera draws (the player's, or the hop's riding camera).
+	var view := get_viewport().get_camera_3d()
+	var eye := (view if view != null else _camera).global_position
 	var signal_now := signal_at(eye)
 	var sky_fade: Array = _cfg["sky_fade"]
 	var sun_fade: Array = _cfg["sun_fade"]

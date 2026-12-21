@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The screens on the spherical Mars: the map knows the whole planet (its ground image, fog cleared where the player
+## The screens on the spherical Mars: the map knows the whole planet (its ground image in real Mars colour, fog cleared where the player
 ## has stood, the path walked) and shows it as a globe or a flat map; the HUD shows the biome underfoot and the local
 ## time; a hop costs the same fuel as on the flat sites and lands at the target's landing zone in the same world; walking
 ## into another site shows its map relief baked ahead, without stopping the game to bake it (story 061).
@@ -79,7 +79,8 @@ func test_the_map_bakes_the_planet_and_clears_fog_where_the_player_has_stood() -
 	# Assert
 	var pole := map.ground.get_pixelv(map.pixel_of(89.0, 0.0))
 	var plains := map.ground.get_pixelv(map.pixel_of(_lat_lon("arcadia").x, _lat_lon("arcadia").y))
-	assert_float(pole.b).override_failure_message("pole not icy").is_greater(pole.r)
+	assert_float(pole.get_luminance()).override_failure_message("pole cap not brighter than the plains") \
+		.is_greater(plains.get_luminance())
 	assert_float(plains.r).override_failure_message("plains not rust").is_greater(plains.b)
 	assert_bool(map.seen(_lat_lon("arcadia").x, _lat_lon("arcadia").y)).is_true()
 	assert_bool(seen_before).is_false()
