@@ -7,7 +7,9 @@ extends Control
 ## Mars the coast is seen in 3D instead (`HopView`, given by `use_hop_view`): the real planet below a copy of the
 ## hopper, with the visor's overlays hidden until the landing burn. The site switch
 ## (`SiteManager.travel`) and the clock's advance by the flight hours happen as the landing burn starts, behind the
-## full glow. Player input is locked throughout and nothing cancels a flight once it starts.
+## full glow. Player input is locked throughout and nothing cancels a flight once it starts. Every hopper rig in the
+## tree (the real hopper and the coast's copy) takes the hop's pose (`HopperRig.flight_pose`, timed by
+## `travel.hopper_motion`): door, burn and dust, folding legs, shocks, lamp and beacon.
 ##
 ## Implements: design/gdd/mars-travel.md (rule 11), story 045.
 
@@ -26,6 +28,7 @@ var _t: float = 0.0
 var _switched: bool = false
 var _hop_view: HopView
 var _hidden_overlays: Array[CanvasItem] = []
+var _motion: Dictionary = {}
 
 
 ## Takes the `travel` tuning block, the player (input lock, camera), the site manager and the sol clock.
@@ -34,6 +37,11 @@ func setup(cfg: Dictionary, player: Player, sites: SiteManager, day_night: DayNi
 	_player = player
 	_sites = sites
 	_day_night = day_night
+	var motion: Variant = cfg.get("hopper_motion")
+	if not motion is Dictionary or not (motion as Dictionary).has_all(HopperRig.MOTION_KEYS):
+		push_error("tuning.json: travel.hopper_motion needs %s; the hopper keeps still in flight" % ", ".join(HopperRig.MOTION_KEYS))
+		return
+	_motion = motion
 
 
 ## Shows the coast through `view` (on the spherical Mars) instead of the drawn globe.
@@ -75,8 +83,10 @@ func _process(delta: float) -> void:
 		amp = 1.0 - smoothstep(total - landing, total, _t)
 	_shake(amp * float(_cfg["flight_shake"]))
 	_update_hop_view(launch, total - landing)
+	_pose_hoppers(HopperRig.flight_pose(_t, total, launch, landing, _motion) if not _motion.is_empty() else {})
 	if _t >= total:
 		is_flying = false
+		_pose_hoppers(HopperRig.REST)
 		_shake(0.0)
 		_player.set_input_locked(false)
 		_player.capture_mouse()
@@ -100,6 +110,14 @@ func _update_hop_view(from: float, to: float) -> void:
 	else:
 		_hop_view.end()
 		_show_overlays(true)
+
+
+# Puts every hopper rig in the tree in `pose` (none when there is no motion block).
+func _pose_hoppers(pose: Dictionary) -> void:
+	if _motion.is_empty():
+		return
+	for rig: Node in get_tree().get_nodes_in_group(HopperRig.GROUP):
+		(rig as HopperRig).apply(pose)
 
 
 # Hides (or shows again) the visor's other overlays on this layer: the coast is seen from outside the helmet.

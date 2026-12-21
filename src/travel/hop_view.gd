@@ -41,6 +41,8 @@ func setup(cfg: Dictionary, ground: PlanetGround, radius: float, hopper_id: Stri
 	_radius = radius
 	_hopper_nodes = hopper_nodes
 	model = MachineModels.build(hopper_id)
+	if model is HopperRig:
+		(model as HopperRig).ground_effects = false
 	model.visible = false
 	add_child(model)
 	camera = Camera3D.new()

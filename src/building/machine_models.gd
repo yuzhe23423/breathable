@@ -68,6 +68,8 @@ const STEAM_VENTS := {
 const PAD_TOP := 0.3
 ## The hopper's machine id; its model is `HopperModel` (rebuilt from its scan), not parts listed here.
 const HOPPER := "hopper"
+## Meta on a model's mesh that the machines' dust coat leaves clean (a flame).
+const NO_DUST_META := "no_dust"
 ## Height of the hopper's cabin floor above the ground at its centre, and the half-width of the cabin inside its walls.
 const HOPPER_CABIN_FLOOR := 2.6
 const HOPPER_CABIN_HALF := 1.2

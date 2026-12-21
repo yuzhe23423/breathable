@@ -152,6 +152,17 @@
     "hop_view_far_m": 40.0,
     "hop_view_tilt_deg": 35.0,
     "hop_view_aim_deg": 10.0,
+    "hopper_motion": {
+      "door_seconds": 0.6,
+      "ignite_seconds": 0.3,
+      "fold_seconds": 1.5,
+      "coast_burn_share": 0.12,
+      "touchdown_seconds": 0.7,
+      "lamp_flight": 0.35,
+      "beacon_period": 1.2,
+      "beacon_on_share": 0.3,
+      "flame_flicker": 0.08
+    },
     "sol_hours": 24.6,
     "launch_text": "LAUNCH BURN",
     "coast_format": "COASTING TO %s",

@@ -203,7 +203,7 @@ func _add_steam(at: Vector3) -> CPUParticles3D:
 ## Every mesh of `node` draws the shared dust layer over its own material.
 func _overlay_dust(node: Node) -> void:
 	for child: Node in node.get_children():
-		if child is MeshInstance3D:
+		if child is MeshInstance3D and not child.has_meta(MachineModels.NO_DUST_META):
 			(child as MeshInstance3D).material_overlay = _dust_overlay
 		_overlay_dust(child)
 
