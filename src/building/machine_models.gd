@@ -66,9 +66,11 @@ const STEAM_VENTS := {
 }
 ## Height of the launch pad's slab top above the ground at its centre; the hopper's legs stand on it.
 const PAD_TOP := 0.3
+## The hopper's machine id; its model is `HopperModel` (rebuilt from its scan), not parts listed here.
+const HOPPER := "hopper"
 ## Height of the hopper's cabin floor above the ground at its centre, and the half-width of the cabin inside its walls.
-const HOPPER_CABIN_FLOOR := 1.9
-const HOPPER_CABIN_HALF := 1.0
+const HOPPER_CABIN_FLOOR := 2.6
+const HOPPER_CABIN_HALF := 1.2
 ## Half-width of the cabin to the outside of its walls, and the height of its roof above the floor.
 const HOPPER_CABIN_OUTER := HOPPER_CABIN_HALF + 0.08
 const HOPPER_CABIN_ROOF := 2.0
@@ -79,7 +81,7 @@ const HOPPER_LANDING := 0.55
 const HOPPER_LADDER_HALF := 0.25
 const HOPPER_LADDER_OUT := 0.5
 ## Where the four legs meet the pad, from the centre on each axis, and how thick their feet are.
-const HOPPER_LEG_SPREAD := 1.5
+const HOPPER_LEG_SPREAD := 2.1
 const HOPPER_LEG_RADIUS := 0.24
 const FAN_BLADES := 3
 const FAN_PITCH := 0.35
@@ -91,6 +93,8 @@ static var _materials: Dictionary = {}
 ## Builds a node with the model of machine `id`. When `override` is given every part uses it
 ## (the ghost) and casts no shadow.
 static func build(id: String, override: Material = null) -> Node3D:
+	if id == HOPPER:
+		return _overridden(HopperModel.build(), override)
 	if not _parts.has(id):
 		_parts[id] = _make_parts(id)
 	var root := Node3D.new()
@@ -120,6 +124,16 @@ static func build(id: String, override: Material = null) -> Node3D:
 		node.transform = pivots[group].transform.affine_inverse() * node.transform
 		pivots[group].add_child(node)
 	return root
+
+
+# `model` with every mesh drawn in `override` and casting no shadow (the ghost), or as built when `override` is null.
+static func _overridden(model: Node3D, override: Material) -> Node3D:
+	if override == null:
+		return model
+	for node: Node in model.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_override = override
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return model
 
 
 static func _make_parts(id: String) -> Array[Dictionary]:
@@ -376,43 +390,6 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_torus(parts, 1.5, 1.7, Vector3(0.0, PAD_TOP - 0.09, 0.0), ORANGE)
 			_box(parts, Vector3(1.4, 0.02, 0.2), Vector3(0.0, PAD_TOP + 0.01, 0.0), DARK)
 			_box(parts, Vector3(0.2, 0.02, 1.4), Vector3(0.0, PAD_TOP + 0.01, 0.0), DARK)
-		"hopper":
-			var f := HOPPER_CABIN_FLOOR
-			var w := HOPPER_CABIN_OUTER
-			var door := HOPPER_DOOR_HALF
-			var ladder := w + HOPPER_LADDER_OUT
-			_cyl(parts, 0.32, 0.6, 0.6, Vector3(0.0, PAD_TOP + 0.5, 0.0), DARK, 10)
-			_cyl(parts, 0.85, 0.95, f - PAD_TOP - 0.75, Vector3(0.0, (f + PAD_TOP + 0.75) * 0.5, 0.0), WHITE, 8)
-			_cyl(parts, 0.97, 0.97, 0.14, Vector3(0.0, PAD_TOP + 1.0, 0.0), ORANGE, 8)
-			for sx: float in [-1.0, 1.0]:
-				for sz: float in [-1.0, 1.0]:
-					_cyl(parts, 0.06, 0.06, 1.5, Vector3(sx * 1.15, PAD_TOP + 0.75, sz * 1.15), GREY, 6, 0.0,
-						Vector3(-sz * 30.0, 0.0, sx * 30.0))
-					_cyl(parts, 0.22, HOPPER_LEG_RADIUS, 0.08, Vector3(sx * HOPPER_LEG_SPREAD, PAD_TOP + 0.04,
-						sz * HOPPER_LEG_SPREAD), ORANGE, 8)
-			_box(parts, Vector3(2.0 * w, 0.12, 2.0 * w), Vector3(0.0, f - 0.06, 0.0), SHADE)
-			_box(parts, Vector3(2.0 * w, 0.14, 2.0 * w), Vector3(0.0, f + 0.05, 0.0), ORANGE)
-			for side: float in [-1.0, 1.0]:
-				_box(parts, Vector3(0.08, 2.0, 2.0 * w), Vector3(side * (w - 0.04), f + 1.0, 0.0), WHITE)
-			_box(parts, Vector3(2.0 * w, 2.0, 0.08), Vector3(0.0, f + 1.0, -(w - 0.04)), WHITE)
-			for sx: float in [-1.0, 1.0]:
-				_box(parts, Vector3(w - door, 2.0, 0.08), Vector3(sx * (w + door) * 0.5, f + 1.0, w - 0.04), WHITE)
-			_box(parts, Vector3(2.0 * door, 0.3, 0.08), Vector3(0.0, f + 1.85, w - 0.04), WHITE)
-			_box(parts, Vector3(2.0 * door - 0.06, 0.05, 0.8), Vector3(0.0, f + 2.02, w + 0.36), ORANGE, 0.0,
-				Vector3(-14.0, 0.0, 0.0))
-			_box(parts, Vector3(1.0, 0.5, 0.12), Vector3(0.0, f + 1.25, -(w - 0.04)), CYAN, 0.6)
-			_box(parts, Vector3(0.12, 0.45, 0.8), Vector3(w - 0.04, f + 1.25, 0.0), CYAN, 0.6)
-			_box(parts, Vector3(2.0 * w + 0.04, 0.14, 2.0 * w + 0.04), Vector3(0.0, f + 2.0, 0.0), ORANGE)
-			_cyl(parts, 0.35, w * 1.25, 0.45, Vector3(0.0, f + 2.3, 0.0), WHITE, 8, 0.0, Vector3(0.0, 22.5, 0.0))
-			_cyl(parts, 0.06, 0.06, 0.5, Vector3(0.3, f + 2.75, 0.0), GREY, 6)
-			_box(parts, Vector3(1.2, 0.04, 0.3), Vector3(0.0, f + 1.9, 0.0), WINDOW_WARM, 1.5)
-			_box(parts, Vector3(1.2, 0.6, 0.4), Vector3(0.0, f + 0.6, -(w - 0.28)), GREY)
-			_box(parts, Vector3(0.9, 0.04, 0.3), Vector3(0.0, f + 0.92, -(w - 0.3)), CYAN, 1.2, Vector3(-30.0, 0.0, 0.0))
-			_box(parts, Vector3(2.0 * door, 0.06, HOPPER_LANDING - 0.05), Vector3(0.0, f - 0.03, w + (HOPPER_LANDING + 0.05) * 0.5), GREY)
-			for sx: float in [-1.0, 1.0]:
-				_box(parts, Vector3(0.05, f - PAD_TOP, 0.05), Vector3(sx * HOPPER_LADDER_HALF, (f + PAD_TOP) * 0.5, ladder), GREY)
-			for i in 5:
-				_box(parts, Vector3(2.0 * HOPPER_LADDER_HALF, 0.04, 0.04), Vector3(0.0, PAD_TOP + 0.3 * (i + 1), ladder), GREY)
 		"foundation":
 			var c := PIECE_SIZE
 			_box(parts, Vector3(c, 1.2, c), Vector3(0.0, -0.6, 0.0), SHADE)

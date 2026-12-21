@@ -200,6 +200,27 @@ func test_cabin_side_wall_stops_body_inside() -> void:
 	assert_float(ends.x).is_less_equal(MachineModels.HOPPER_CABIN_OUTER - Hopper.WALL_HALF - BODY_RADIUS + 0.001)
 
 
+func test_cut_cabin_corner_stops_body_inside() -> void:
+	# Arrange: on the floor, walking from the middle toward the front-right corner, which the octagon cuts off.
+	var target := Vector2(0.85, 0.85)
+	var diagonal := (MachineModels.HOPPER_CABIN_OUTER * 2.0 - HopperModel.CABIN_CUT) / sqrt(2.0)
+
+	# Act
+	var ends := Hopper.resolve(target, Vector2.ZERO, BODY_RADIUS, 0.0, STEP)
+
+	# Assert: no nearer the corner wall's middle line than the body's radius.
+	assert_float((ends.x + ends.y) / sqrt(2.0)).is_less_equal(diagonal - Hopper.WALL_HALF - BODY_RADIUS + 0.001)
+
+
+func test_cut_cabin_corner_is_not_floor() -> void:
+	# Arrange: a point inside the cabin's square but outside its octagon.
+	var corner := Vector2(MachineModels.HOPPER_CABIN_OUTER - 0.05, -(MachineModels.HOPPER_CABIN_OUTER - 0.05))
+
+	# Act / Assert
+	assert_bool(Hopper.over_floor(corner)).is_false()
+	assert_bool(Hopper.over_floor(Vector2(0.5, -0.5))).is_true()
+
+
 func test_doorway_lets_body_walk_out_onto_landing() -> void:
 	# Arrange: on the floor, walking out through the middle of the doorway.
 	var inside := Vector2(0.0, 0.3)

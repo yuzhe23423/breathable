@@ -18,10 +18,10 @@ const CFG_KEYS := ["pad_recipe", "hopper_recipe", "pad_max_spread", "cabin_radiu
 ## How far below the cabin floor, in metres, the feet may be and still count as on it.
 const FLOOR_TOLERANCE := 0.05
 ## Half the thickness of the cabin walls, and the console against the back wall: its half-width and the line of its
-## front edge.
+## front edge, from the model.
 const WALL_HALF := 0.04
-const CONSOLE_HALF := 0.6
-const CONSOLE_FRONT := -0.6
+const CONSOLE_HALF := HopperModel.CONSOLE.x * 0.5
+const CONSOLE_FRONT := -(MachineModels.HOPPER_CABIN_HALF - HopperModel.CONSOLE.z)
 ## How far out from the ladder, beyond the body touching it, a body still counts as at the ladder.
 const LADDER_REACH := 0.15
 
@@ -89,10 +89,11 @@ static func find(list: Array[Dictionary], cfg: Dictionary) -> Dictionary:
 
 ## Where a body of `radius` moving from `from` to `to` ends up, both relative to the hopper's centre, with its feet
 ## `feet` metres above the cabin floor. Lower than `step` below the floor, the hull, legs and ladder are solid; from
-## there up to the roof the cabin walls and the console are, with the doorway open; above the roof nothing is.
+## there up to the roof the cabin walls and the console are, with the doorway open; above the roof nothing is. The hull
+## and the walls follow the model's outlines (`HopperModel.body_outline`, `HopperModel.cabin_outline`).
 static func resolve(to: Vector2, from: Vector2, radius: float, feet: float, step: float) -> Vector2:
 	if feet < -step:
-		to = _out_of_square(to, MachineModels.HOPPER_CABIN_OUTER + radius)
+		to = _out_of_outline(to, HopperModel.body_outline(), radius)
 		var leg := MachineModels.HOPPER_LEG_SPREAD
 		for corner: Vector2 in [Vector2(leg, leg), Vector2(-leg, leg), Vector2(leg, -leg), Vector2(-leg, -leg)]:
 			to = _off_segment(to, from, corner, corner, radius + MachineModels.HOPPER_LEG_RADIUS)
@@ -108,7 +109,7 @@ static func resolve(to: Vector2, from: Vector2, radius: float, feet: float, step
 ## True when ground point `p`, relative to the hopper's centre, is over the cabin floor or the landing outside its door.
 static func over_floor(p: Vector2) -> bool:
 	var half := MachineModels.HOPPER_CABIN_OUTER
-	return (absf(p.x) <= half and absf(p.y) <= half) \
+	return Geometry2D.is_point_in_polygon(p, HopperModel.cabin_outline()) \
 		or (absf(p.x) <= MachineModels.HOPPER_DOOR_HALF and p.y > 0.0 and p.y <= half + MachineModels.HOPPER_LANDING)
 
 
@@ -125,19 +126,24 @@ static func at_ladder(p: Vector2, radius: float) -> bool:
 		and p.y <= ladder + radius + LADDER_REACH
 
 
-## The cabin's wall lines (along the middle of each wall) and the console's front edge, as [from, to] pairs.
+## The cabin's wall lines (along the middle of each wall of its octagon, the front one split by the doorway) and the
+## console's front edge, as [from, to] pairs.
 static func _walls() -> Array:
-	var outer := MachineModels.HOPPER_CABIN_OUTER
-	var mid := outer - WALL_HALF
+	var mid := ModelKit.inset(HopperModel.cabin_outline(), WALL_HALF)
+	var front := MachineModels.HOPPER_CABIN_OUTER - WALL_HALF
 	var door := MachineModels.HOPPER_DOOR_HALF
-	return [
-		[Vector2(-outer, -mid), Vector2(outer, -mid)],
-		[Vector2(-mid, -outer), Vector2(-mid, outer)],
-		[Vector2(mid, -outer), Vector2(mid, outer)],
-		[Vector2(-outer, mid), Vector2(-door, mid)],
-		[Vector2(door, mid), Vector2(outer, mid)],
-		[Vector2(-CONSOLE_HALF, CONSOLE_FRONT), Vector2(CONSOLE_HALF, CONSOLE_FRONT)],
-	]
+	var walls := [[Vector2(-CONSOLE_HALF, CONSOLE_FRONT), Vector2(CONSOLE_HALF, CONSOLE_FRONT)]]
+	for i in mid.size():
+		var a := mid[i]
+		var b := mid[(i + 1) % mid.size()]
+		if absf(a.y - front) < 0.001 and absf(b.y - front) < 0.001:
+			var left := Vector2(minf(a.x, b.x), front)
+			var right := Vector2(maxf(a.x, b.x), front)
+			walls.append([left, Vector2(-door, front)])
+			walls.append([Vector2(door, front), right])
+		else:
+			walls.append([a, b])
+	return walls
 
 
 ## `to` pushed out to `reach` from the nearest point of segment `a`-`b`, toward the side `from` came from when `to`
@@ -156,13 +162,19 @@ static func _off_segment(to: Vector2, from: Vector2, a: Vector2, b: Vector2, rea
 	return near + away.normalized() * reach
 
 
-## `to` moved out through the nearest side of the square of half-width `half` around the centre.
-static func _out_of_square(to: Vector2, half: float) -> Vector2:
-	if absf(to.x) >= half or absf(to.y) >= half:
+## `to` moved to the nearest edge of convex `outline` grown by `radius`, when it is inside it.
+static func _out_of_outline(to: Vector2, outline: PackedVector2Array, radius: float) -> Vector2:
+	var grown := ModelKit.inset(outline, -radius)
+	if not Geometry2D.is_point_in_polygon(to, grown):
 		return to
-	if absf(to.x) > absf(to.y):
-		return Vector2((1.0 if to.x >= 0.0 else -1.0) * half, to.y)
-	return Vector2(to.x, (1.0 if to.y >= 0.0 else -1.0) * half)
+	var best := to
+	var best_d := INF
+	for i in grown.size():
+		var near := Geometry2D.get_closest_point_to_segment(to, grown[i], grown[(i + 1) % grown.size()])
+		if near.distance_to(to) < best_d:
+			best_d = near.distance_to(to)
+			best = near
+	return best
 
 
 ## Units of `offered` a tank holding `tank` of `tank_max` takes: as much as fits, never fewer than 0.
