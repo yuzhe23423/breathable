@@ -54,17 +54,41 @@ var _classes: Dictionary = {}
 ## Adds `geo` to class `cls`, moved by `place`, tinted `tint` (multiplies the class material's colour; sRGB).
 ## Returns the kit, so adds chain.
 func add(cls: String, geo: Geo, place := Transform3D.IDENTITY, tint := Color.WHITE) -> ModelKit:
+	var cols := PackedColorArray()
+	cols.resize(geo.verts.size())
+	cols.fill(tint)
+	_append(cls, geo.verts, geo.uvs, cols, place)
+	return self
+
+
+## Adds everything added to `other` so far, moved by `place`: for a part that repeats whole, like one of a pair.
+## Returns the kit, so adds chain.
+func merge(other: ModelKit, place := Transform3D.IDENTITY) -> ModelKit:
+	for cls: String in other._classes:
+		var from: Dictionary = other._classes[cls]
+		_append(cls, from["v"], from["uv"], from["c"], place)
+	return self
+
+
+func _append(cls: String, points: PackedVector3Array, uvs: PackedVector2Array, cols: PackedColorArray,
+		place: Transform3D) -> void:
 	if not _classes.has(cls):
 		_classes[cls] = {"v": PackedVector3Array(), "uv": PackedVector2Array(), "c": PackedColorArray()}
 	var into: Dictionary = _classes[cls]
-	var flip := place.basis.determinant() < 0.0
-	for i in range(0, geo.verts.size(), 3):
-		var order := [i, i + 2, i + 1] if flip else [i, i + 1, i + 2]
-		for k: int in order:
-			into["v"].append(place * geo.verts[k])
-			into["uv"].append(geo.uvs[k])
-			into["c"].append(tint)
-	return self
+	var verts: PackedVector3Array = place * points
+	if place.basis.determinant() < 0.0:
+		# a mirrored part: swap two corners of each triangle, so it still faces outward
+		uvs = uvs.duplicate()
+		for i in range(0, verts.size(), 3):
+			var v := verts[i + 1]
+			verts[i + 1] = verts[i + 2]
+			verts[i + 2] = v
+			var uv := uvs[i + 1]
+			uvs[i + 1] = uvs[i + 2]
+			uvs[i + 2] = uv
+	into["v"].append_array(verts)
+	into["uv"].append_array(uvs)
+	into["c"].append_array(cols)
 
 
 ## The material classes added so far.
@@ -99,14 +123,23 @@ func build(materials: Dictionary) -> Node3D:
 		out_uv.resize(verts.size())
 		out_c.resize(verts.size())
 		for i in range(0, verts.size(), 3):
-			var n := (verts[i + 1] - verts[i]).cross(verts[i + 2] - verts[i]).normalized()
+			var a := verts[i]
+			var b := verts[i + 1]
+			var c := verts[i + 2]
+			var n := (b - a).cross(c - a).normalized()
 			# Godot's front faces are clockwise: the kit's counter-clockwise a, b, c goes out as a, c, b.
-			for k in 3:
-				var src: int = i + [0, 2, 1][k]
-				out_v[i + k] = verts[src]
-				out_n[i + k] = n
-				out_uv[i + k] = uvs[src]
-				out_c[i + k] = cols[src]
+			out_v[i] = a
+			out_v[i + 1] = c
+			out_v[i + 2] = b
+			out_n[i] = n
+			out_n[i + 1] = n
+			out_n[i + 2] = n
+			out_uv[i] = uvs[i]
+			out_uv[i + 1] = uvs[i + 2]
+			out_uv[i + 2] = uvs[i + 1]
+			out_c[i] = cols[i]
+			out_c[i + 1] = cols[i + 2]
+			out_c[i + 2] = cols[i + 1]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = out_v
