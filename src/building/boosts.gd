@@ -144,7 +144,7 @@ func _show(entry: Dictionary) -> void:
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.outline_size = LABEL_OUTLINE
 	label.outline_modulate = PlayerHud.SHADOW
-	label.modulate = PlayerHud.CODE_GREEN
+	label.modulate = Surfaces.label_ink(PlayerHud.CODE_GREEN)
 	label.text = _cfg["label_format"] % mult_text(mult_of(entry))
 	var height := float(_cfg["label_heights"].get(entry["id"], 2.0))
 	add_child(label)

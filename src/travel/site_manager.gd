@@ -26,6 +26,8 @@ var _sites: Dictionary[String, SiteWorld] = {}
 var builder: Callable
 var _presets: Dictionary[String, Dictionary] = {}
 var _current: SiteWorld
+# The ground of a site about to be visited for the first time (`prepare`).
+var _ahead: SiteTerrain
 var _home_id: String
 var _world_root: Node
 var _player: Player
@@ -161,6 +163,22 @@ func knows(site_id: String) -> bool:
 	return _sites.has(site_id) or _presets.has(site_id)
 
 
+## Starts working out the ground of `site_id` on the worker threads when it has not been visited yet, so that landing there
+## does not hold the game up; the hop's coast waits for it (`is_prepared`).
+func prepare(site_id: String) -> void:
+	var preset: Dictionary = _presets.get(site_id, {})
+	if on_planet or _sites.has(site_id) or not preset.has("terrain") or (_ahead != null and _ahead.id == site_id):
+		return
+	_drop_ahead()
+	_ahead = SiteWorld.ground_of(preset, site_id)
+	_ahead.prepare_ground()
+
+
+## Whether `travel` to `site_id` would not have to wait for ground that `prepare` started on.
+func is_prepared(site_id: String) -> bool:
+	return _ahead == null or _ahead.id != site_id or _ahead.ground_ready()
+
+
 ## Detaches the current site, attaches `site_id`'s (built from its preset on the first visit), lands the hopper there
 ## when `carry_hopper` (on the player's pad, else the landing zone, else the nearest clear flat spot within
 ## `travel.landing_search` m), emits `site_changed` and stands the player beside the hopper (or on the landing spot).
@@ -265,9 +283,17 @@ func _build(site_id: String) -> SiteWorld:
 	var site := SiteWorld.new()
 	site.name = "SiteWorld_" + site_id
 	site.site_id = site_id
-	site.build(_presets[site_id])
+	site.build(_presets[site_id], _ahead if _ahead != null and _ahead.id == site_id else null)
+	_drop_ahead()
 	_sites[site_id] = site
 	return site
+
+
+# Lets go of the ground made ahead; the worker threads must be done with it first.
+func _drop_ahead() -> void:
+	if _ahead != null:
+		_ahead.finish_ground()
+		_ahead = null
 
 
 ## Starts `site` again (settling what it made while idle) or idles it, remembering when.
@@ -328,6 +354,8 @@ func _put_hopper(site: SiteWorld, hopper: Dictionary, at: Vector2) -> void:
 
 
 func _exit_tree() -> void:
+	if _ahead != null:
+		_ahead.finish_ground()
 	for site: SiteWorld in away():
 		if is_instance_valid(site) and site.get_parent() == null:
 			site.free()

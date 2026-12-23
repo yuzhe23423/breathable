@@ -147,14 +147,34 @@ func test_every_site_backdrop_reaches_past_the_tiles() -> void:
 		var per := int(cfg["backdrop_per_side"])
 
 		# Act
-		var verts: PackedVector3Array = _ground(site).backdrop_arrays()[Mesh.ARRAY_VERTEX]
+		var arrays := _ground(site).backdrop_arrays()
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 
-		# Assert: two triangles per cell of every ring, and the outermost ring at the reach.
-		assert_int(verts.size()).is_equal(rings * per * 4 * 6)
+		# Assert: every ring's corners once, two triangles per cell between them, and the outermost ring at the reach.
+		assert_int(verts.size()).is_equal((rings + 1) * per * 4)
+		assert_int(index.size()).is_equal(rings * per * 4 * 6)
 		var widest := 0.0
 		for v in verts:
 			widest = maxf(widest, maxf(absf(v.x), absf(v.z)))
 		assert_float(widest).is_equal_approx(float(cfg["backdrop_reach"]), 0.01)
+
+
+func test_every_site_backdrop_faces_up_and_stays_below_the_tiles_at_their_edge() -> void:
+	for site in SITES:
+		# Arrange
+		var ground := _ground(site)
+		var per := int(_cfg(site)["backdrop_per_side"])
+
+		# Act
+		var arrays := ground.backdrop_arrays()
+
+		# Assert
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
+			assert_float(normal.y).is_greater(0.0)
+		for v in per * 4:
+			assert_float(verts[v].y).is_less(ground.height_at(verts[v].x, verts[v].z))
 
 
 func test_polar_steep_wall_rises_north_of_the_trough_floor_only() -> void:

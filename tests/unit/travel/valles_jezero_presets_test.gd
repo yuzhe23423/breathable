@@ -17,7 +17,7 @@ func _common(kind: String) -> Dictionary:
 		"landing_flat": 10.0, "landing_blend": 8.0, "ring_width": 2.0, "noise": 1.0, "noise_scale": 0.02, "octaves": 3,
 		"tint_scale": 0.3, "rise_start": 70.0, "rise_height": 0.0, "frost": 0.0, "jitter": 0.05, "band_height": 5.0,
 		"steep_up": 0.9, "steep_blend": 0.15, "backdrop_reach": 300.0, "backdrop_rings": 6, "backdrop_per_side": 8,
-		"haze_mult": 0.25, "layer_vary": 0.5, "layer_break": 0.3, "crater_spacing": 20.0, "crater_density": 0.3,
+		"haze_mult": 0.25, "layer_vary": 0.5, "layer_break": 0.3, "crater_spacing": 20.0, "crater_density": 0.3, "stones": 0.2, "cliff_scale": 1.0,
 		"crater_min": 2.0, "crater_max": 6.0, "crater_depth": 0.15}
 
 

@@ -22,8 +22,8 @@ After play: looks good, but progress feels too fast, need slower more machines, 
 **Intent:** payoff builds *(you said: reveal only at full terraform)* · staged failure *(provisional)*
 
 ## Look and references
-- Look: low-poly Mars with warm volumetric dust light — rust and ochre ground, butterscotch sky with a pale small sun, cold blue-grey shadows; a white drop pod and base modules with orange trim. As terraform rises the sky shifts toward blue, ice patches melt into teal water, green moss spreads. Signature detail: the helmet visor's inner edge framing the screen — scuffed glass, faint reflection, which glitches into green code when "oxygen" is low. Every figure drawn, no emoji, no plain circles. *(provisional)*
-- References: Valheim (low-poly with volumetric light), Subnautica (first-person gathering under a need clock), The Martian (lonely Mars survival) *(guessed)*
+- Look: photorealistic Mars, as a rover's own photographs show it *(you said 2026-12-22: "increase overall game quality, photorealistic", direction A)* — rust and ochre soil with real stones, frost and sand ripples, layered cliffs, grey rocks under dust, a pale dusty sky with a small sun and soft haze; a white drop pod and base modules with orange trim, their paint scuffed, dusty and stained, their rooms lit by the ceiling lamps. As terraform rises the sky shifts toward blue, frost melts into clear water, lichen, moss, grass and shrubs spread. Signature detail: the helmet visor's inner edge framing the screen — scuffed glass, faint reflection, which glitches into green code when "oxygen" is low. Every figure drawn, no emoji, no plain circles. *(provisional)*
+- References: Perseverance and Curiosity rover photographs (ground, rock, light and sky), Subnautica (first-person gathering under a need clock), The Martian (lonely Mars survival) *(guessed)*
 - View: 3D · Camera: first person, inside the helmet *(you said)*
 
 ## First minute

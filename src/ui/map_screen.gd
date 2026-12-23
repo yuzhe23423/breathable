@@ -1,9 +1,11 @@
 class_name MapScreen
 extends Control
-## The full-screen top-down map of the playable area, in the other screens' panel style. At setup it bakes the
-## terrain once into an image (`map.resolution` pixels square over the play disc): a rust-to-dust ramp by height
-## with hillshade so the crater rim reads. A fog image of the same grid hides unexplored ground; a circle of
-## `map.reveal_radius` clears around the pod at start and around the player every `map.reveal_step` metres walked.
+## The full-screen top-down map of the playable area, in the other screens' panel style: the ground, its rocks and what is
+## built there as an orbiter would photograph them (`SitePhoto`). Where no photo is taken (without a window, or on the
+## spherical Mars, whose sites are no flat ground) it shows the terrain baked into an image of `map.resolution` pixels
+## square over the play disc: a rust-to-dust ramp by height with hillshade. A fog image of the same grid hides unexplored
+## ground; a circle of `map.reveal_radius` clears around the pod at start and around the player every `map.reveal_step`
+## metres walked.
 ## Icons show the pod, the base floor outline, placed machines and stations in their build-tab colour, outpost
 ## shelters, power poles, deposits and nodes on explored ground, pins and the player's facing arrow.
 ## The map key opens it centred on the player (mouse freed, walking and mining stop; the game keeps running);
@@ -21,7 +23,7 @@ const ACTION := &"map"
 const KEYS := ["key", "centre_key", "resolution", "panel_width", "reveal_radius", "reveal_step", "fog_feather",
 	"zoom_min", "zoom_max", "zoom_step", "open_zoom", "drag_threshold", "max_pins", "pin_pick_px", "pin_label",
 	"pin_color", "low_color", "high_color", "relief", "hillshade", "light_deg", "light_elevation_deg", "fog_color",
-	"outside_color", "pod_color", "pod_label", "player_color", "floor_color", "station_color", "machine_color",
+	"outside_color", "photo", "pod_color", "pod_label", "player_color", "floor_color", "station_color", "machine_color",
 	"pole_color", "outpost_color", "tab_colors", "icon_px", "pole_px", "deposit_px", "arrow_px", "title",
 	"legend", "pins_format", "full_text"]
 const PAD := 14.0
@@ -32,6 +34,8 @@ const SMALL_SIZE := 15
 const PANEL := Color(0.08, 0.05, 0.04, 0.88)
 const GREY := Color("a89c90")
 const OUTLINE := Color(0.0, 0.0, 0.0, 0.85)
+## A machine's square becomes a frame round its picture once it is this many times `map.icon_px` wide.
+const OPEN_FROM := 1.6
 
 ## True while the map is showing.
 var is_open: bool = false
@@ -39,6 +43,8 @@ var is_open: bool = false
 var outpost_id: String = ""
 ## Pins as ground positions (x, z), in the order they were dropped.
 var pins: Array[Vector2] = []
+## Takes the picture of the site; set it before `setup`, or leave it null for the baked relief.
+var photo: SitePhoto
 
 var _cfg: Dictionary
 var _hud: PlayerHud
@@ -81,7 +87,8 @@ var _pin_nodes: Array[Node3D] = []
 ## Takes the `map` tuning block, the HUD (layout band, vitals strip, pin markers), the player (position, facing,
 ## machines, base), the pod, the terrain, the play radius in metres (`world.boundary.radius`), the `recipes.tabs`
 ## list (each id's icon colour comes from its tab's entry in `map.tab_colors`), the node pins are added under, and a
-## callable run after the map closes (recaptures the mouse). Bakes the terrain and reveals the pod's circle.
+## callable run after the map closes (recaptures the mouse). Without a `photo` it starts baking the terrain's relief. Reveals
+## the pod's circle.
 func setup(cfg: Dictionary, hud: PlayerHud, player: Player, pod: DropPod, terrain: Terrain, play_radius: float,
 		tabs: Array, world_root: Node, closed: Callable) -> void:
 	_cfg = cfg
@@ -106,7 +113,9 @@ func setup(cfg: Dictionary, hud: PlayerHud, player: Player, pod: DropPod, terrai
 		InputMap.action_add_event(ACTION, key)
 	hud.pin_color = Color(cfg["pin_color"])
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_bake_terrain()
+	if photo != null:
+		add_child(photo)
+	_show_relief()
 	_fog_image = Image.create(_size, _size, false, Image.FORMAT_RGBA8)
 	_fog_image.fill(_fog_color)
 	_fog_texture = ImageTexture.create_from_image(_fog_image)
@@ -119,38 +128,57 @@ func setup(cfg: Dictionary, hud: PlayerHud, player: Player, pod: DropPod, terrai
 func set_site(pod: DropPod, terrain: Terrain) -> void:
 	_pod = pod
 	_terrain = terrain
-	if _baking.has(terrain):
-		_terrain_texture = null
-	else:
-		_bake_terrain()
+	_show_relief()
 	queue_redraw()
 
 
-func _bake_terrain() -> void:
-	_terrain_texture = _relief_of(_terrain)
-	if _terrain_texture == null:
-		_terrain_texture = ImageTexture.create_from_image(bake_relief(_terrain, _size, _radius, _cfg))
-		_reliefs[_terrain] = _terrain_texture
+# Shows the ground's relief, at once when it is baked and else as soon as a worker thread has it. A photo needs none.
+func _show_relief() -> void:
+	if photo == null:
+		prebake([_terrain])
+		_terrain_texture = _relief_of(_terrain)
 
 
-## The relief image of `terrain` over a play disc of `radius` metres, `size` pixels square, with the `map` tuning
-## block `cfg`: heights on the grid, then a colour ramp from `low_color` to `high_color` over the play disc's height
-## span, darkened or lit by the slope against a light from `light_deg` (clockwise from north) at
-## `light_elevation_deg`. Pure: reads only its arguments (the terrain's heights), so it runs on a worker thread.
+## `bake_relief` with its heights kept on disk between runs (`BakeCache`): reading them is what takes seconds.
+static func kept_relief(terrain: Terrain, size: int, radius: float, cfg: Dictionary) -> Image:
+	var made_for := terrain.bake_key([size, radius], ["res://src/ui/map_screen.gd"])
+	var heights: Variant = BakeCache.fetch("map-" + terrain.id, made_for)
+	if heights == null:
+		heights = relief_heights(terrain, size, radius)
+		BakeCache.store("map-" + terrain.id, made_for, heights)
+	return shade_relief(heights, size, radius, cfg)
+
+
+## The relief image of `terrain` over a play disc of `radius` metres, `size` pixels square (`shade_relief`). Pure: reads
+## only its arguments (the terrain's heights), so it runs on a worker thread.
 static func bake_relief(terrain: Terrain, size: int, radius: float, cfg: Dictionary) -> Image:
+	return shade_relief(relief_heights(terrain, size, radius), size, radius, cfg)
+
+
+## The heights of `terrain` at the middle of each pixel of its relief image, row by row.
+static func relief_heights(terrain: Terrain, size: int, radius: float) -> PackedFloat32Array:
 	var cell := 2.0 * radius / size
 	var heights := PackedFloat32Array()
 	heights.resize(size * size)
+	for j in size:
+		for i in size:
+			var p := _pixel_at(i, j, radius, cell)
+			heights[j * size + i] = terrain.height_at(p.x, p.y)
+	return heights
+
+
+## The relief image of `heights` (`relief_heights`) with the `map` tuning block `cfg`: a colour ramp from `low_color` to
+## `high_color` over the play disc's height span, darkened or lit by the slope against a light from `light_deg`
+## (clockwise from north) at `light_elevation_deg`.
+static func shade_relief(heights: PackedFloat32Array, size: int, radius: float, cfg: Dictionary) -> Image:
+	var cell := 2.0 * radius / size
 	var low := INF
 	var high := -INF
 	for j in size:
 		for i in size:
-			var p := _pixel_at(i, j, radius, cell)
-			var h := terrain.height_at(p.x, p.y)
-			heights[j * size + i] = h
-			if p.length() <= radius:
-				low = minf(low, h)
-				high = maxf(high, h)
+			if _pixel_at(i, j, radius, cell).length() <= radius:
+				low = minf(low, heights[j * size + i])
+				high = maxf(high, heights[j * size + i])
 	var span := maxf(high - low, 0.001)
 	var az := deg_to_rad(float(cfg["light_deg"]))
 	var el := deg_to_rad(float(cfg["light_elevation_deg"]))
@@ -192,7 +220,7 @@ func prebake(terrains: Array) -> void:
 		var radius := _radius
 		var cfg := _cfg
 		_baking[terrain] = {"holder": holder, "task": WorkerThreadPool.add_task(func() -> void:
-			holder["image"] = MapScreen.bake_relief(terrain, size, radius, cfg))}
+			holder["image"] = MapScreen.kept_relief(terrain, size, radius, cfg))}
 
 
 func _relief_of(terrain: Terrain) -> ImageTexture:
@@ -236,9 +264,11 @@ func reveal(at: Vector2, radius: float) -> void:
 	for j in range(maxi(lo.y, 0), mini(hi.y + 1, _size)):
 		for i in range(maxi(lo.x, 0), mini(hi.x + 1, _size)):
 			var p := _pixel_world(i, j)
-			if p.length() > _radius:
+			# The disc's edge fades over one pixel, or its steps would show.
+			var past := (p.length() - _radius) / _cell + 1.0
+			if past >= 1.0:
 				continue
-			var alpha := clampf((p.distance_to(at) - radius + feather) / feather, 0.0, 1.0)
+			var alpha := clampf(maxf((p.distance_to(at) - radius + feather) / feather, past), 0.0, 1.0)
 			var old := _fog_image.get_pixel(i, j)
 			if alpha < old.a:
 				_fog_image.set_pixel(i, j, Color(_fog_color, alpha))
@@ -323,6 +353,11 @@ func set_open(open: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		_closed.call()
+	if photo != null:
+		if open:
+			photo.take_in(site if site != null else SiteWorld.of(_pod))
+		else:
+			photo.let_go()
 	if planet_view != null:
 		show_planet_view(planet_view.view)
 	queue_redraw()
@@ -445,6 +480,9 @@ func _process(delta: float) -> void:
 		planet_view.refresh(_player.global_position, _sun_lat_lon.call(), delta, changed)
 	if is_open:
 		_update_rect()
+		if photo != null:
+			var window := get_viewport().get_final_transform().get_scale()
+			photo.aim(_centre, _map_rect.size / _scale(), _map_rect.size * window)
 		queue_redraw()
 
 
@@ -481,7 +519,7 @@ func _draw() -> void:
 	PlayerHud.draw_label(self, font, Vector2(x, _rect.end.y - 10.0), str(_cfg["legend"]), GREY, SMALL_SIZE)
 
 
-# The visible part of the baked terrain, then the fog over it, both cut from their images by the view.
+# The visible part of the site's photo or baked relief, then the fog over it, each cut from its image by the view.
 func _draw_ground() -> void:
 	var s := _scale()
 	var seen := Rect2(_to_world(_map_rect.position), _map_rect.size / s)
@@ -490,7 +528,10 @@ func _draw_ground() -> void:
 		return
 	var dest := Rect2(_to_screen(visible.position), visible.size * s)
 	var src := Rect2((visible.position + Vector2.ONE * _radius) / _cell, visible.size / _cell)
-	if _terrain_texture != null:
+	if photo != null:
+		var share := Vector2(photo.size) / _map_rect.size
+		draw_texture_rect_region(photo.get_texture(), dest, Rect2((dest.position - _map_rect.position) * share, dest.size * share))
+	elif _terrain_texture != null:
 		draw_texture_rect_region(_terrain_texture, dest, src)
 	draw_texture_rect_region(_fog_texture, dest, src)
 
@@ -550,11 +591,16 @@ func _draw_machines() -> void:
 			_draw_square(at, maxf(float(_cfg["icon_px"]), _player.machines.size_of(id) * _scale()), color)
 
 
+# A square large enough to show what stands there in the photo is left open.
 func _draw_square(at: Vector2, side: float, color: Color) -> void:
 	var screen := _to_screen(at)
 	if not _shows(screen):
 		return
 	var rect := Rect2(screen - Vector2(side, side) * 0.5, Vector2(side, side))
+	if photo != null and side > float(_cfg["icon_px"]) * OPEN_FROM:
+		draw_rect(rect, OUTLINE, false, 3.0)
+		draw_rect(rect, color, false, 1.5)
+		return
 	draw_rect(rect, color)
 	draw_rect(rect, OUTLINE, false, 1.0)
 

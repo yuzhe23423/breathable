@@ -47,16 +47,16 @@
     "sky_fade": [-0.12, 0.18],
     "sun_fade": [-0.05, 0.12],
     "look_epsilon": 0.004,
-    "night": { "sky_top": "#05070f", "sky_horizon": "#1a1f33", "ground_horizon": "#15151c", "ground_bottom": "#0b0a0d", "fog_color": "#1a1f33", "ambient": "#1c2236" },
+    "night": { "sky_top": "#05070c", "sky_horizon": "#1d202f", "ground_horizon": "#131318", "ground_bottom": "#09080a", "fog_color": "#1d202d", "ambient": "#1c2236" },
     "dusk_sun": "#ffb070",
     "dusk_mix": 0.6,
-    "stars": { "count": 700, "distance": 540.0, "point_size": 2.0, "min_height": 0.05, "brightness": [0.45, 1.0], "fade": 1.3 },
+    "stars": { "count": 2600, "distance": 540.0, "point_size": 3.4, "min_height": 0.03, "brightness": [0.05, 1.0], "rarity": 5.0, "fade": 1.3 },
     "moon_distance": 480.0,
     "moons": [
       { "name": "Phobos", "span_deg": 0.25, "stretch": [1.3, 0.9, 1.0], "lumpiness": 0.22, "color": "#988070", "laps": 2.0, "peak_time": 0.0, "heading_deg": 215.0, "peak_deg": 32.0 },
       { "name": "Deimos", "span_deg": 0.15, "stretch": [1.1, 0.95, 1.0], "lumpiness": 0.15, "color": "#ada38d", "laps": 1.0, "peak_time": 0.03, "heading_deg": 255.0, "peak_deg": 24.0 }
     ],
-    "lamp": { "energy": 2.2, "range": 40.0, "angle_deg": 30.0, "attenuation": 0.8, "color": "#fff1dc", "tilt_deg": -6.0, "offset": [0.2, -0.2, 0.0] }
+    "lamp": { "energy": 9.0, "range": 40.0, "angle_deg": 30.0, "attenuation": 0.8, "color": "#fff1dc", "tilt_deg": -6.0, "offset": [0.2, -0.2, 0.0] }
   },
   "pod": {
     "radius": 2.5,
@@ -78,7 +78,8 @@
     "kit_pod_message": "FABRICATOR FITTED IN THE POD",
     "kit_room_message": "FABRICATOR SET UP",
     "kit_reason": "FIT THE KIT IN THE POD OR A SEALED ROOM",
-    "kit_taken_message": "THE POD FABRICATOR IS ALREADY FITTED"
+    "kit_taken_message": "THE POD FABRICATOR IS ALREADY FITTED",
+    "lamp": { "color": "#ffe9cf", "energy": 2.6, "range": 9.0, "height": 2.3 }
   },
   "death": {
     "signal_lost_seconds": 2.8,
@@ -126,11 +127,10 @@
     "globe_drag_deg_px": 0.35,
     "globe_drag_threshold": 4.0,
     "globe_pick_px": 16.0,
-    "globe_shade_steps": 18,
-    "globe_light": [-0.32, -0.3],
-    "globe_cap_deg": 10.0,
-    "globe_patches": [[10.0, 70.0, 13.0], [46.0, 330.0, 15.0], [-24.0, 322.0, 16.0], [-2.0, 2.0, 8.0], [-22.0, 140.0, 15.0], [-32.0, 205.0, 12.0], [46.0, 112.0, 14.0], [-26.0, 272.0, 8.0], [-14.0, 98.0, 10.0], [-50.0, 60.0, 11.0]],
-    "globe_colors": {"space": "07050c", "base": "b8572e", "limb": "2e120a", "patch": "6a2a16bb", "cap": "f2eee6", "haze": "e8a07044", "marker": "ff9a3c", "current": "7fe0a0", "selected": "fff1dc", "arc": "ffc070", "glow": "ff8a2a"},
+    "globe_sun": [-0.55, 0.3, 0.75],
+    "globe_brightness": 2.8,
+    "globe_relief": 6.0,
+    "globe_colors": {"space": "07050c", "haze": "e8c8a2", "marker": "ff9a3c", "current": "7fe0a0", "selected": "fff1dc", "arc": "ffc070", "glow": "ff8a2a", "flare": "fff0d2"},
     "pick_hint_text": "Hover a site, or press \u2190 / \u2192",
     "distance_format": "DISTANCE  %d km",
     "fuel_format": "FUEL  %d methalox  (tank %d)",
@@ -178,7 +178,7 @@
     "preset_required": { "ice": 6, "rock": 8, "iron": 4, "deep_ice": 2 },
     "wrecks": {"min_distance": 60.0, "max_distance": 120.0, "interact_range": 4.0, "radius": 1.3, "height": 2.6,
       "tilt_deg": 24.0, "sink": 0.9, "scorch_radius": 4.5, "read_seconds": 8.0, "clue_format": "wreck_%02d",
-      "stencil_format": "UNIT %02d", "plate_format": "UNIT %02d · FLIGHT LOG", "read_prompt_format": "E  READ UNIT %02d LOG PLATE",
+      "stencil_format": "UNIT %02d", "plate_format": "UNIT %02d\nFLIGHT LOG", "read_prompt_format": "E  READ UNIT %02d LOG PLATE",
       "salvage_prompt_format": "E  SALVAGE %d × %s", "stripped_prompt_format": "UNIT %02d · STRIPPED     E  READ LOG",
       "salvage_format": "SALVAGED %d × %s FROM UNIT %02d", "full_format": "BACKPACK FULL – NO ROOM FOR %d × %s"},
     "scatter_tries": 12,
@@ -245,19 +245,21 @@
           "crater_max": 14.0,
           "crater_depth": 0.16,
           "crater_density": 0.0,
+          "stones": 0.0,
+          "cliff_scale": 2.0,
           "bend": 110.0,
           "bend_scale": 700.0,
           "slump_width": 60.0,
           "slump_height": 3.0,
           "colors": {
-            "flat_a": "e4e9ee",
-            "flat_b": "c8d5e0",
+            "flat_a": "bcc5cc",
+            "flat_b": "9aabb9",
             "steep_a": "8a634c",
             "steep_b": "e0dbd2",
-            "pad": "8f9aa6",
-            "trough": "cfc8be",
+            "pad": "8a94a0",
+            "trough": "c0b4a6",
             "basal": "6f7f8c",
-            "streak": "a7a29c"
+            "streak": "9c948c"
           }
         },
         "sky": {
@@ -408,6 +410,8 @@
           "crater_max": 14.0,
           "crater_depth": 0.16,
           "crater_density": 0.35,
+          "stones": 0.55,
+          "cliff_scale": 2.6,
           "step_wander": 0.2,
           "gully_spacing": 110.0,
           "gully_depth": 12.0,
@@ -417,22 +421,22 @@
           "rim_graben_depth": 14.0,
           "rim_graben_width": 22.0,
           "colors": {
-            "flat_a": "2a2624",
-            "flat_b": "3b322e",
-            "steep_a": "6e4632",
-            "steep_b": "2b211d",
-            "pad": "6a625c",
-            "dike": "151210"
+            "flat_a": "4b443f",
+            "flat_b": "62574f",
+            "steep_a": "7d5b47",
+            "steep_b": "4a3a32",
+            "pad": "80766d",
+            "dike": "2f2824"
           }
         },
         "sky": {
-          "sky_top": "#262338",
-          "sky_horizon": "#a07258",
-          "ground_horizon": "#74523e",
-          "ground_bottom": "#382820",
-          "fog_color": "#86664f",
-          "fog_albedo": "#96765e",
-          "ambient": "#5a6182",
+          "sky_top": "#2b2833",
+          "sky_horizon": "#a38670",
+          "ground_horizon": "#75614f",
+          "ground_bottom": "#383029",
+          "fog_color": "#8a7462",
+          "fog_albedo": "#988170",
+          "ambient": "#5c6480",
           "sun": "#fff8f0"
         },
         "sky_hold": [
@@ -569,6 +573,8 @@
           "crater_max": 14.0,
           "crater_depth": 0.16,
           "crater_density": 0.25,
+          "stones": 0.95,
+          "cliff_scale": 2.6,
           "bend": 150.0,
           "bend_scale": 1000.0,
           "spur_vary": 0.65,
@@ -585,14 +591,14 @@
           }
         },
         "sky": {
-          "sky_top": "#8e5a3e",
-          "sky_horizon": "#d9a070",
-          "ground_horizon": "#b47a52",
-          "ground_bottom": "#6a4030",
-          "fog_color": "#c08860",
-          "fog_albedo": "#d09a70",
-          "ambient": "#8a7a8c",
-          "sun": "#ffe6c8"
+          "sky_top": "#8b6a4f",
+          "sky_horizon": "#d6b48f",
+          "ground_horizon": "#ab8868",
+          "ground_bottom": "#67503d",
+          "fog_color": "#c0a07e",
+          "fog_albedo": "#d2a87e",
+          "ambient": "#8a8496",
+          "sun": "#ffecd6"
         },
         "sky_hold": [
           0.85,
@@ -743,6 +749,8 @@
           "crater_max": 14.0,
           "crater_depth": 0.16,
           "crater_density": 0.4,
+          "stones": 0.8,
+          "cliff_scale": 2.0,
           "bend": 220.0,
           "bend_scale": 1400.0,
           "channel_branch": 45.0,
@@ -769,17 +777,17 @@
             "slab": "c4b49c"
           },
           "boulders": {"count": 2000, "min_size": 0.4, "max_size": 2.2, "max_slope": 0.35, "clear": 6.0,
-            "color": "3d3631"}
+            "color": "504d4b"}
         },
         "sky": {
-          "sky_top": "#a06c66",
-          "sky_horizon": "#e8bca4",
-          "ground_horizon": "#c89a86",
-          "ground_bottom": "#86645a",
-          "fog_color": "#d8ae98",
-          "fog_albedo": "#e2bca8",
-          "ambient": "#8a8aa8",
-          "sun": "#fff2e6"
+          "sky_top": "#937c6b",
+          "sky_horizon": "#ddcab3",
+          "ground_horizon": "#b59e89",
+          "ground_bottom": "#756354",
+          "fog_color": "#cab6a1",
+          "fog_albedo": "#e0c2a0",
+          "ambient": "#828aa4",
+          "sun": "#fff3e6"
         },
         "sky_hold": [
           0.85,
@@ -1349,9 +1357,7 @@
             "dust": "#94806d",
             "furrow": "#76675b",
             "rock": "#5e5049",
-            "rock_light": "#8c7056",
-            "ice": "#d6dcdc",
-            "ice_blue": "#a8bcc6"
+            "rock_light": "#8c7056"
           },
           "cliffs": [
             {
@@ -1440,9 +1446,7 @@
             "dust": "#7b5a48",
             "furrow": "#5d4134",
             "rock": "#3e2822",
-            "rock_light": "#74402c",
-            "ice": "#d2d6d6",
-            "ice_blue": "#a2b6c2"
+            "rock_light": "#74402c"
           },
           "cliffs": [
             {
@@ -1546,8 +1550,7 @@
             "to": 85.0,
             "grow": 6.0,
             "lift": 0.05,
-            "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"],
-            "roughness": 0.08
+            "color": "#2fa3a6"
           },
           "olympus": {
             "x": 0.0,
@@ -1587,7 +1590,10 @@
       "radius": 14.0,
       "height": 16.0,
       "ramp_length": 34.0,
-      "ramp_half_width": 3.5
+      "ramp_half_width": 3.5,
+      "ragged": 3.4,
+      "rubble": 5.2,
+      "rubble_reach": 8.5
     },
     "volumetric_fog": true,
     "surface": {
@@ -1602,15 +1608,30 @@
       "steep_from": 0.45,
       "steep_to": 0.8,
       "steep_dark": 0.18,
-      "jitter": 0.1,
-      "normal_soften": 0.6,
-      "detail_amount": 0.45,
-      "detail_scale": 0.9,
-      "detail_far": 45.0,
+      "jitter": 0.025,
       "colors": {
         "umber": "#8f4a2e",
         "dust": "#d2a26a"
       }
+    },
+    "stones": {
+      "crater": 0.8,
+      "highlands": 0.95,
+      "basin": 0.3,
+      "mountains": 1.0,
+      "plains": 0.5
+    },
+    "cliffs": {
+      "piece": 0.8,
+      "bed_min": 0.35,
+      "bed_max": 2.2,
+      "ledge": 0.8,
+      "hard": 0.32,
+      "joint": 0.3,
+      "joint_width": 2.6,
+      "bend": 0.7,
+      "bend_length": 26.0,
+      "rough": 0.16
     },
     "rocks": {
       "habitat_clear": 13.0,
@@ -1619,87 +1640,93 @@
       "gap_open": 0.3,
       "pass_clear": 4.0,
       "machine_band": 14.0,
-      "shapes": 4,
-      "segments": 7,
-      "rings": 4,
-      "jitter": 0.22,
       "tilt": 0.35,
       "stretch": [
         0.8,
         1.3
       ],
-      "roughness": 0.95,
       "tries": 30,
       "path_spread": 10.0,
-      "underside_dark": 0.45,
+      "fallen": {
+        "count": 1100,
+        "size": [
+          0.25,
+          2.8
+        ],
+        "reach": 7.0,
+        "sink": 0.34
+      },
       "sets": [
         {
-          "name": "crater rust rocks",
+          "name": "crater stones",
           "area": "crater",
           "count": 900,
           "size": [
-            0.2,
-            0.6
-          ],
-          "boulders": 40,
-          "boulder_size": [
-            0.8,
-            2.2
-          ],
-          "squash": 0.65,
-          "sink": 0.25,
-          "max_slope": 0.35,
-          "colors": [
-            "#8a4430",
-            "#9a5a3c",
-            "#7a4a36",
-            "#a0623e"
-          ]
-        },
-        {
-          "name": "highland rust rocks",
-          "area": "highlands",
-          "count": 1200,
-          "size": [
-            0.2,
-            0.7
-          ],
-          "boulders": 90,
-          "boulder_size": [
-            0.8,
-            2.4
-          ],
-          "squash": 0.65,
-          "sink": 0.25,
-          "max_slope": 0.45,
-          "colors": [
-            "#8a4430",
-            "#9a5a3c",
-            "#7a4a36",
-            "#a0623e"
-          ]
-        },
-        {
-          "name": "rocks beside the passes",
-          "area": "paths",
-          "count": 500,
-          "size": [
-            0.2,
-            0.6
+            0.28,
+            0.85
           ],
           "boulders": 60,
           "boulder_size": [
-            0.8,
-            2.0
+            0.9,
+            2.4
           ],
-          "squash": 0.65,
-          "sink": 0.25,
+          "squash": 0.73,
+          "sink": 0.35,
+          "max_slope": 0.35,
+          "colors": [
+            "#5e5b5a",
+            "#6d6a68",
+            "#7b7875",
+            "#52504f",
+            "#807b78"
+          ]
+        },
+        {
+          "name": "highland stones",
+          "area": "highlands",
+          "count": 1700,
+          "size": [
+            0.3,
+            0.95
+          ],
+          "boulders": 170,
+          "boulder_size": [
+            0.9,
+            3.0
+          ],
+          "squash": 0.73,
+          "sink": 0.35,
+          "max_slope": 0.45,
+          "colors": [
+            "#5e5b5a",
+            "#6d6a68",
+            "#7b7875",
+            "#52504f",
+            "#807b78"
+          ]
+        },
+        {
+          "name": "stones beside the passes",
+          "area": "paths",
+          "count": 450,
+          "size": [
+            0.28,
+            0.8
+          ],
+          "boulders": 50,
+          "boulder_size": [
+            0.9,
+            2.2
+          ],
+          "squash": 0.73,
+          "sink": 0.35,
           "max_slope": 0.5,
           "colors": [
-            "#8a4430",
-            "#9a5a3c",
-            "#7a4a36",
-            "#a0623e"
+            "#5e5b5a",
+            "#6d6a68",
+            "#7b7875",
+            "#52504f",
+            "#807b78"
           ]
         },
         {
@@ -1707,21 +1734,21 @@
           "area": "north",
           "count": 800,
           "size": [
-            0.25,
-            0.8
+            0.3,
+            0.9
           ],
           "boulders": 80,
           "boulder_size": [
             1.0,
-            2.6
+            2.8
           ],
-          "squash": 0.75,
-          "sink": 0.25,
+          "squash": 0.84,
+          "sink": 0.35,
           "max_slope": 0.6,
           "colors": [
-            "#5e5049",
-            "#4e433e",
-            "#6b5a4e"
+            "#545150",
+            "#464443",
+            "#5f5c5a"
           ]
         },
         {
@@ -1729,21 +1756,21 @@
           "area": "west",
           "count": 800,
           "size": [
-            0.25,
-            0.8
+            0.3,
+            0.9
           ],
           "boulders": 80,
           "boulder_size": [
             1.0,
-            2.6
+            2.8
           ],
-          "squash": 0.75,
-          "sink": 0.25,
+          "squash": 0.84,
+          "sink": 0.35,
           "max_slope": 0.6,
           "colors": [
-            "#5e5049",
-            "#4e433e",
-            "#6b5a4e"
+            "#545150",
+            "#464443",
+            "#5f5c5a"
           ]
         },
         {
@@ -1751,43 +1778,59 @@
           "area": "south",
           "count": 700,
           "size": [
-            0.25,
-            0.8
+            0.28,
+            0.9
           ],
           "boulders": 70,
           "boulder_size": [
             0.9,
-            2.2
+            2.4
           ],
-          "squash": 0.5,
-          "sink": 0.25,
+          "squash": 0.56,
+          "sink": 0.35,
           "max_slope": 0.5,
           "colors": [
-            "#2f2a28",
-            "#3b3431",
+            "#2c2b2b",
+            "#383636",
             "#2a2c33"
           ]
         }
       ]
     }
   },
+  "view": {
+    "pixels": 1300000.0,
+    "least_scale": 0.4,
+    "shape_error": 1.5,
+    "gpu_ms": 14.5,
+    "least_share": 0.6
+  },
   "light": {
-    "sun_energy": 1.5,
-    "ambient_energy": 0.45,
-    "exposure": 1.0,
-    "fog_density": 0.003,
+    "sun_energy": 4.2,
+    "ambient_energy": 0.30,
+    "ambient_energy_night": 15.0,
+    "sky_energy": 3.7,
+    "sky_energy_night": 4.7,
+    "exposure": 0.54,
+    "contrast": 1.65,
+    "white": 8.0,
+    "saturation": 1.06,
+    "glow": 0.5,
+    "glow_bloom": 0.02,
+    "ground_saturation": 0.44,
+    "ground_value": 0.8,
+    "fog_density": 0.0017,
     "fog_sky_affect": 0.25,
-    "fog_aerial_perspective": 0.6,
+    "fog_aerial_perspective": 0.7,
     "fog_sun_scatter": 0.2,
     "volumetric_fog_density": 0.0008,
     "volumetric_fog_length": 100.0,
     "volumetric_fog_anisotropy": 0.5,
-    "sky_curve": 0.35,
-    "sun_curve": 0.1,
-    "sun_angle_max": 2.5,
-    "sun_angular_distance": 0.5,
     "shadow_max_distance": 300.0,
-    "shadow_splits": 4
+    "shadow_splits": 4,
+    "shadow_atlas": 4096,
+    "shadow_blur": 0.8,
+    "shadow_normal_bias": 2.6
   },
   "terraform": {
     "rates": {
@@ -1827,34 +1870,34 @@
     "moss": {
       "start": 48.0,
       "strength": 0.85,
-      "color_dark": "#4a7a32",
-      "color_light": "#86a84c"
+      "color_dark": "#384421",
+      "color_light": "#656c38"
     },
     "water": {
       "visible_from": 25.0,
       "color": "#2fa3a6",
-      "alpha": 0.72,
       "radius_scale": 0.95
     },
     "keyframes": [
-      { "at": 0, "sky_top": "#b67f4c", "sky_horizon": "#ebbb7c", "ground_horizon": "#d9a56f", "ground_bottom": "#a5703f", "fog_color": "#dcaa72", "fog_albedo": "#e8b985", "ambient": "#7d8aac", "sun": "#fff0dc", "fog_density_mult": 1.0, "water_level": -9.5 },
-      { "at": 25, "sky_top": "#b99c7a", "sky_horizon": "#e6c68e", "ground_horizon": "#d3ae82", "ground_bottom": "#a07a4d", "fog_color": "#d6b88a", "fog_albedo": "#e3c79c", "ambient": "#8c98b0", "sun": "#fff2e2", "fog_density_mult": 0.85, "water_level": -7.2 },
-      { "at": 50, "sky_top": "#8fa6b4", "sky_horizon": "#dccdb0", "ground_horizon": "#c9b896", "ground_bottom": "#8f7c5a", "fog_color": "#c9c4b0", "fog_albedo": "#d8cfb8", "ambient": "#94a6bd", "sun": "#fff6ec", "fog_density_mult": 0.6, "water_level": -5.6 },
-      { "at": 75, "sky_top": "#5f9acb", "sky_horizon": "#c0d8e2", "ground_horizon": "#b7cbc8", "ground_bottom": "#7d8a6a", "fog_color": "#c4d4dc", "fog_albedo": "#cfdde4", "ambient": "#9bb2cc", "sun": "#fffaf2", "fog_density_mult": 0.4, "water_level": -4.0 },
-      { "at": 100, "sky_top": "#3f86d0", "sky_horizon": "#a8d3ee", "ground_horizon": "#a8c9d4", "ground_bottom": "#6e8c6a", "fog_color": "#b9d6e8", "fog_albedo": "#c4dcea", "ambient": "#a2b8d4", "sun": "#ffffff", "fog_density_mult": 0.3, "water_level": -2.4 }
+      { "at": 0, "sky_top": "#8e7a64", "sky_horizon": "#d6c6ab", "ground_horizon": "#a99680", "ground_bottom": "#6e5c4a", "fog_color": "#c4b49c", "fog_albedo": "#e8b985", "ambient": "#7d8aac", "sun": "#fff3e6", "fog_density_mult": 1.0, "water_level": -9.5, "clouds": 0.18 },
+      { "at": 25, "sky_top": "#908a7e", "sky_horizon": "#dacfb9", "ground_horizon": "#aba08c", "ground_bottom": "#6c614f", "fog_color": "#c8beab", "fog_albedo": "#e3c79c", "ambient": "#8c98b0", "sun": "#fff4e8", "fog_density_mult": 0.85, "water_level": -7.2, "clouds": 0.26 },
+      { "at": 50, "sky_top": "#8d9ca5", "sky_horizon": "#e1d6c0", "ground_horizon": "#b5aa92", "ground_bottom": "#6f644f", "fog_color": "#cbc8ba", "fog_albedo": "#d8cfb8", "ambient": "#94a6bd", "sun": "#fff6ec", "fog_density_mult": 0.6, "water_level": -5.6, "clouds": 0.4 },
+      { "at": 75, "sky_top": "#688faf", "sky_horizon": "#cddfe6", "ground_horizon": "#acb9b7", "ground_bottom": "#656d5a", "fog_color": "#ccd7dc", "fog_albedo": "#cfdde4", "ambient": "#9bb2cc", "sun": "#fffaf2", "fog_density_mult": 0.4, "water_level": -4.0, "clouds": 0.55 },
+      { "at": 100, "sky_top": "#4c7cad", "sky_horizon": "#b9d8ec", "ground_horizon": "#a0b7bf", "ground_bottom": "#5b6d59", "fog_color": "#c5d8e4", "fog_albedo": "#c4dcea", "ambient": "#a2b8d4", "sun": "#ffffff", "fog_density_mult": 0.3, "water_level": -2.4, "clouds": 0.62 }
     ]
   },
   "scenery": {
-    "update_epsilon": 0.1,
     "clear_habitat": 11.0,
     "clear_deposit": 2.0,
+    "painted": {
+      "frost": { "from": 0, "to": 25 },
+      "lichen": { "from": 35, "to": 60 },
+      "pools": { "from": 20, "to": 45 }
+    },
     "kinds": {
-      "frost": { "shape": "plate", "where": "anywhere", "count": 170, "clump": 4, "clump_radius": 3.0, "radius": 92.0, "avoid_basin": false, "from": 0, "to": 25, "grow": 6, "melt": true, "size": [0.8, 2.6], "aspect": 0.7, "colors": ["#e9eef0", "#d6e2e8", "#f4f1ea"], "roughness": 0.35 },
-      "mist": { "shape": "billboard", "where": "basin", "count": 1, "clump": 16, "clump_radius": 20.0, "radius": 0.0, "avoid_basin": false, "from": 15, "to": 50, "grow": 8, "melt": false, "size": [9.0, 18.0], "aspect": 0.32, "colors": ["#eee8dc70", "#e4e6e266"], "roughness": 1.0, "y": [-3.0, -0.6] },
-      "puddle": { "shape": "plate", "where": "low", "count": 60, "clump": 1, "clump_radius": 0.0, "radius": 88.0, "avoid_basin": true, "from": 20, "to": 45, "grow": 5, "melt": false, "size": [1.4, 3.4], "aspect": 0.75, "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"], "roughness": 0.08, "probe": 2.5, "dip": 0.04 },
-      "lichen": { "shape": "plate", "where": "slope", "count": 220, "clump": 7, "clump_radius": 2.0, "radius": 95.0, "avoid_basin": false, "from": 35, "to": 60, "grow": 5, "melt": false, "size": [0.18, 0.5], "aspect": 0.7, "colors": ["#9a5a32", "#7d7a3a", "#8a6b2e"], "roughness": 0.95, "min_slope": 0.025 },
-      "grass": { "shape": "blades", "where": "flat", "count": 200, "clump": 10, "clump_radius": 2.5, "radius": 90.0, "avoid_basin": true, "from": 55, "to": 85, "grow": 6, "melt": false, "size": [0.25, 0.55], "aspect": 1.4, "colors": ["#6f9a3c", "#86ad48", "#5c8a34"], "roughness": 0.9, "max_slope": 0.12 },
-      "shrub": { "shape": "bush", "where": "flat", "count": 110, "clump": 4, "clump_radius": 3.0, "radius": 90.0, "avoid_basin": true, "from": 70, "to": 100, "grow": 6, "melt": false, "size": [0.6, 1.4], "aspect": 0.8, "colors": ["#3f6e2e", "#557f34", "#4a7a3a"], "roughness": 0.9, "max_slope": 0.15 }
+      "mist": { "shape": "mist", "where": "basin", "count": 1, "clump": 22, "clump_radius": 20.0, "radius": 0.0, "avoid_basin": false, "from": 15, "to": 50, "grow": 8, "size": [9.0, 20.0], "aspect": 0.34, "colors": ["#eee8dc90", "#e4e6e280"], "y": [-3.4, -0.8] },
+      "grass": { "shape": "tuft", "where": "flat", "count": 300, "clump": 14, "clump_radius": 2.2, "radius": 90.0, "avoid_basin": true, "from": 55, "to": 85, "grow": 6, "size": [0.28, 0.62], "aspect": 1.15, "colors": ["#6c7a40", "#7d8248", "#5e6f36", "#968a58"], "max_slope": 0.12 },
+      "shrub": { "shape": "bush", "where": "flat", "count": 110, "clump": 4, "clump_radius": 3.0, "radius": 90.0, "avoid_basin": true, "from": 70, "to": 100, "grow": 6, "size": [0.6, 1.5], "aspect": 0.85, "colors": ["#4a5e33", "#586b39", "#526444"], "max_slope": 0.15 }
     },
     "patches": { "machines": ["greenhouse", "seeder", "nursery"], "radius": 7.0, "grow_seconds": 150.0, "repaint_seconds": 0.75, "strength": 0.9 },
     "nursery": { "sapling_interval": 12.0, "sapling_grow_seconds": 12.0 },
@@ -1911,8 +1954,8 @@
   "north_cap": {
     "exit_margin": 6.0,
     "thaw": { "from": 25.0, "to": 80.0, "strength": 0.75, "color": "#6f8794", "moss_scale": 0.5 },
-    "channels": { "count": 16, "start_radius": [8.0, 55.0], "segments": 9, "segment_length": 2.6, "width": 0.55, "turn_deg": 30.0, "max_drop": 0.9, "from": 40.0, "to": 85.0, "grow": 8.0, "lift": 0.07, "colors": ["#2fa3a6", "#38aaa2", "#2a9aa8"], "roughness": 0.08 },
-    "shards": { "per_cliff": 7, "spread": 5.0, "height": [0.9, 2.4], "width": [1.2, 2.6], "tilt_deg": 14.0, "roughness": 0.95 }
+    "channels": { "count": 16, "start_radius": [8.0, 55.0], "segments": 9, "segment_length": 2.6, "width": 0.55, "turn_deg": 30.0, "max_drop": 0.9, "from": 40.0, "to": 85.0, "grow": 8.0, "lift": 0.05, "color": "#2fa3a6", "flow": 0.5 },
+    "shards": { "per_cliff": 16, "spread": 5.0, "height": [0.4, 2.1], "width": [0.6, 2.8], "tilt_deg": 18.0, "sink": 0.25 }
   },
   "title": {
     "orbit_radius": 34.0,
@@ -1941,7 +1984,8 @@
     "station_range": 2.2,
     "locker_label_text": "Storage locker",
     "roof_reason": "remove the roof first",
-    "walls_reason": "remove the walls on it first"
+    "walls_reason": "remove the walls on it first",
+    "lamp": { "color": "#ffe9cf", "energy": 1.0, "range": 9.0, "height": 2.2 }
   },
   "storm": {
     "first_after": [240.0, 360.0],
@@ -1953,7 +1997,9 @@
     "machine_rate_mult": 0.5,
     "indoor_fade_seconds": 0.8,
     "indoor_wind": 0.3,
-    "fog_color": "b07a48",
+    "fog_color": "bd9b78",
+    "fog_energy": 2.4,
+    "sun_left": 0.3,
     "sky_affect": 1.0,
     "sizes": {
       "light": {"weight": 3.0, "duration": 20.0, "warmth_mult": 1.5, "fog_density_mult": 5.83, "volumetric_density_mult": 5.63, "dust_alpha_mult": 0.7},
@@ -1961,30 +2007,24 @@
       "heavy": {"weight": 2.0, "duration": 45.0, "warmth_mult": 3.5, "fog_density_mult": 116.7, "volumetric_density_mult": 75.0, "dust_alpha_mult": 1.2}
     },
     "dust": {
-      "amount": 400,
-      "lifetime": 1.2,
-      "box": [14.0, 3.0, 14.0],
-      "speed": [14.0, 22.0],
-      "spread_deg": 8.0,
       "wind_deg": 70.0,
-      "size": [1.6, 0.05],
       "color": "c89a68",
-      "alpha": 0.55
+      "grains": {"amount": 320, "lifetime": 1.2, "box": [14.0, 3.0, 14.0], "lift": 0.0, "speed": [14.0, 22.0], "spread_deg": 8.0, "size": [1.1, 0.035], "alpha": 0.45, "near_fade": 1.0},
+      "sheets": {"amount": 48, "lifetime": 2.4, "box": [24.0, 0.7, 24.0], "lift": -1.1, "speed": [11.0, 17.0], "spread_deg": 5.0, "size": [10.0, 2.4], "alpha": 0.20, "near_fade": 4.0}
     },
     "wall": {
-      "layers": 5,
+      "layers": 3,
       "radius": [352.0, 430.0],
-      "height": [95.0, 140.0],
-      "base_y": -6.0,
-      "arc_deg": 150.0,
-      "segments": 14,
-      "jitter": 0.35,
-      "alpha": 0.8,
-      "top_alpha": 0.45,
-      "color": "a8703f",
-      "night_color": "2b2119"
+      "height": [105.0, 165.0],
+      "base_y": -10.0,
+      "arc_deg": 170.0,
+      "segments": 48,
+      "jitter": 0.42,
+      "alpha": 0.95,
+      "back_alpha": 0.85,
+      "color": "a08468"
     },
-    "machine_tint": {"color": "b07a48", "max_alpha": 0.4},
+    "machine_tint": {"color": "b07a48", "max_alpha": 0.7},
     "grit": {"count": 90, "reach_px": 70.0, "size_px": [1.0, 3.2], "alpha": [0.35, 0.8], "color": "c9a070"},
     "wind": {
       "rate": 22050,
@@ -2029,6 +2069,7 @@
     "light_elevation_deg": 40.0,
     "fog_color": "#0d0806",
     "outside_color": "#060403",
+    "photo": {"pixels": 1300000, "sun_energy": 3.0, "sky_energy": 0.6, "sky_color": "#d9b591", "from_height": 400.0, "to_height": -120.0},
     "pod_color": "#ffffff",
     "pod_label": "POD",
     "player_color": "#ff9a3c",
@@ -2096,7 +2137,7 @@
     "max_in_flight": 8,
     "cache_limit": 700,
     "skirt_fraction": 0.04,
-    "normal_soften": 0.5,
+    "stones": 0.55,
     "slope_shade": 1.2,
     "height_shade": 0.0,
     "biome_labels": {"dust_plains": "DUST PLAINS", "canyon_systems": "CANYON SYSTEMS", "volcanic_highlands": "VOLCANIC HIGHLANDS", "polar_ice": "POLAR ICE", "impact_crater_fields": "IMPACT CRATER FIELDS"},

@@ -16,7 +16,7 @@ func _terrain() -> Dictionary:
 		"landing_flat": 10.0, "landing_blend": 8.0, "ring_width": 2.0, "noise": 1.0, "noise_scale": 0.02, "octaves": 3,
 		"tint_scale": 0.3, "rise_start": 70.0, "rise_height": 0.0, "frost": 0.4, "jitter": 0.05, "band_height": 1.5,
 		"steep_up": 0.95, "steep_blend": 0.1, "backdrop_reach": 300.0, "backdrop_rings": 6, "backdrop_per_side": 8,
-		"haze_mult": 0.3, "layer_vary": 0.5, "layer_break": 0.3, "crater_spacing": 20.0, "crater_density": 0.0,
+		"haze_mult": 0.3, "layer_vary": 0.5, "layer_break": 0.3, "crater_spacing": 20.0, "crater_density": 0.0, "stones": 0.2, "cliff_scale": 1.0,
 		"crater_min": 2.0, "crater_max": 6.0, "crater_depth": 0.15, "edge_z": 30.0, "edge_curve": 400.0,
 		"lip_wobble": 4.0, "bend": 10.0, "bend_scale": 100.0, "steep_run": 30.0, "trough_depth": 12.0,
 		"trough_floor": 20.0, "gentle_run": 80.0, "slump_width": 10.0, "slump_height": 1.0, "mound_x": -10.0, "mound_z": 70.0, "mound_radius": 10.0,

@@ -1,10 +1,10 @@
 class_name MachineModels
 extends RefCounted
-## Low-poly, flat-shaded models of the 12 machines, centred on their footprint with the ground
-## at y = 0. Palette follows the pod (white shell, orange trim) with one accent per machine.
-## Meshes and materials are built once per machine id and shared by every instance. Fans and rotors
-## sit under pivots tagged `SPIN_META`, status lights carry `BLINK_META`, and `STEAM_VENTS` lists where
-## steam rises; `Machine` animates them while the machine runs.
+## Models of the machines and base pieces, put together from softened parts (`HullBuilder`), centred on their footprint
+## with the ground at y = 0. Palette follows the pod (white shell, orange trim) with one accent per machine.
+## Each machine is a few merged meshes, built once per machine id and shared by every instance: its body, its glass and
+## whatever moves. Fans and rotors sit under pivots tagged `SPIN_META`, status lights carry `BLINK_META`, and
+## `STEAM_VENTS` lists where steam rises; `Machine` animates them while the machine runs.
 ##
 ## Implements: design/game-brief.md (Look and references, Features item 4).
 
@@ -16,7 +16,7 @@ const DARK := Color("4b4a50")
 const CYAN := Color("7fe8ff")
 const FLAME := Color("ff5a14")
 const ICE_BLUE := Color("a8e4ff")
-const SOLAR_BLUE := Color("2f5fb0")
+const SOLAR_BLUE := HullBuilder.CELLS
 const GLASS := Color(0.7, 0.95, 0.85, 0.35)
 const LEAF := Color("4fae4a")
 const SPROUT := Color("5ed04a")
@@ -37,10 +37,12 @@ const SHELTER_DOOR_HALF_WIDTH := 0.9
 const SHELTER_SEGMENTS := 10
 const SHELTER_RINGS := 4
 const SHELTER_DOOR_RINGS := 2
+## Each of the dome's segments and rings is drawn as this many, so it curves.
+const SHELTER_FINE := 5
 const WINDOW_WARM := Color("ffd59a")
 const MATTRESS := Color("6f7d8c")
 const GROW_PINK := Color("ff7ad9")
-const PANEL_SKY := Color("9cc4ec")
+const PANEL_SKY := HullBuilder.MIRROR
 const STATUS_GREEN := Color("7dff8a")
 const BRICK := Color("6a4034")
 const FURNACE := Color("ff7a2a")
@@ -68,8 +70,8 @@ const STEAM_VENTS := {
 const PAD_TOP := 0.3
 ## The hopper's machine id; its model is `HopperModel` (rebuilt from its scan), not parts listed here.
 const HOPPER := "hopper"
-## Meta on a model's mesh that the machines' dust coat leaves clean (a flame).
-const NO_DUST_META := "no_dust"
+## Parts more see-through than this are glass.
+const GLASS_ALPHA := 0.9
 ## Height of the hopper's cabin floor above the ground at its centre, and the half-width of the cabin inside its walls.
 const HOPPER_CABIN_FLOOR := 2.6
 const HOPPER_CABIN_HALF := 1.2
@@ -89,7 +91,6 @@ const FAN_BLADES := 3
 const FAN_PITCH := 0.35
 
 static var _parts: Dictionary = {}
-static var _materials: Dictionary = {}
 
 
 ## Builds a node with the model of machine `id`. When `override` is given every part uses it
@@ -98,7 +99,7 @@ static func build(id: String, override: Material = null) -> Node3D:
 	if id == HOPPER:
 		return _overridden(HopperModel.build(), override)
 	if not _parts.has(id):
-		_parts[id] = _make_parts(id)
+		_parts[id] = _merged(_make_parts(id))
 	var root := Node3D.new()
 	var pivots: Dictionary[String, Node3D] = {}
 	for part: Dictionary in _parts[id]:
@@ -567,21 +568,51 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 	return parts
 
 
-## The shelter's low-poly hemisphere, flat shaded, open for the doorway on +z: the segment centred
-## on +z is left out of the lowest `SHELTER_DOOR_RINGS` rings.
+# `parts` in as few meshes as can be: one for all the solid parts that move together, one for each pane of glass and one
+# for each blinking light. Every mesh is in model space; {mesh, material, transform} plus the marks its parts carried.
+static func _merged(parts: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var hulls: Dictionary[String, HullBuilder] = {}
+	for part: Dictionary in parts:
+		var color: Color = part["color"]
+		var glass := color.a < GLASS_ALPHA
+		var alone := glass or part.has("blink")
+		var group: String = part.get("group", "")
+		var hull: HullBuilder = null if alone else hulls.get(group)
+		if hull == null:
+			hull = HullBuilder.new()
+			var entry := part.duplicate()
+			entry["hull"] = hull
+			entry["material"] = Surfaces.glass(color) if glass else Surfaces.hull()
+			entry["transform"] = Transform3D.IDENTITY
+			out.append(entry)
+			if not alone:
+				hulls[group] = hull
+		hull.add(part["shape"], part["transform"], color, part["glow"], part["double_sided"])
+	for entry: Dictionary in out:
+		entry["mesh"] = (entry["hull"] as HullBuilder).mesh()
+		entry.erase("hull")
+	return out
+
+
+## The shelter's hemisphere, one skin, open for the doorway on +z: the segment centred on +z is left out of the lowest
+## `SHELTER_DOOR_RINGS` rings.
 static func _shelter_dome() -> ArrayMesh:
 	var r := SHELTER_RADIUS
-	var seg := TAU / SHELTER_SEGMENTS
+	var rings := SHELTER_RINGS * SHELTER_FINE
+	var segments := SHELTER_SEGMENTS * SHELTER_FINE
+	var seg := TAU / segments
+	var start := -0.5 * TAU / SHELTER_SEGMENTS
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in SHELTER_RINGS:
-		var e0 := float(k) / SHELTER_RINGS * PI * 0.5
-		var e1 := float(k + 1) / SHELTER_RINGS * PI * 0.5
-		for i in SHELTER_SEGMENTS:
-			if i == 0 and k < SHELTER_DOOR_RINGS:
+	for k in rings:
+		var e0 := float(k) / rings * PI * 0.5
+		var e1 := float(k + 1) / rings * PI * 0.5
+		for i in segments:
+			if i < SHELTER_FINE and k < SHELTER_DOOR_RINGS * SHELTER_FINE:
 				continue
-			var a0 := (i - 0.5) * seg
-			var a1 := (i + 0.5) * seg
+			var a0 := start + i * seg
+			var a1 := start + (i + 1) * seg
 			var p00 := Vector3(sin(a0) * cos(e0), sin(e0), cos(a0) * cos(e0)) * r
 			var p10 := Vector3(sin(a1) * cos(e0), sin(e0), cos(a1) * cos(e0)) * r
 			var p01 := Vector3(sin(a0) * cos(e1), sin(e1), cos(a0) * cos(e1)) * r
@@ -662,22 +693,4 @@ static func _add(parts: Array[Dictionary], mesh: Mesh, at: Vector3, color: Color
 
 static func _push(parts: Array[Dictionary], mesh: Mesh, transform: Transform3D, color: Color, glow: float,
 		double_sided: bool = false) -> void:
-	var key := "%s/%s/%s" % [color.to_html(true), glow, double_sided]
-	if not _materials.has(key):
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = color
-		mat.roughness = 0.85
-		if double_sided:
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		if color.a < 1.0:
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.cull_mode = BaseMaterial3D.CULL_BACK
-		if glow > 0.0:
-			mat.emission_enabled = true
-			mat.emission = color
-			mat.emission_energy_multiplier = glow
-		_materials[key] = mat
-	parts.append({
-		"mesh": FlatMesh.flatten(mesh),
-		"material": _materials[key],
-		"transform": transform})
+	parts.append({"shape": mesh, "transform": transform, "color": color, "glow": glow, "double_sided": double_sided})

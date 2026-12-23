@@ -191,8 +191,9 @@ func test_storm_dust_stands_along_the_local_up() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	# Assert
-	var dust: Node3D = storm._dust
-	assert_float(rad_to_deg(dust.global_basis.y.angle_to(camera.global_position.normalized()))).is_less(1.0)
+	assert_array(storm._blown).is_not_empty()
+	for dust in storm._blown:
+		assert_float(rad_to_deg(dust.global_basis.y.angle_to(camera.global_position.normalized()))).is_less(1.0)
 	await _free(crater)
 
 

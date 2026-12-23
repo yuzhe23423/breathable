@@ -64,10 +64,11 @@ and every system works in flat x/z metres with y up.
 - Home's seed-7 generation must not change: its deposits and nodes keep the same local (x, z) positions.
 - No save system yet; state lives for the session.
 - Single-precision floats: everything stays within 5.2 km of the origin; tile meshes use their own origin.
-- Visual direction (the same document, §2–4): stylised low-poly, smooth slightly rounded geometry, matte materials, the
-  eight-colour material palette; terrain from procedural meshes, heightmaps and noise. Today's terrain is flat-shaded
-  and vertex-coloured with softened normals (`src/world/terrain.gd` `surface.normal_soften`); the planet must look like
-  the same game.
+- Visual direction: photorealistic ground, light and surfaces, as rover photographs show Mars (`design/game-brief.md`,
+  Look; amended 2026-12-22 at the user's request, before that the same document's stylised low-poly, flat-shaded and
+  vertex-coloured). Terrain still comes from procedural meshes, heightmaps and noise and keeps its palette as vertex
+  colours, under pictures of regolith, gravel, sand and layered rock (`src/look/`). The planet must look like the same
+  game.
 - `standard` rigor.
 
 ### Requirements
@@ -116,6 +117,9 @@ and every system works in flat x/z metres with y up.
    `src/data/mars_color_4ppd.rgb`, warmed by `planet.color_tint`) shaded by slope and height. Amended 2026-12-17 at
    the user's request ("please match the mars planet view, now just look square"): the first build coloured the
    outside by the art palette per biome box, which showed the biome boxes as squares from above.
+   Amended 2026-12-22 at the user's request (photorealistic look): tiles are smooth sheets, one shared vertex per grid
+   point with the slope's normal, and wear the sites' own ground surfaces and light
+   (`src/look/mars_ground.gdshaderinc`); the flat-shaded facets are gone, the vertex colours stay.
 
 5. **Everything placed on the curve.** Every object a site owns (deposits, nodes, rocks, the pod or wreck, the pad and
    hopper, machines, storage, base pieces, growables, ground paint) is positioned with `site_to_world` and stood
@@ -141,7 +145,9 @@ and every system works in flat x/z metres with y up.
    season and darkness in winter (the spike's untilted sun left both poles in permanent twilight). `DayNight` keeps the
    planet clock and gains `sun_dir()` and `local_hour(position)`; cold nights, solar output, sky and storms read the
    local sun elevation. The sky is one shader taking the local up, with fog's effect on the sky off
-   (`fog_sky_affect` 0).
+   (`fog_sky_affect` 0). Amended 2026-12-22: it is the sites' own sky (`src/look/sky_env_mars.gdshader`), turned to the
+   local up; its horizon sinks with height, and space is black but for the thin lit rim of the air. The planet has no
+   second sky.
 
 8. **Which sites run.** All five `SiteWorld`s are in the tree. A site within `planet.active_radius` of the player
    along the ground runs; the others get `PROCESS_MODE_DISABLED` and are drawn as they are. The away simulation of
@@ -227,7 +233,7 @@ Crater (root)
   rooms, deposits, nodes, rocks, pod, wrecks, pad and hopper, machines, storage, growables, paint, storms, lights.
 - Tests that assert positions in world space must move to local (x, z) via `world_to_site`.
 - Site meshes are replaced by planet tiles drawing the site's height and colour, so each site's look must be
-  re-verified on the tiles (home's flat-shaded facets, polygon cells and pits; the four sites' landforms).
+  re-verified on the tiles (home's polygon cells and pits; the four sites' landforms).
 - Landforms bigger than a core (the polar trough wall, Olympus's pit arc, the Valles far wall, the Jezero fan) fade
   into real Mars ground.
 - About 0.2% of the planet is too steep to climb at relief 5 (0.02% at relief 3), and standing on flat ground the
@@ -263,7 +269,7 @@ Crater (root)
 | walkable-planet.md | Rules 9–11 seeing the planet, hopper, map | decisions 4, 9, 10 |
 | walkable-planet.md | Rule 13 home unchanged | guideline 1; home generated unchanged in local space |
 | mars-travel.md | Rules 14–15 away simulation | decision 8 |
-| art and UI pipeline (the user's document, outside the repo) | stylised low-poly, palette, biome set, heightmap and noise terrain | decisions 4, 9 and constraints |
+| game brief, Look (2026-12-22); art and UI pipeline (the user's document, outside the repo) | photorealistic ground, light and surfaces; palette, biome set, heightmap and noise terrain | decisions 4, 7, 9 and constraints |
 
 ## Performance Implications
 

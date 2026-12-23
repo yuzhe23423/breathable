@@ -159,4 +159,4 @@ func _show(producer: Dictionary) -> void:
 	var store_max := int(producer["kind"]["store_max"])
 	var name := str(_item_labels[producer["kind"]["item"]]).to_upper()
 	label.text = (_cfg["full_format"] if producer["store"] >= store_max else _cfg["store_format"]) % [name, producer["store"], store_max]
-	label.modulate = PlayerHud.CODE_GREEN
+	label.modulate = Surfaces.label_ink(PlayerHud.CODE_GREEN)

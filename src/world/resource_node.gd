@@ -1,6 +1,6 @@
 class_name ResourceNode
 extends Deposit
-## A large glacier-ice node in a mountain region (Erebus or Phlegra Montes): a glowing blue ice exposure breaking out of a debris
+## A large glacier-ice node in a mountain region (Erebus or Phlegra Montes): layered blue ice breaking out of a debris
 ## apron (a broken scarp face) that never runs out. Mined
 ## by hand it frees one unit per `seconds_per_unit` of held mining. It is a `Deposit` (so the
 ## mining ray, body collision and respawn spacing treat it like one) and is also in the
@@ -13,6 +13,14 @@ const KEYS := ["type", "label", "counts", "seconds_per_unit", "place_radius", "m
 	"dome_radius", "dome_height", "sink", "pick_radius", "collide_radius", "center_height", "color", "apron_color", "glow",
 	"light_energy", "light_range", "shards", "captions"]
 const GROUND_SAMPLES := 8
+## The ice wall is this many blocks, in the boulder shapes that are stacks of beds.
+const SLABS := 6
+const BEDDED: Array[int] = [2, 5]
+## The dust heap's mesh, rings by sides.
+const HEAP_RINGS := 10
+const HEAP_SIDES := 30
+## The tuning `glow` was set for unlit ice; sunlit ice needs this share of it.
+const GLOW_SHARE := 0.06
 
 ## True once a machine stands on this node; the placement that puts it there sets it.
 var occupied: bool = false
@@ -126,44 +134,81 @@ func chip() -> bool:
 	return false
 
 
-## A low dust mound (the apron lip) with a curved wall of tilted, glowing ice slabs breaking out
-## of its back half, each banded with darker layers and capped by a dust crust, and loose ice
-## blocks fallen in front of the face.
+## A low heap of fallen dust (the apron lip) with a curved wall of old ice breaking out of its back half: tilted, layered
+## blocks, dusty on top, darker where dust froze into the ice, and loose blocks fallen in front of the face.
 func _build_scarp(cfg: Dictionary, rng: RandomNumberGenerator) -> void:
 	var radius := float(cfg["dome_radius"])
 	var height := float(cfg["dome_height"])
 	var sink := float(cfg["sink"])
-	var glow := float(cfg["glow"])
 	var dust := Color(cfg["apron_color"])
-	_add_mesh(_jagged(_slab(radius, radius * 0.7, height * 0.5, 9), rng, radius * 0.05), dust, 0.0,
-		Vector3.UP * (height * 0.25 - sink), Vector3.ZERO, 0.95)
-	var slabs := 5
-	for i in slabs:
-		var angle := ((i + 0.5) / slabs - 0.5) * PI * 0.9 + rng.randf_range(-0.08, 0.08)
-		var slab := BoxMesh.new()
-		slab.size = Vector3(radius * rng.randf_range(0.4, 0.55), height * rng.randf_range(0.8, 1.25), radius * rng.randf_range(0.3, 0.42))
-		var at := Vector3(sin(angle), 0.0, -cos(angle)) * radius * 0.42 + Vector3.UP * (slab.size.y * 0.5 - sink + height * 0.2)
-		var tilt := Vector3(-rng.randf_range(0.05, 0.25), -angle, rng.randf_range(-0.12, 0.12))
-		_add_mesh(_jagged(slab, rng, radius * 0.03), color.lerp(Color.WHITE, rng.randf_range(0.05, 0.3)),
-			glow * rng.randf_range(0.7, 1.0), at, tilt, 0.2)
-		for band in [-0.2, 0.15]:
-			var layer := BoxMesh.new()
-			layer.size = Vector3(slab.size.x * 1.04, slab.size.y * rng.randf_range(0.05, 0.09), slab.size.z * 1.04)
-			_add_mesh(layer, color.darkened(0.35), glow * 0.35, _on_part(at, tilt, Vector3.UP * slab.size.y * band), tilt, 0.4)
-		var crust := BoxMesh.new()
-		crust.size = Vector3(slab.size.x * 1.12, height * 0.09, slab.size.z * 1.2)
-		_add_mesh(_jagged(crust, rng, radius * 0.02), dust.darkened(0.25), 0.0,
-			_on_part(at, tilt, Vector3.UP * slab.size.y * 0.5), tilt, 0.95)
-	for i in int(cfg["shards"]):
-		var block := BoxMesh.new()
-		var size := rng.randf_range(0.35, 0.7)
-		block.size = Vector3(size, size * rng.randf_range(0.6, 1.0), size * rng.randf_range(0.7, 1.1))
-		var at := Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(0.05, 0.6)) * radius
-		_add_mesh(_jagged(block, rng, size * 0.08), color.lerp(Color.WHITE, rng.randf_range(0.15, 0.4)), glow * 0.6,
-			Vector3(at.x, height * 0.45 - sink + size * 0.3, at.y), Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6), 0.2)
+	var soil := Surfaces.mineral({&"tint": dust, &"rough": 0.95, &"dust": 1.0, &"tile": 1.6})
+	_add_block(_heap(radius, height * 0.62, rng), soil, Transform3D(Basis(), Vector3.DOWN * sink))
+	for i in SLABS:
+		var angle := ((i + 0.5) / SLABS - 0.5) * PI * 0.9 + rng.randf_range(-0.08, 0.08)
+		var size := Vector3(radius * rng.randf_range(0.5, 0.7), height * rng.randf_range(0.95, 1.4), radius * rng.randf_range(0.36, 0.5))
+		var at := Vector3(sin(angle), 0.0, -cos(angle)) * radius * 0.42 + Vector3.UP * (size.y * 0.42 - sink + height * 0.2)
+		var lean := Basis.from_euler(Vector3(-rng.randf_range(0.05, 0.25), -angle, rng.randf_range(-0.12, 0.12)))
+		_add_block(RockShapes.shape(RockShapes.Size.BOULDER, BEDDED[i % BEDDED.size()]),
+			_ice(color.lerp(Color.WHITE, rng.randf_range(0.05, 0.3)), float(cfg["glow"]), 0.55),
+			Transform3D(lean * Basis.from_scale(size), at))
+		# The next bed down, dirtier, shows under the first.
+		_add_block(RockShapes.shape(RockShapes.Size.BOULDER, BEDDED[(i + 1) % BEDDED.size()]), _ice(color.darkened(0.4).lerp(dust, 0.45), 0.0, 0.8),
+			Transform3D(lean * Basis(Vector3.UP, 0.5) * Basis.from_scale(size * Vector3(1.1, 0.45, 1.15)), at + Vector3.DOWN * size.y * 0.32))
+	for i in int(cfg["shards"]) * 2:
+		var big := rng.randf()
+		var size := lerpf(0.2, 0.75, big * big)
+		var at := Vector2(rng.randf_range(-0.75, 0.75), rng.randf_range(0.0, 0.8)) * radius
+		var turn := Basis.from_euler(Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6))
+		_add_block(RockShapes.shape(RockShapes.Size.ROCK, i), _ice(color.lerp(Color.WHITE, rng.randf_range(0.15, 0.4)), float(cfg["glow"]), 0.4),
+			Transform3D(turn * Basis.from_scale(Vector3(size, size * rng.randf_range(0.6, 0.9), size * rng.randf_range(0.7, 1.1))),
+			Vector3(at.x, _heap_height(at.length() / radius) * height * 0.62 - sink + size * 0.22, at.y)))
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = cfg["light_energy"]
 	light.omni_range = cfg["light_range"]
 	light.position = Vector3(0.0, height + 0.5, radius * 0.3)
 	add_child(light)
+
+
+# Old ice of colour `tint`: light sinks into it, `dirt` says how much dust lies on it.
+func _ice(tint: Color, glow: float, dirt: float) -> ShaderMaterial:
+	return Surfaces.mineral({&"tint": tint, &"rough": 0.3, &"grain": 0.45, &"through": 0.5, &"glow": glow * GLOW_SHARE,
+		&"dust": dirt, &"tile": 1.8})
+
+
+func _add_block(mesh: Mesh, material: Material, place: Transform3D) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.transform = place
+	_body.add_child(node)
+
+
+# How high the heap stands at `out` (0 its middle, 1 its rim), as a share of its height.
+func _heap_height(out: float) -> float:
+	return 0.5 + 0.5 * cos(PI * clampf(out, 0.0, 1.0))
+
+
+# A heap of dust `radius` metres to its rim and `height` high, its slopes uneven; its rim dips under the ground.
+func _heap(radius: float, height: float, rng: RandomNumberGenerator) -> ArrayMesh:
+	var noise := FastNoiseLite.new()
+	noise.seed = rng.randi()
+	noise.frequency = 0.55
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in HEAP_RINGS + 1:
+		for side in HEAP_SIDES + 1:
+			var out := float(ring) / HEAP_RINGS
+			var way := Vector2.from_angle(TAU * side / HEAP_SIDES) * radius * out
+			var uneven := noise.get_noise_2dv(way)
+			var at := way * (1.0 + uneven * 0.2 * out)
+			tool.set_color(Color.WHITE)
+			tool.add_vertex(Vector3(at.x, height * _heap_height(out) * (1.0 + uneven * 0.35) - 0.25 * out * out, at.y))
+	for ring in HEAP_RINGS:
+		for side in HEAP_SIDES:
+			var a := ring * (HEAP_SIDES + 1) + side
+			var b := a + HEAP_SIDES + 1
+			for corner: int in [a, b, a + 1, a + 1, b, b + 1]:
+				tool.add_index(corner)
+	tool.generate_normals()
+	return tool.commit()

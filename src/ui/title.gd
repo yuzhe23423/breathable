@@ -19,7 +19,16 @@ enum Load {
 const TITLE_SIZE := 64
 const LINE_SIZE := 18
 const BLINK := 0.6
-const BAND := Color(0.05, 0.03, 0.02, 0.55)
+## The dark behind the name, as black as the loading card's sky, so it only dims the planet there.
+const BAND := Color(0.027, 0.02, 0.047, 0.62)
+## Where the name's baseline stands, as a share of the screen's height; how far its letters stand apart; how far the dark
+## behind it reaches above and below the baseline, and the line under it, in pixels.
+const NAME_AT := 0.42
+const NAME_SPACING := 16
+const BAND_ABOVE := 190.0
+const BAND_BELOW := 210.0
+const RULE := Vector2(240.0, 3.0)
+const RULE_BELOW := 16.0
 
 ## Set before reloading the crater scene; the crater reads it once and resets it to `LAUNCH`.
 static var next_load: Load = Load.LAUNCH
@@ -66,14 +75,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		started.emit()
 
 
+## Draws the game's `text` on the canvas item `item` of a screen of `area` pixels, over a soft dark band, and under it a
+## line filled as far as `share` (0..1).
+static func draw_name(item: RID, area: Vector2, text: String, share: float) -> void:
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	font.spacing_glyph = NAME_SPACING
+	var mid := area.y * NAME_AT
+	var clear := Color(BAND, 0.0)
+	for edge: float in [mid - BAND_ABOVE, mid + BAND_BELOW]:
+		RenderingServer.canvas_item_add_polygon(item, PackedVector2Array([Vector2(0.0, edge), Vector2(area.x, edge),
+			Vector2(area.x, mid), Vector2(0.0, mid)]), PackedColorArray([clear, clear, BAND, BAND]))
+	font.draw_string_outline(item, Vector2(0.0, mid), text, HORIZONTAL_ALIGNMENT_CENTER, area.x, TITLE_SIZE, 4, PlayerHud.SHADOW)
+	font.draw_string(item, Vector2(0.0, mid), text, HORIZONTAL_ALIGNMENT_CENTER, area.x, TITLE_SIZE, PlayerHud.INK)
+	var rule := Rect2(Vector2(area.x * 0.5 - RULE.x * 0.5, mid + RULE_BELOW), RULE)
+	RenderingServer.canvas_item_add_rect(item, rule, Color(PlayerHud.INK, 0.25))
+	RenderingServer.canvas_item_add_rect(item, Rect2(rule.position, Vector2(RULE.x * share, RULE.y)), PlayerHud.MARKER_COLOR)
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	var mid := size.y * 0.42
-	draw_rect(Rect2(0.0, mid - 90.0, size.x, 190.0), BAND)
-	PlayerHud.draw_label(self, font, Vector2(0.0, mid), _texts["title"], PlayerHud.INK, TITLE_SIZE,
-		HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	draw_rect(Rect2(size.x * 0.5 - 120.0, mid + 16.0, 240.0, 3.0), PlayerHud.MARKER_COLOR)
-	PlayerHud.draw_label(self, font, Vector2(0.0, mid + 50.0), _texts["tagline"], ToastStack.GREY, LINE_SIZE,
+	var mid := size.y * NAME_AT
+	draw_name(get_canvas_item(), size, _texts["title"], 1.0)
+	PlayerHud.draw_label(self, font, Vector2(0.0, mid + 50.0), _texts["tagline"], Color(PlayerHud.INK, 0.9), LINE_SIZE,
 		HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if fposmod(_angle * float(_cfg["orbit_seconds"]) / TAU, BLINK * 2.0) < BLINK:
 		PlayerHud.draw_label(self, font, Vector2(0.0, mid + 84.0), _texts["title_prompt"], PlayerHud.CODE_GREEN,

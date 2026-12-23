@@ -23,23 +23,20 @@ const SPRAY_BIT_SIZE := 0.08
 ## Mars surface gravity, so the bits fall like everything else.
 const SPRAY_GRAVITY := Vector3(0.0, -3.71, 0.0)
 const SAPLING_MIN_SCALE := 0.01
-const STEAM_RADIUS := 0.14
+## How wide a puff of steam and of the oxygen generator's vapour is drawn.
+const STEAM_WIDTH := 0.62
+const VAPOUR_WIDTH := 0.5
 ## Spread blink phases between machines by position, so a row of them does not blink in step.
 const PHASE_X := 0.37
 const PHASE_Z := 0.71
 
 static var _hiss: AudioStreamWAV
-static var _dust_overlay: StandardMaterial3D
-static var _dust_max_alpha: float = 0.0
-static var _vapour_material: StandardMaterial3D
-static var _vapour_mesh: SphereMesh
+static var _storm_dust_most: float = 0.0
 static var _vapour_fade: Gradient
 static var _spray_mesh: BoxMesh
 static var _spray_material: StandardMaterial3D
 static var _fx: Dictionary = {}
 static var _status_material: StandardMaterial3D
-static var _steam_mesh: SphereMesh
-static var _steam_material: StandardMaterial3D
 static var _steam_fade: Gradient
 
 ## Machine id from the `recipes` list.
@@ -75,33 +72,21 @@ static func setup_effects(cfg: Dictionary) -> void:
 	_status_material.emission_energy_multiplier = look["light_energy"]
 	var steam: Dictionary = look["steam"]
 	var tint := Color(steam["color"])
-	_steam_mesh = SphereMesh.new()
-	_steam_mesh.radius = STEAM_RADIUS
-	_steam_mesh.height = STEAM_RADIUS * 2.0
-	_steam_mesh.radial_segments = 5
-	_steam_mesh.rings = 3
-	_steam_material = StandardMaterial3D.new()
-	_steam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_steam_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_steam_material.vertex_color_use_as_albedo = true
 	_steam_fade = Gradient.new()
 	_steam_fade.colors = PackedColorArray([Color(tint, float(steam["alpha"])), Color(tint, 0.0)])
 
 
-## Sets the dust layer every machine wears in a storm: `color` is the dust, `max_alpha` its opacity at
-## full tint. Call before machines are built; it also clears any tint left by an earlier scene.
-static func setup_dust(color: Color, max_alpha: float) -> void:
-	_dust_overlay = StandardMaterial3D.new()
-	_dust_overlay.albedo_color = Color(color, 0.0)
-	_dust_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_dust_overlay.roughness = 1.0
-	_dust_max_alpha = max_alpha
+## Sets the dust that settles on every built thing: its `color` (toned like the ground it blew from) and how much of a
+## surface a full storm covers, `most` 0..1. It also clears any dust left by an earlier scene.
+static func setup_dust(color: Color, most: float) -> void:
+	Surfaces.set_dust_color(Surfaces.ground_tone(color))
+	_storm_dust_most = most
+	set_dust(0.0)
 
 
-## Dusts every machine, placed now or later, by `amount` (0 clean, 1 fully dusty).
+## Dusts every built thing, placed now or later, by `amount` (0 clean, 1 as a full storm leaves it).
 static func set_dust(amount: float) -> void:
-	if _dust_overlay != null:
-		_dust_overlay.albedo_color.a = _dust_max_alpha * clampf(amount, 0.0, 1.0)
+	Surfaces.set_storm_dust(_storm_dust_most * clampf(amount, 0.0, 1.0))
 
 
 ## Builds the model for `entry` ({id, x, z, turns}) standing at `ground_y`, turned `turns` quarter turns. `growth` is the `scenery`
@@ -113,8 +98,6 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 	rotation.y = int(entry.get("turns", 0)) * PI * 0.5
 	var model := MachineModels.build(id)
 	add_child(model)
-	if _dust_overlay != null:
-		_overlay_dust(model)
 	if id == "o2gen":
 		_add_vapour()
 		_add_hiss()
@@ -140,8 +123,8 @@ func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -
 	set_process(_growing or _is_animated())
 
 
-## Warm light under the shelter dome (`effects.shelter`), so the inside reads as a lit room and glows
-## through the windows and the doorway.
+## Warm light under the shelter dome (`effects.shelter`), so the inside reads as a lit room. It casts shadows, or it would
+## shine through the dome onto the ground.
 func _add_lamp() -> void:
 	if _fx.is_empty():
 		return
@@ -151,6 +134,7 @@ func _add_lamp() -> void:
 	lamp.light_color = Color(cfg["lamp_color"])
 	lamp.light_energy = cfg["lamp_energy"]
 	lamp.omni_range = cfg["lamp_range"]
+	lamp.shadow_enabled = true
 	add_child(lamp)
 
 
@@ -193,19 +177,9 @@ func _add_steam(at: Vector3) -> CPUParticles3D:
 	steam.scale_amount_min = cfg["size"][0]
 	steam.scale_amount_max = cfg["size"][1]
 	steam.color_ramp = _steam_fade
-	steam.mesh = _steam_mesh
-	steam.material_override = _steam_material
-	steam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Surfaces.dress_particles(steam, STEAM_WIDTH)
 	add_child(steam)
 	return steam
-
-
-## Every mesh of `node` draws the shared dust layer over its own material.
-func _overlay_dust(node: Node) -> void:
-	for child: Node in node.get_children():
-		if child is MeshInstance3D and not child.has_meta(MachineModels.NO_DUST_META):
-			(child as MeshInstance3D).material_overlay = _dust_overlay
-		_overlay_dust(child)
 
 
 func _process(delta: float) -> void:
@@ -265,16 +239,7 @@ func _add_spray(cfg: Dictionary) -> void:
 
 
 func _add_vapour() -> void:
-	if _vapour_mesh == null:
-		_vapour_mesh = SphereMesh.new()
-		_vapour_mesh.radius = 0.14
-		_vapour_mesh.height = 0.28
-		_vapour_mesh.radial_segments = 5
-		_vapour_mesh.rings = 3
-		_vapour_material = StandardMaterial3D.new()
-		_vapour_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_vapour_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_vapour_material.vertex_color_use_as_albedo = true
+	if _vapour_fade == null:
 		_vapour_fade = Gradient.new()
 		_vapour_fade.colors = PackedColorArray([VAPOUR_COLOR, Color(VAPOUR_COLOR, 0.0)])
 	var vapour := CPUParticles3D.new()
@@ -289,9 +254,7 @@ func _add_vapour() -> void:
 	vapour.scale_amount_min = 0.8
 	vapour.scale_amount_max = 1.6
 	vapour.color_ramp = _vapour_fade
-	vapour.mesh = _vapour_mesh
-	vapour.material_override = _vapour_material
-	vapour.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Surfaces.dress_particles(vapour, VAPOUR_WIDTH)
 	add_child(vapour)
 
 

@@ -1,8 +1,7 @@
 class_name GlobeScreen
 extends Control
-## The globe screen, opened by FLY on the hopper screen: a full-screen panel in the map's style with a Mars globe
-## drawn in 2D (an orthographic sphere: a rust disc shaded to a dark limb, darker albedo patches and the north polar
-## cap, all from the `travel` tuning block) that turns slowly by itself and turns under a drag. Each globe site in
+## The globe screen, opened by FLY on the hopper screen: a full-screen panel in the map's style with Mars as seen from
+## space (`MarsGlobe`), which turns slowly by itself and turns under a drag. Each globe site in
 ## `travel.sites` has a marker on the front face, the hopper's site in its own colour. Hovering a marker, or
 ## Left/Right (`ui_left`/`ui_right`, which also turns the globe to face it), selects it: its name, distance from
 ## here, the hop's fuel against the tank and the flight hours. A hop the tank can't cover shows its fuel in red and
@@ -15,12 +14,12 @@ extends Control
 ## Keys this screen and `Flight` add to the `travel` tuning block.
 const KEYS := ["globe_title", "globe_legend", "globe_panel_width", "globe_info_width", "globe_spin_deg_s",
 	"globe_tilt_deg", "globe_tilt_max", "globe_drag_deg_px", "globe_drag_threshold", "globe_pick_px",
-	"globe_shade_steps", "globe_light", "globe_cap_deg", "globe_patches", "globe_colors", "pick_hint_text",
+	"globe_sun", "globe_brightness", "globe_relief", "globe_colors", "pick_hint_text",
 	"distance_format", "fuel_format", "hours_format", "here_text", "not_surveyed_text", "short_format", "confirm_text",
 	"flight_seconds", "launch_seconds", "landing_seconds", "flight_fade_seconds", "flight_shake", "flight_shake_hz",
 	"arc_lift", "sol_hours", "launch_text", "coast_format", "landing_text"]
 ## Keys of `travel.globe_colors`.
-const COLOR_KEYS := ["space", "base", "limb", "patch", "cap", "haze", "marker", "current", "selected", "arc", "glow"]
+const COLOR_KEYS := ["space", "haze", "marker", "current", "selected", "arc", "glow", "flare"]
 const PAD := 14.0
 const HEADER_HEIGHT := 34.0
 const FOOTER_HEIGHT := 30.0
@@ -44,6 +43,7 @@ var here_id: String = ""
 
 var _cfg: Dictionary = {}
 var _hud: PlayerHud
+var _mars: MarsGlobe
 var _surveyed: Callable
 var _confirm: Callable
 var _closed: Callable
@@ -62,12 +62,14 @@ var _notice: String = ""
 var _notice_left: float = 0.0
 
 
-## Takes the `travel` tuning block, the HUD (layout band, vitals strip), `surveyed` (site id -> bool: the site has
+## Takes the `travel` and `planet` tuning blocks, the HUD (layout band, vitals strip), `surveyed` (site id -> bool: the site has
 ## a buildable preset), `confirm` (called with the site id, its `plan_for` dictionary and the hopper entry after a
 ## confirmed pick; the screen is closed by then) and a callable run after the screen closes (recaptures the mouse).
-func setup(cfg: Dictionary, hud: PlayerHud, surveyed: Callable, confirm: Callable, closed: Callable) -> void:
+func setup(cfg: Dictionary, planet: Dictionary, hud: PlayerHud, surveyed: Callable, confirm: Callable, closed: Callable) -> void:
 	_cfg = cfg
 	_hud = hud
+	_mars = MarsGlobe.new(planet, cfg)
+	add_child(_mars)
 	_surveyed = surveyed
 	_confirm = confirm
 	_closed = closed
@@ -87,6 +89,7 @@ func open(entry: Dictionary) -> void:
 	_lon0 = float(here.get("lon", 0.0))
 	_hud.set_screen_open(true)
 	_update_rect()
+	_turn_globe()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	queue_redraw()
 
@@ -96,6 +99,7 @@ func close() -> void:
 	if not is_open:
 		return
 	is_open = false
+	_mars.hide()
 	_entry = {}
 	_hud.set_screen_open(false)
 	_closed.call()
@@ -145,51 +149,12 @@ func confirm() -> bool:
 	return true
 
 
-## Draws a Mars globe of `radius` px at `centre` on `canvas` (call only from its draw), its view centre at
-## longitude `lon0` and latitude `tilt` in degrees: a shaded rust disc, the albedo patches, the north polar cap and
-## a haze rim, from `cfg` (the `travel` tuning block).
-static func draw_globe(canvas: CanvasItem, centre: Vector2, radius: float, lon0: float, tilt: float,
-		cfg: Dictionary) -> void:
-	var colors: Dictionary = cfg["globe_colors"]
-	var base := Color(colors["base"])
-	var limb := Color(colors["limb"])
-	var lit := base.lightened(0.18)
-	var light := Vector2(float(cfg["globe_light"][0]), float(cfg["globe_light"][1]))
-	var steps := maxi(int(cfg["globe_shade_steps"]), 1)
-	for i in steps:
-		var f := float(i) / steps
-		var r := radius * sqrt(1.0 - f)
-		var offset := (light * radius * f).limit_length(radius - r)
-		var color := limb.lerp(base, minf(f * 1.6, 1.0)).lerp(lit, clampf((f - 0.625) / 0.375, 0.0, 1.0))
-		canvas.draw_circle(centre + offset, r, color)
-	var patch := Color(colors["patch"])
-	for spot: Array in cfg["globe_patches"]:
-		_draw_spot(canvas, centre, radius, float(spot[0]), float(spot[1]), float(spot[2]), lon0, tilt, patch)
-	_draw_spot(canvas, centre, radius, 90.0, 0.0, float(cfg["globe_cap_deg"]), lon0, tilt, Color(colors["cap"]))
-	canvas.draw_arc(centre, radius, 0.0, TAU, 96, Color(colors["haze"]), 2.0, true)
-
-
-## Screen position of the point at `lat`, `lon` on a globe drawn by `draw_globe`, `lift` times the radius from the
+## Screen position of the point at `lat`, `lon` on a globe shown by `MarsGlobe.show_in`, `lift` times the radius from the
 ## centre; `z` of the result's view vector says whether it is in front (> 0).
 static func globe_point(centre: Vector2, radius: float, lat: float, lon: float, lon0: float, tilt: float,
 		lift: float = 1.0) -> Vector3:
 	var v := GlobeRules.view_of(lat, lon, lon0, tilt) * lift
 	return Vector3(centre.x + v.x * radius, centre.y - v.y * radius, v.z)
-
-
-# A circle of `angle_deg` around `lat`, `lon` on the sphere, drawn as the ellipse it projects to (squashed along the
-# radial direction by its depth) and faded out towards the limb.
-static func _draw_spot(canvas: CanvasItem, centre: Vector2, radius: float, lat: float, lon: float, angle_deg: float,
-		lon0: float, tilt: float, color: Color) -> void:
-	var v := GlobeRules.view_of(lat, lon, lon0, tilt)
-	if v.z <= 0.0:
-		return
-	var a := deg_to_rad(angle_deg)
-	var dir := Vector2(v.x, -v.y)
-	canvas.draw_set_transform(centre + dir * radius * cos(a), dir.angle() if dir.length() > 0.001 else 0.0,
-		Vector2(maxf(v.z, 0.05), 1.0))
-	canvas.draw_circle(Vector2.ZERO, radius * sin(a), Color(color, color.a * smoothstep(0.0, 0.3, v.z)))
-	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _select(index: int, face: bool) -> void:
@@ -304,7 +269,22 @@ func _process(delta: float) -> void:
 	if not _dragging and _selected < 0:
 		_lon0 = fposmod(_lon0 + float(_cfg["globe_spin_deg_s"]) * delta, 360.0)
 	_update_rect()
+	_turn_globe()
 	queue_redraw()
+
+
+func _turn_globe() -> void:
+	_mars.show_in(_globe_rect, _globe_rect.get_center(), _radius(), _lon0, _tilt)
+
+
+# The panel round the globe, which draws itself behind this control.
+func _draw_panel() -> void:
+	var over := Rect2(_rect.position, Vector2(_rect.size.x, _globe_rect.position.y - _rect.position.y))
+	var under := Rect2(_rect.position.x, _globe_rect.end.y, _rect.size.x, _rect.end.y - _globe_rect.end.y)
+	var left := Rect2(_rect.position.x, _globe_rect.position.y, _globe_rect.position.x - _rect.position.x, _globe_rect.size.y)
+	var right := Rect2(_globe_rect.end.x, _globe_rect.position.y, _rect.end.x - _globe_rect.end.x, _globe_rect.size.y)
+	for part: Rect2 in [over, under, left, right]:
+		draw_rect(part, PANEL)
 
 
 func _draw() -> void:
@@ -313,16 +293,11 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var inner := _rect.size.x - 2.0 * PAD
 	var x := _rect.position.x + PAD
-	var colors: Dictionary = _cfg["globe_colors"]
-	draw_rect(_rect, PANEL)
+	_draw_panel()
 	PlayerHud.draw_label(self, font, _rect.position + Vector2(PAD, 25.0), str(_cfg["globe_title"]), PlayerHud.INK,
 		NAME_SIZE)
 	_hud.draw_vitals(self, font, Rect2(x, _rect.position.y + HEADER_HEIGHT - 4.0, inner, PlayerHud.VITALS_ROW))
-	draw_rect(_globe_rect, Color(colors["space"]))
-	var centre := _globe_rect.get_center()
-	var radius := _radius()
-	draw_globe(self, centre, radius, _lon0, _tilt, _cfg)
-	_draw_markers(font, centre, radius)
+	_draw_markers(font, _globe_rect.get_center(), _radius())
 	draw_rect(_globe_rect, Color(PlayerHud.MARKER_COLOR, 0.4), false, 1.0)
 	_draw_info(font)
 	PlayerHud.draw_label(self, font, Vector2(x, _rect.end.y - 10.0),

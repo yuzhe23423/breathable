@@ -15,13 +15,18 @@ extends Node3D
 var site_id: String = ""
 ## Gameplay generator for this site; seeded from its preset so each site's layout is fixed by its own seed.
 var rng := RandomNumberGenerator.new()
-## Ground shader parameters copied from `world.surface` for a preset site's terrain.
-const GROUND_DETAIL_KEYS: Array[String] = ["detail_amount", "detail_scale", "detail_far"]
 ## Look-only generator for this site.
 var visual_rng := RandomNumberGenerator.new()
 ## How far (m) a loose boulder keeps off a deposit, and the offset from `visual_seed` that seeds the boulders.
 const ROCK_CLEAR := 3.0
 const ROCK_SEED_OFFSET := 7001
+## How much ground (m) things claim from the loose stones: past the pod's wall, round a wreck and a deposit, and as a share
+## of a machine's and a base piece's width.
+const CLAIM_POD := 0.4
+const CLAIM_WRECK := 3.4
+const CLAIM_DEPOSIT := 1.1
+const CLAIM_MACHINE := 0.62
+const CLAIM_PIECE := 0.72
 var terrain: Terrain
 ## How this site's local map sits in the world: flat (the same) unless it is wrapped onto the planet (ADR-0002).
 var frame := SiteFrame.flat()
@@ -32,7 +37,7 @@ var wreck: Wreck
 var env: Environment
 ## The node that shows `env`; on the planet, where every site is in the tree, only the current site keeps it in.
 var world_env: WorldEnvironment
-var sky_material: ProceduralSkyMaterial
+var sky_material: ShaderMaterial
 var sun: DirectionalLight3D
 var ground_material: ShaderMaterial
 var water: MeshInstance3D
@@ -84,7 +89,9 @@ var left_at: float = -1.0
 ##       "deposits": {"ice": 3}, "deposit_min": 14.0, "deposit_max": 40.0, "world": ..., "deposit_types": ...,
 ##       "env": home_env, "sun": home_sun, "ground_shader": shader, "look": [terraform, light, day, storm],
 ##       "recipes": [...], "grid": 1.0, "storage": {...}, "materials": [...], "travel": {...}, "growth": {...}})
-func build(preset: Dictionary) -> void:
+##
+## `made_ahead` is the site's ground when `ground_of` made it ahead of time; null: made here.
+func build(preset: Dictionary, made_ahead: SiteTerrain = null) -> void:
 	rng.seed = int(preset["seed"])
 	visual_rng.seed = int(preset["visual_seed"])
 	landing_zone = preset["landing"]
@@ -105,14 +112,11 @@ func build(preset: Dictionary) -> void:
 		# The draw that seeds the terrain's noise (`terrain_seed`), so deposits scatter as on the flat site.
 		rng.randi()
 	elif preset.has("terrain"):
-		terrain = SiteTerrain.new(preset["world"], preset["terrain"], landing_zone, rng.randi())
-		for key: String in GROUND_DETAIL_KEYS:
-			ground_material.set_shader_parameter(key, preset["world"]["surface"][key])
-		for mesh in terrain.build_meshes(terrain.mesh_pieces()):
-			var piece := MeshInstance3D.new()
-			piece.mesh = mesh
-			piece.material_override = ground_material
-			add_child(piece)
+		# The draw that seeds the ground (`ground_of`).
+		rng.randi()
+		terrain = made_ahead if made_ahead != null else ground_of(preset, site_id)
+		Surfaces.dress_ground(ground_material)
+		terrain.add_ground(self, ground_material)
 	else:
 		var radius := float(preset["radius"])
 		terrain = FlatTerrain.new(preset["world"], radius)
@@ -125,16 +129,14 @@ func build(preset: Dictionary) -> void:
 		ground.material_override = ground_look
 		add_child(ground)
 	env = (preset["env"] as Environment).duplicate(true)
-	# On the planet the environment carries the planet's sky shader; the look's sky colours then go to a material
-	# nothing draws, as at home.
-	sky_material = env.sky.sky_material if env.sky.sky_material is ProceduralSkyMaterial else ProceduralSkyMaterial.new()
+	sky_material = env.sky.sky_material
 	world_env = WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	if terrain is SiteTerrain and not frame.on_planet:
 		var backdrop := SiteBackdrop.new()
 		add_child(backdrop)
-		backdrop.setup((terrain as SiteTerrain).backdrop_arrays(), env, preset["terrain"])
+		backdrop.setup((terrain as SiteTerrain).backdrop, preset["terrain"])
 	sun = (preset["sun"] as DirectionalLight3D).duplicate()
 	add_child(sun)
 	water = MeshInstance3D.new()
@@ -165,6 +167,54 @@ func build(preset: Dictionary) -> void:
 			var at := landing_zone + Vector2.from_angle(rng.randf() * TAU) \
 				* rng.randf_range(float(preset["deposit_min"]), float(preset["deposit_max"]))
 			_add_deposit(type, at, preset["deposit_types"][type])
+
+
+## The ground of the preset site `id`, as `build` makes it from `preset`: the seed of its noise is the first draw of the
+## site's generator.
+static func ground_of(preset: Dictionary, id: String) -> SiteTerrain:
+	var draws := RandomNumberGenerator.new()
+	draws.seed = int(preset["seed"])
+	var ground := SiteTerrain.new(preset["world"], preset["terrain"], preset["landing"], draws.randi())
+	ground.id = id
+	return ground
+
+
+## Stands real stones where the ground's picture paints them (`StoneField`), kept off everything built or standing here.
+## Call it once `terrain`, `machines` and `base` are set.
+func stand_stones() -> void:
+	var stones := StoneField.new()
+	add_child(stones)
+	stones.setup(terrain, frame, claimed_ground)
+	var refresh := func(entry: Dictionary) -> void:
+		stones.refresh(Vector2(entry["x"], entry["z"]), machines.size_of(entry["id"]))
+	machines.machine_added.connect(refresh)
+	machines.machine_removed.connect(refresh)
+	var refresh_piece := func(entry: Dictionary) -> void:
+		stones.refresh(Vector2(entry["x"], entry["z"]), base.grid)
+	base.piece_added.connect(refresh_piece)
+	base.piece_removed.connect(refresh_piece)
+
+
+## The circles (x, z, radius) in or near `area` of this site's map that something stands on: the pod, the wreck, deposits,
+## resource nodes, machines and base pieces.
+func claimed_ground(area: Rect2) -> Array[Vector3]:
+	var claims: Array[Vector3] = []
+	for child in get_children():
+		var reach := 0.0
+		if child is DropPod:
+			reach = (child as DropPod).get_radius() + CLAIM_POD
+		elif child is Wreck:
+			reach = CLAIM_WRECK
+		elif child is Deposit or child is ResourceNode:
+			reach = CLAIM_DEPOSIT
+		if reach > 0.0:
+			var at := SiteFrame.feet_of(child)
+			claims.append(Vector3(at.x, at.y, reach))
+	for entry: Dictionary in machines.list:
+		claims.append(Vector3(entry["x"], entry["z"], machines.size_of(entry["id"]) * CLAIM_MACHINE))
+	for entry: Dictionary in base.list:
+		claims.append(Vector3(entry["x"], entry["z"], base.grid * CLAIM_PIECE))
+	return claims.filter(func(c: Vector3) -> bool: return area.grow(c.z).has_point(Vector2(c.x, c.y)))
 
 
 ## Shows this site's sky and sun when `on` (it is the current site) and hides them otherwise, so with every site in the

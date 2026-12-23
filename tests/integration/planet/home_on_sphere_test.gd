@@ -152,8 +152,9 @@ func test_on_the_planet_home_builds_no_ground_mesh_and_no_edge_rise() -> void:
 	# Arrange / Act
 	var crater := _crater_on_planet()
 	var site: SiteWorld = crater.get_node("SiteWorld")
+	# The lake's surface is the one mesh that stands there by itself.
 	var meshes := site.get_children().filter(func(n: Node) -> bool:
-		return n is MeshInstance3D and (n as MeshInstance3D).mesh is ArrayMesh)
+		return n is MeshInstance3D and (n as MeshInstance3D).mesh is ArrayMesh and n != crater._water)
 	# Assert
 	assert_int(meshes.size()).is_equal(0)
 	assert_bool(site.terrain.edge_rise).is_false()

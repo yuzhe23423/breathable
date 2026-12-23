@@ -27,7 +27,7 @@ const STATION_KINDS := {"fabricator": "queue", "smelter": "queue", "assembler": 
 const CFG_KEYS := ["grid", "wall_height", "floor_lift", "max_slope_spread", "o2_refill", "warmth_refill",
 	"door_range", "door_speed", "aim_depth", "sealed_text", "missing_wall_text", "missing_roof_text", "no_airlock_text",
 	"occupied_reason", "need_foundation_reason", "station_reason", "roof_reason", "walls_reason", "sealed_room_reason",
-	"station_range", "locker_label_text"]
+	"station_range", "locker_label_text", "lamp"]
 const SAMPLES := 3
 const ROOF_THICKNESS := 0.25
 const DOOR_PASS := 0.9
@@ -48,6 +48,7 @@ var _terrain: Terrain
 var _watch: Node3D
 var _cells: Dictionary = {}
 var _edges: Dictionary = {}
+var _lamps: Array[OmniLight3D] = []
 
 
 ## Takes the `base` tuning block, the terrain and the node whose nearness opens airlock doors (the player).
@@ -175,6 +176,7 @@ func add(spot: Dictionary) -> Dictionary:
 		_cells[entry["cell"]][ROLES[entry["id"]]] = entry
 	entry["anchor"] = anchor_for(entry)
 	var model := MachineModels.build(entry["id"])
+	RoomLamp.reach(model)
 	add_child(model)
 	frame.place_rigid(model, local_transform(entry), entry["anchor"])
 	entry["node"] = model
@@ -194,6 +196,7 @@ func replace_models() -> void:
 	for entry in list:
 		if is_instance_valid(entry.get("node")):
 			frame.place_rigid(entry["node"], local_transform(entry), entry["anchor"])
+	_hang_lamps()
 
 
 ## The anchor of the structure `entry` joins: that of a piece it touches (in its cell, on its cell's edges, or the
@@ -263,7 +266,27 @@ func _recompute() -> void:
 	for key: String in _edges:
 		edges[key] = Rooms.Edge.AIRLOCK if ROLES[_edges[key]["id"]] == "airlock" else Rooms.Edge.WALL
 	rooms.compute(foundations, edges, roofs)
+	_hang_lamps()
 	changed.emit()
+
+
+# Lights every roofed part of the rooms afresh.
+func _hang_lamps() -> void:
+	for lamp in _lamps:
+		lamp.queue_free()
+	_lamps.clear()
+	for room in rooms.list:
+		var roofed: Array[Vector2i] = []
+		roofed.assign(room["cells"].filter(func(cell: Vector2i) -> bool: return _has(cell, "roof")))
+		for share in RoomLamp.shares(roofed):
+			var roof: Dictionary = _cells[share[0]]["roof"]
+			var middle := Vector2.ZERO
+			for cell: Vector2i in share:
+				middle += (Vector2(cell) + Vector2.ONE * 0.5) * grid / share.size()
+			var lamp := RoomLamp.make(_cfg["lamp"], false, share.size())
+			add_child(lamp)
+			frame.place_rigid(lamp, Transform3D(Basis(), Vector3(middle.x, float(roof["y"]) + lamp.position.y, middle.y)), roof["anchor"])
+			_lamps.append(lamp)
 
 
 ## Scale for the model of piece `id` (modelled at `MachineModels.PIECE_SIZE`).

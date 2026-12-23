@@ -76,6 +76,7 @@ const DUST_LIFETIME := 1.6
 const DUST_RING := Vector2(0.6, 1.4)
 const DUST_SPEED := Vector2(3.0, 6.0)
 const DUST_SIZE := Vector2(1.2, 2.6)
+const DUST_WIDTH := 1.0
 const DUST_COLOR := Color("dcbb98")
 
 
@@ -105,14 +106,8 @@ static func materials() -> Dictionary:
 	beacon.emission_enabled = true
 	beacon.emission = BEACON_COLOR
 	beacon.emission_energy_multiplier = 3.0
-	var flame := StandardMaterial3D.new()
-	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flame.cull_mode = BaseMaterial3D.CULL_DISABLED
-	flame.vertex_color_use_as_albedo = true
-	flame.albedo_color = Color(Color.WHITE, 0.8)
-	return {"shell": ModelKit.material(Color.WHITE, 0.85), "metal": ModelKit.material(Color.WHITE, 0.6),
-		"glow": cyan, "lamp": warm, "beacon": beacon, "flame": flame}
+	return {"shell": Surfaces.hull(0.52), "metal": Surfaces.hull(0.46, 0.55), "glow": cyan, "lamp": warm, "beacon": beacon,
+		"flame": Surfaces.flame(FLAME_LENGTH)}
 
 
 ## Builds the hopper as a `HopperRig` standing at rest. `opts` may set a pose for the model lab (`HopperRig.REST`
@@ -258,7 +253,6 @@ static func _flame(mats: Dictionary) -> Node3D:
 	flame.position.y = NOZZLE_BOTTOM
 	for node: Node in flame.get_children():
 		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.set_meta(MachineModels.NO_DUST_META, true)
 	var light := OmniLight3D.new()
 	light.name = "Light"
 	light.light_color = FLAME_COLOR
@@ -297,24 +291,7 @@ static func _dust() -> CPUParticles3D:
 	fade.set_color(0, Color(DUST_COLOR, 0.85))
 	fade.set_color(1, Color(DUST_COLOR, 0.0))
 	dust.color_ramp = fade
-	var puff := QuadMesh.new()
-	puff.size = Vector2.ONE
-	dust.mesh = puff
-	var soft := GradientTexture2D.new()
-	soft.fill = GradientTexture2D.FILL_RADIAL
-	soft.fill_from = Vector2(0.5, 0.5)
-	soft.fill_to = Vector2(0.5, 0.0)
-	soft.gradient = Gradient.new()
-	soft.gradient.set_color(0, Color.WHITE)
-	soft.gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = soft
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dust.material_override = mat
-	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Surfaces.dress_particles(dust, DUST_WIDTH)
 	return dust
 
 

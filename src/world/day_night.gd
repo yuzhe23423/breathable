@@ -12,7 +12,11 @@ extends Node3D
 ## `span_deg` is how many degrees of sky the moon's longest axis spans from the eye (the real size seen from the
 ## surface of Mars, or a bright star's point for a moon whose real size is under a pixel).
 const MOON_KEYS: Array[String] = ["span_deg", "stretch", "lumpiness", "color", "laps", "peak_time", "heading_deg", "peak_deg"]
-const STAR_KEYS: Array[String] = ["count", "distance", "point_size", "min_height", "brightness", "fade"]
+const MOON_SHADER := preload("res://src/look/spatial_env_moon.gdshader")
+const STAR_KEYS: Array[String] = ["count", "distance", "point_size", "min_height", "brightness", "rarity", "fade"]
+## Stars run from blue-white to orange.
+const STAR_COOL := Color(0.72, 0.82, 1.0)
+const STAR_WARM := Color(1.0, 0.82, 0.64)
 const LAMP_KEYS: Array[String] = ["energy", "range", "angle_deg", "attenuation", "color", "tilt_deg", "offset"]
 const MOON_SEGMENTS := 8
 const MOON_RINGS := 4
@@ -44,10 +48,10 @@ var _hud: PlayerHud
 var _lamp: SpotLight3D
 var _lamp_energy: float
 var _stars: MeshInstance3D
-var _star_material := StandardMaterial3D.new()
+var _star_material: ShaderMaterial
 var _moons: Array[MeshInstance3D] = []
 var _moon_cfgs: Array[Dictionary] = []
-var _moon_material := StandardMaterial3D.new()
+var _moon_material := ShaderMaterial.new()
 var _applied_day: float = -1.0
 
 
@@ -85,20 +89,16 @@ func setup(cfg: Dictionary, noon_dir: Vector3, sun: DirectionalLight3D, sun_ener
 		var around := rng.randf() * TAU
 		var flat := sqrt(1.0 - y * y)
 		points.append(Vector3(cos(around) * flat, y, sin(around) * flat) * float(stars["distance"]))
-		var glow := rng.randf_range(stars["brightness"][0], stars["brightness"][1])
-		colors.append(Color(glow, glow, glow))
+		# Bright stars are rare: most of the sky's stars are near the faint end.
+		var glow := lerpf(stars["brightness"][0], stars["brightness"][1], pow(rng.randf(), float(stars["rarity"])))
+		colors.append(Color(STAR_COOL.lerp(STAR_WARM, rng.randf()), glow))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_COLOR] = colors
 	var star_mesh := ArrayMesh.new()
 	star_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arrays)
-	_star_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_star_material.vertex_color_use_as_albedo = true
-	_star_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_star_material.disable_fog = true
-	_star_material.use_point_size = true
-	_star_material.point_size = stars["point_size"]
+	_star_material = Surfaces.stars(float(stars["point_size"]))
 	_stars = MeshInstance3D.new()
 	_stars.mesh = star_mesh
 	_stars.material_override = _star_material
@@ -107,10 +107,7 @@ func setup(cfg: Dictionary, noon_dir: Vector3, sun: DirectionalLight3D, sun_ener
 
 	# Lumpy low-poly moons: a coarse sphere with each corner pushed in or out, faces flat-tinted
 	# from a fixed lit side so they read as rock while staying unshaded (no light needed at night).
-	_moon_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_moon_material.vertex_color_use_as_albedo = true
-	_moon_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_moon_material.disable_fog = true
+	_moon_material.shader = MOON_SHADER
 	var lit := MOON_LIT_SIDE.normalized()
 	for moon: Dictionary in cfg["moons"]:
 		var sphere := SphereMesh.new()
@@ -212,6 +209,7 @@ func _process(delta: float) -> void:
 	# while the day side, seen from anywhere, stays lit.
 	_sun.light_energy = _sun_energy * (1.0 if planet_sun != null else smoothstep(sun_fade[0], sun_fade[1], signal_now))
 	_sun.visible = _sun.light_energy > 0.0
+	Surfaces.set_sun(_sun.global_basis.z if _sun.visible else Vector3.DOWN)
 	if day != _applied_day and (absf(day - _applied_day) > float(_cfg["look_epsilon"]) or day == 0.0 or day == 1.0):
 		_applied_day = day
 		_look.set_daylight(day, 1.0 - absf(clampf(signal_now * 4.0, -1.0, 1.0)))
@@ -224,9 +222,9 @@ func _process(delta: float) -> void:
 		var axes := PlanetFrame.site_axes(ll.x, ll.y)
 		sky = Basis(axes["east"], axes["centre"], axes["south"])
 	_stars.visible = dark > 0.0
-	_star_material.albedo_color.a = dark
+	_star_material.set_shader_parameter(&"shown", dark)
 	_stars.global_position = eye
-	_moon_material.albedo_color.a = dark
+	_moon_material.set_shader_parameter(&"shown", dark)
 	for i in _moons.size():
 		var moon := _moon_cfgs[i]
 		_moons[i].visible = dark > 0.0

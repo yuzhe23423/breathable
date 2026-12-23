@@ -72,7 +72,7 @@ func _on_piece_added(entry: Dictionary) -> void:
 	label.pixel_size = LABEL_PIXEL_SIZE
 	label.outline_size = LABEL_OUTLINE
 	label.outline_modulate = PlayerHud.SHADOW
-	label.modulate = PlayerHud.CODE_GREEN
+	label.modulate = Surfaces.label_ink(PlayerHud.CODE_GREEN)
 	label.no_depth_test = true
 	add_child(label)
 	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], float(entry["y"]) + float(_cfg["label_height"]), entry["z"])))

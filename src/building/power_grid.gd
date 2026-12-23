@@ -335,7 +335,7 @@ func _show(plant: Dictionary) -> void:
 	var store_max := int(_cfg["store_max"])
 	if not plant["powered"]:
 		label.text = _cfg["no_power_text"]
-		label.modulate = PlayerHud.REFUSE_RED
+		label.modulate = Surfaces.label_ink(PlayerHud.REFUSE_RED)
 	else:
 		label.text = (_cfg["full_format"] if plant["store"] >= store_max else _cfg["store_format"]) % [plant["store"], store_max]
-		label.modulate = PlayerHud.CODE_GREEN
+		label.modulate = Surfaces.label_ink(PlayerHud.CODE_GREEN)

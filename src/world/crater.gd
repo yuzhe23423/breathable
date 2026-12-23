@@ -23,7 +23,7 @@ const ENDING_TEXT_KEYS := ["not_installed", "decommission", "final", "results_ti
 ## Keys of the `pod` tuning block (the drop pod, its supply locker, starter kit and the kit and canister items).
 const POD_KEYS := ["radius", "height", "door_half_width", "door_height", "cradle_z", "ramp_length", "scorch_radius",
 	"locker_slots", "starter_kit", "stencil_format", "manifest_text", "refuel_text", "kit_id", "canister_id",
-	"canister_o2", "canister_message", "kit_pod_message", "kit_room_message", "kit_reason", "kit_taken_message"]
+	"canister_o2", "canister_message", "kit_pod_message", "kit_room_message", "kit_reason", "kit_taken_message", "lamp"]
 const CLUE_TEXT_KEYS := ["refuel_prompt", "refuel_message", "fall_format"]
 const GROUND_SHADER := preload("res://src/terraform/ground.gdshader")
 const PLAYER_SCENE := preload("res://src/player/player.tscn")
@@ -56,12 +56,10 @@ const REQUIRED_KEYS := {
 		"pad_blend", "basin", "mesa", "volumetric_fog", "regions",
 		"rim_shape", "highlands", "boundary", "scallops", "polygons"],
 	"recipes": ["cost_growth", "where_found", "list"],
-	"light": ["sun_energy", "ambient_energy", "exposure", "fog_density", "fog_sky_affect", "fog_aerial_perspective",
-		"fog_sun_scatter", "volumetric_fog_density", "volumetric_fog_length", "volumetric_fog_anisotropy", "sky_curve",
-		"sun_curve", "sun_angle_max", "sun_angular_distance", "shadow_max_distance", "shadow_splits"],
+	"light": LIGHT_KEYS,
 	"terraform": ["rates", "resistance", "stage_thresholds", "stage_names", "milestone_step", "look_epsilon",
 		"toast_seconds", "terminal_range", "moss", "water", "keyframes"],
-	"scenery": ["update_epsilon", "clear_habitat", "clear_deposit", "kinds", "patches", "nursery", "seeder"],
+	"scenery": ["painted", "clear_habitat", "clear_deposit", "kinds", "patches", "nursery", "seeder"],
 	"ending": ["start_delay", "length", "visor_lift", "hud_lift_px", "flash", "flash_alpha", "stand", "time_of_day",
 		"camera", "head_hidden_below", "texts", "type_speed", "text_fade", "landers", "lander_height", "glow_fade",
 		"dust_height", "dust_fade", "dust_spread", "eyes_dim", "eye_energy", "slump", "hold_arm_deg", "slump_arm_deg",
@@ -78,7 +76,9 @@ const REQUIRED_KEYS := {
 	"food": ["foods", "restore", "auto_below", "eaten_format", "not_hungry_message", "bioreactor"],
 	"title": ["orbit_radius", "orbit_height", "orbit_seconds", "look_height"],
 	"storm": ["first_after", "interval", "forecast_seconds", "clearing_seconds", "ramp_seconds", "forecast_fog",
-		"machine_rate_mult", "indoor_fade_seconds", "indoor_wind", "fog_color", "sky_affect", "sizes", "dust", "wall", "machine_tint", "grit", "wind"],
+		"machine_rate_mult", "indoor_fade_seconds", "indoor_wind", "fog_color", "fog_energy", "sun_left", "sky_affect", "sizes", "dust",
+		"wall", "machine_tint", "grit", "wind"],
+	"view": RenderSize.KEYS,
 }
 const REGION_KEYS := ["id", "kind", "toast", "warmth_mult", "cap_x", "cap_z", "cap_radius", "cap_blend",
 	"cap_height", "cap_relief", "pass_start", "pass_end", "pass_half_width", "pass_wall", "cap_blend_in", "cap_warp", "cap_swell",
@@ -106,13 +106,19 @@ const EFFECT_KEYS := {
 const STEAM_KEYS := ["amount", "lifetime", "speed", "size", "spread", "color", "alpha"]
 const GAP_KEYS := ["deg", "half_width_deg", "depth"]
 const HIGHLAND_KEYS := ["height", "amplitude", "fall", "frequency", "octaves", "warp", "warp_frequency"]
+const MESA_KEYS := ["x", "z", "radius", "height", "ramp_length", "ramp_half_width", "ragged", "rubble", "rubble_reach"]
 const BOUNDARY_KEYS := ["radius", "rise_start", "rise_height", "mesh_half", "fine_half", "coarse_cell", "tile"]
 const SURFACE_KEYS := ["macro_frequency", "macro_amount", "flat_up", "flat_dust", "hollow_dust", "dust_max", "relief_reach",
-	"steep_from", "steep_to", "steep_dark", "jitter", "normal_soften", "detail_amount", "detail_scale", "detail_far", "macro_outside", "colors"]
+	"steep_from", "steep_to", "steep_dark", "jitter", "macro_outside", "colors"]
+## Number keys of the `light` block.
+const LIGHT_KEYS: Array[String] = ["sun_energy", "ambient_energy", "ambient_energy_night", "sky_energy", "sky_energy_night",
+	"exposure", "contrast", "white", "saturation", "glow", "glow_bloom", "ground_saturation", "ground_value", "fog_density",
+	"fog_sky_affect", "fog_aerial_perspective", "fog_sun_scatter", "volumetric_fog_density", "volumetric_fog_length",
+	"volumetric_fog_anisotropy", "shadow_max_distance", "shadow_splits", "shadow_atlas", "shadow_blur", "shadow_normal_bias"]
 const ICE_KEYS := ["apron_reach", "apron_height", "apron_warp", "flow_count", "flow_height", "scarp_height",
 	"scarp_width", "ice_band", "knob_frequency", "knob_height", "colors", "cliffs", "outline_noise", "outline_frequency",
 	"apron_sprawl", "band_gaps"]
-const ICE_COLOR_KEYS := ["dust", "furrow", "rock", "rock_light", "ice", "ice_blue"]
+const ICE_COLOR_KEYS := ["dust", "furrow", "rock", "rock_light"]
 ## Keys of a plains region's `plains` look block, its colours and its `moss` range.
 const PLAINS_KEYS := ["lobe_frequency", "lobe_warp", "lobe_overlap", "flow_layers", "front_height", "front_width", "hollow_width",
 	"hollow_depth", "dust_frequency", "dust_stretch", "dust_threshold", "dust_amount", "hollow_dust", "colors", "moss",
@@ -120,21 +126,18 @@ const PLAINS_KEYS := ["lobe_frequency", "lobe_warp", "lobe_overlap", "flow_layer
 const PLAINS_COLOR_KEYS := ["basalt", "basalt_light", "basalt_blue", "front", "dust"]
 const CLIFF_KEYS := ["x", "z", "length", "width", "height", "shape", "angle", "roundness", "skew"]
 const MOSS_KEYS := ["start", "strength", "color_dark", "color_light"]
-const WATER_KEYS := ["visible_from", "color", "alpha", "radius_scale"]
+const WATER_KEYS := ["visible_from", "color", "radius_scale"]
 const SCENERY_KEYS := {
 	"patches": ["machines", "radius", "grow_seconds", "repaint_seconds", "strength"],
 	"nursery": ["sapling_interval", "sapling_grow_seconds"],
 	"seeder": ["puff_seconds", "amount", "speed_min", "speed_max", "spread", "color"],
 }
 const STAGE_COUNT := 4
-const WATER_HEIGHT := 0.04
-const WATER_SEGMENTS := 28
-const WATER_ROUGHNESS := 0.15
 const DEPOSIT_KEYS := ["label", "units", "radius", "collide_radius", "height", "color", "accent"]
 const RECIPE_KEYS := ["id", "label", "unlock_percent", "cost", "footprint"]
 const MARKER_COLOR := Color("ff9a3c")
-const MARKER_HEIGHT := 5.0
-const MARKER_SPIN_SECONDS := 3.0
+const MARKER_HEIGHT := 9.0
+const MARKER_RADIUS := 0.045
 const SUN_DIRECTION := Vector3(0.45, 0.5, 0.75)
 ## Directional shadow mode for each `light.shadow_splits` count the sun supports.
 const SHADOW_MODES := {1: DirectionalLight3D.SHADOW_ORTHOGONAL, 2: DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
@@ -152,7 +155,7 @@ var _respawn: DepositRespawn
 var _late_respawn: DepositRespawn
 var _first_ice: Deposit
 var _env: Environment
-var _sky_material: ProceduralSkyMaterial
+var _sky_material: ShaderMaterial
 var _sun: DirectionalLight3D
 var _ground_material: ShaderMaterial
 var _water: MeshInstance3D
@@ -215,6 +218,7 @@ func _ready() -> void:
 	if _planet_on and not missing.is_empty():
 		push_error("tuning.json: planet block is missing %s; starting flat" % ", ".join(missing))
 		_planet_on = false
+	add_child(RenderSize.new(_tuning["view"]))
 	if _args.has("--evidence"):
 		_ignore_input()
 	_rng.seed = int(_tuning["seed"])
@@ -226,20 +230,29 @@ func _ready() -> void:
 	_site.rng = _rng
 	_site.visual_rng = _visual_rng
 	add_child(_site)
+	var cover := LoadingCover.new(get_viewport(), _tuning, _ending_texts)
+	cover.step(0.6)
 	_build_terrain()
 	if _planet_on:
 		_prepare_planet()
+	cover.step(0.65)
 	_build_pod()
 	_build_sky_and_light()
 	_build_water()
+	cover.step(0.7)
 	_place_deposits()
+	cover.step(0.85)
 	_spawn_player()
+	cover.step(0.9)
 	_place_resource_nodes()
 	for entry: Dictionary in _player.machines.list:
 		_placement.claim_node(entry)
+	cover.step(0.97)
 	_scatter_rocks()
 	if _planet_on:
 		_enter_planet()
+	cover.step(1.0)
+	_site.stand_stones()
 	_build_map(_player)
 	if _planet_on:
 		# Every site is now in the tree: point the game-wide systems (terraform's away list, the map) at home.
@@ -247,6 +260,7 @@ func _ready() -> void:
 		_add_planet_map()
 		_player.map_screen.prebake(_sites.all().map(func(s: SiteWorld) -> Terrain: return s.terrain))
 	_build_screens(load_as == Title.Load.TITLE or (load_as == Title.Load.LAUNCH and (_args.is_empty() or _args.has("--title"))))
+	cover.lift(get_tree())
 
 
 func _process(delta: float) -> void:
@@ -309,11 +323,12 @@ func _load_tuning() -> bool:
 	if float(_tuning["death"]["signal_lost_seconds"]) <= 0.0 or float(_tuning["death"]["pickup_radius"]) <= 0.0:
 		push_error("tuning.json: death.signal_lost_seconds and death.pickup_radius must be > 0")
 		return false
-	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_stations() and _validate_producers() and _validate_boosts() and _validate_food() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_storm() and _validate_shelter() and _validate_travel() and _validate_effects() and _validate_hud() and _validate_build() and _validate_base() and _validate_grids() and _validate_map() and _load_texts()
+	return _validate_power() and _validate_equipment() and _validate_backpack() and _validate_storage() and _validate_stations() and _validate_producers() and _validate_boosts() and _validate_food() and _validate_world() and _validate_surface() and _validate_north_cap() and _validate_terraform() and _validate_scenery() and _validate_day() and _validate_light() and _validate_view() and _validate_storm() and _validate_shelter() and _validate_travel() and _validate_effects() and _validate_hud() and _validate_build() and _validate_base() and _validate_grids() and _validate_map() and _load_texts()
 
 
 ## The map's keys name real keys, its counts and sizes are positive, the zoom range is ordered, every colour is
-## valid, a `tab_colors` entry names a `recipes.tabs` label, and the pin label and pins line take their numbers.
+## valid, a `tab_colors` entry names a `recipes.tabs` label, the pin label and pins line take their numbers, and `photo`
+## holds `SitePhoto.KEYS`, taken from higher than it reaches down to.
 func _validate_map() -> bool:
 	var cfg: Dictionary = _tuning["map"]
 	for key: String in ["key", "centre_key"]:
@@ -339,6 +354,14 @@ func _validate_map() -> bool:
 	if not cfg["tab_colors"] is Dictionary:
 		push_error("tuning.json: map.tab_colors must be an object of recipes.tabs label -> colour")
 		return false
+	var photo: Variant = cfg["photo"]
+	if not photo is Dictionary or not (photo as Dictionary).has_all(SitePhoto.KEYS):
+		push_error("tuning.json: map.photo needs " + ", ".join(SitePhoto.KEYS))
+		return false
+	if float(photo["pixels"]) < 1.0 or float(photo["sun_energy"]) < 0.0 or float(photo["sky_energy"]) < 0.0 \
+			or float(photo["from_height"]) <= float(photo["to_height"]):
+		push_error("tuning.json: map.photo needs pixels >= 1, no negative energy and from_height above to_height")
+		return false
 	var labels: Array = _tuning["recipes"]["tabs"].map(func(tab: Dictionary) -> String: return tab["label"])
 	var colors: Array = ["pin_color", "low_color", "high_color", "fog_color", "outside_color", "pod_color",
 		"player_color", "floor_color", "station_color", "machine_color", "pole_color", "outpost_color"].map(
@@ -348,6 +371,7 @@ func _validate_map() -> bool:
 			push_error("tuning.json: map.tab_colors.%s is not a recipes.tabs label" % label)
 			return false
 		colors.append(cfg["tab_colors"][label])
+	colors.append(photo["sky_color"])
 	for value: Variant in colors:
 		if not value is String or not Color.html_is_valid(value):
 			push_error("tuning.json: map colour '%s' is not a valid colour" % [value])
@@ -423,6 +447,21 @@ func _validate_effects() -> bool:
 		push_error("tuning.json: effects: " + "; ".join(errors))
 		return false
 	return true
+
+
+# What is wrong with the ceiling lamp `lamp` (the tuning block `name`) of a room `ceiling` metres high.
+func _lamp_errors(name: String, lamp: Variant, ceiling: float) -> Array[String]:
+	if not lamp is Dictionary or not (lamp as Dictionary).has_all(RoomLamp.KEYS):
+		return ["%s must hold %s" % [name, ", ".join(RoomLamp.KEYS)]]
+	var errors: Array[String] = []
+	if not lamp["color"] is String or not Color.html_is_valid(lamp["color"]):
+		errors.append("%s.color must be a colour" % name)
+	for key: String in ["energy", "range", "height"]:
+		if not (lamp[key] is float or lamp[key] is int) or float(lamp[key]) <= 0.0:
+			errors.append("%s.%s must be a number > 0" % [name, key])
+	if errors.is_empty() and float(lamp["height"]) >= ceiling:
+		errors.append("%s.height must be under the ceiling" % name)
+	return errors
 
 
 func _is_range(value: Variant) -> bool:
@@ -669,7 +708,7 @@ func _wreck_clue_ids() -> Array[String]:
 
 ## The globe and flight keys (`GlobeScreen.KEYS`): texts are non-empty, numbers positive, the burns leave time to
 ## coast, the opening tilt is within the drag limit, formats take their values, every `globe_colors` entry is a
-## colour, `globe_light` is an [x, y] offset and each `globe_patches` entry is [lat, lon, radius_deg].
+## colour and `globe_sun` is a way [x, y, z].
 func _validate_globe() -> bool:
 	var cfg: Dictionary = _tuning["travel"]
 	var errors: Array[String] = []
@@ -683,13 +722,9 @@ func _validate_globe() -> bool:
 			if not value is Dictionary or GlobeScreen.COLOR_KEYS.any(func(k: String) -> bool:
 					return not value.has(k) or not Color.html_is_valid(str(value[k]))):
 				errors.append("travel.globe_colors must hold colours %s" % [GlobeScreen.COLOR_KEYS])
-		elif key == "globe_patches":
-			if not value is Array or value.any(func(p: Variant) -> bool:
-					return not p is Array or p.size() != 3 or not p.all(number)):
-				errors.append("travel.globe_patches must be a list of [lat, lon, radius_deg]")
-		elif key == "globe_light":
-			if not value is Array or value.size() != 2 or not value.all(number):
-				errors.append("travel.globe_light must be [x, y]")
+		elif key == "globe_sun":
+			if not value is Array or value.size() != 3 or not value.all(number):
+				errors.append("travel.globe_sun must be [x, y, z]")
 		elif not number.call(value) or float(value) <= 0.0:
 			errors.append("travel.%s must be a number > 0" % key)
 	if errors.is_empty():
@@ -830,6 +865,8 @@ func _validate_base() -> bool:
 		if key.ends_with("_text") or key.ends_with("_reason"):
 			if not value is String or str(value).is_empty():
 				errors.append("base.%s must be a non-empty string" % key)
+		elif key == "lamp":
+			errors.append_array(_lamp_errors("base.lamp", value, cfg["wall_height"]))
 		elif not (value is float or value is int) or float(value) <= 0.0:
 			errors.append("base.%s must be a number > 0" % key)
 	if errors.is_empty() and (float(cfg["grid"]) < 2.5 or float(cfg["grid"]) > 4.0):
@@ -1116,6 +1153,7 @@ func _validate_pod() -> bool:
 			errors.append("scorch_radius must be wider than radius")
 		if not (cfg["cradle_z"] is float or cfg["cradle_z"] is int) or absf(float(cfg["cradle_z"])) >= float(cfg["radius"]):
 			errors.append("cradle_z must be a number inside the pod")
+	errors.append_array(_lamp_errors("lamp", cfg["lamp"], cfg["height"]))
 	if int(cfg["locker_slots"]) <= 0:
 		errors.append("locker_slots must be > 0")
 	for key: String in ["manifest_text", "refuel_text", "canister_message", "kit_pod_message", "kit_room_message",
@@ -1284,9 +1322,9 @@ func _plains_errors(region: Dictionary) -> Array[String]:
 		errors.append("%s.moss: from must be < to" % prefix)
 	var puddles: Dictionary = plains["puddles"]
 	if int(puddles["count"]) < 0 or int(puddles["tries"]) < 1 or float(puddles["grow"]) <= 0.0 \
-			or float(puddles["to"]) - float(puddles["from"]) < float(puddles["grow"]) or puddles["colors"].is_empty() \
+			or float(puddles["to"]) - float(puddles["from"]) < float(puddles["grow"]) \
 			or not (float(puddles["min_hollow"]) > 0.0 and float(puddles["min_hollow"]) <= 1.0):
-		errors.append("%s.puddles: count >= 0, tries >= 1, colors, min_hollow in (0, 1] and a from..to range at least 'grow' (> 0) wide" % prefix)
+		errors.append("%s.puddles: count >= 0, tries >= 1, min_hollow in (0, 1] and a from..to range at least 'grow' (> 0) wide" % prefix)
 	var mons: Dictionary = plains["olympus"]
 	var cap := Vector2(region["cap_x"], region["cap_z"])
 	var summit := Vector2(mons["x"], mons["z"])
@@ -1363,9 +1401,9 @@ func _validate_world() -> bool:
 	var cell: float = world["cell"]
 	var errors: Array[String] = []
 	var ids: Array[String] = []
-	for block: String in ["rim_shape", "highlands", "boundary"]:
-		var keys: Array = RIM_KEYS if block == "rim_shape" else HIGHLAND_KEYS if block == "highlands" else BOUNDARY_KEYS
-		for key: String in keys:
+	var needed := {"rim_shape": RIM_KEYS, "highlands": HIGHLAND_KEYS, "boundary": BOUNDARY_KEYS, "mesa": MESA_KEYS}
+	for block: String in needed:
+		for key: String in needed[block]:
 			if not world[block].has(key):
 				push_error("tuning.json: missing 'world.%s.%s'" % [block, key])
 				return false
@@ -1540,8 +1578,8 @@ func _validate_north_cap() -> bool:
 	if float(cfg["exit_margin"]) < 0.0 or float(thaw["to"]) <= float(thaw["from"]):
 		errors.append("north_cap: exit_margin must be >= 0 and thaw.from < thaw.to")
 	if int(channels["segments"]) < 1 or float(channels["grow"]) <= 0.0 \
-			or float(channels["to"]) - float(channels["from"]) < float(channels["grow"]) or channels["colors"].is_empty():
-		errors.append("north_cap.channels needs segments >= 1, colors and a from..to range at least 'grow' (> 0) wide")
+			or float(channels["to"]) - float(channels["from"]) < float(channels["grow"]):
+		errors.append("north_cap.channels needs segments >= 1 and a from..to range at least 'grow' (> 0) wide")
 	for error in errors:
 		push_error("tuning.json: " + error)
 	return errors.is_empty()
@@ -1582,6 +1620,11 @@ func _validate_scenery() -> bool:
 			if not cfg[block].has(key):
 				push_error("tuning.json: missing 'scenery.%s.%s'" % [block, key])
 				return false
+	for name in Growables.PAINTED:
+		for key in Growables.PAINTED_KEYS:
+			if not cfg["painted"].get(name, {}).has(key):
+				push_error("tuning.json: missing 'scenery.painted.%s.%s'" % [name, key])
+				return false
 	for name: String in cfg["kinds"]:
 		var kind: Dictionary = cfg["kinds"][name]
 		for key: String in Growables.KIND_KEYS:
@@ -1620,30 +1663,49 @@ func _validate_day() -> bool:
 	return true
 
 
-## The `light` block: positive energies, exposure and fog density, fractions within 0..1, a sky glow
-## wider than the sun disc and a shadow split count the sun supports.
+## The `light` block: positive energies, exposure and fog density, fractions within 0..1, a tone curve the engine
+## takes and shadow settings the sun supports.
 func _validate_light() -> bool:
 	var cfg: Dictionary = _tuning["light"]
 	var errors: Array[String] = []
-	if float(cfg["sun_energy"]) <= 0.0 or float(cfg["ambient_energy"]) < 0.0 or float(cfg["exposure"]) <= 0.0:
-		errors.append("sun_energy and exposure must be > 0, ambient_energy >= 0")
+	for key: String in LIGHT_KEYS:
+		if not (cfg.get(key) is float or cfg.get(key) is int):
+			push_error("tuning.json: light.%s must be a number" % key)
+			return false
+	for key: String in ["sun_energy", "sky_energy", "sky_energy_night", "exposure", "saturation", "ground_value"]:
+		if float(cfg[key]) <= 0.0:
+			errors.append("%s must be > 0" % key)
+	for key: String in ["ambient_energy", "ambient_energy_night", "glow", "shadow_blur", "shadow_normal_bias"]:
+		if float(cfg[key]) < 0.0:
+			errors.append("%s must be >= 0" % key)
+	if float(cfg["contrast"]) < 1.0 or float(cfg["contrast"]) > 2.0 or float(cfg["white"]) < 2.0:
+		errors.append("contrast must be within 1..2 and white >= 2")
 	if float(cfg["fog_density"]) <= 0.0 or float(cfg["volumetric_fog_density"]) < 0.0 or float(cfg["volumetric_fog_length"]) <= 0.0:
 		errors.append("fog_density and volumetric_fog_length must be > 0, volumetric_fog_density >= 0")
-	for key: String in ["fog_sky_affect", "fog_aerial_perspective", "fog_sun_scatter"]:
+	for key: String in ["fog_sky_affect", "fog_aerial_perspective", "fog_sun_scatter", "glow_bloom", "ground_saturation"]:
 		if float(cfg[key]) < 0.0 or float(cfg[key]) > 1.0:
 			errors.append("%s must be within 0..1" % key)
-	if float(cfg["sky_curve"]) <= 0.0 or float(cfg["sky_curve"]) > 1.0 or float(cfg["sun_curve"]) <= 0.0 or float(cfg["sun_curve"]) > 1.0:
-		errors.append("sky_curve and sun_curve must be within (0, 1]")
 	if absf(float(cfg["volumetric_fog_anisotropy"])) > 0.9:
 		errors.append("volumetric_fog_anisotropy must be within -0.9..0.9")
-	if float(cfg["sun_angular_distance"]) < 0.0 or float(cfg["sun_angle_max"]) <= float(cfg["sun_angular_distance"]):
-		errors.append("sun_angular_distance must be >= 0 and sun_angle_max greater than it")
+	if int(cfg["shadow_atlas"]) != nearest_po2(int(cfg["shadow_atlas"])):
+		errors.append("shadow_atlas must be a power of two")
 	var splits: float = cfg["shadow_splits"]
 	if float(cfg["shadow_max_distance"]) <= 0.0 or splits != floorf(splits) or not SHADOW_MODES.has(int(splits)):
 		errors.append("shadow_max_distance must be > 0 and shadow_splits one of %s" % [SHADOW_MODES.keys()])
 	for error: String in errors:
 		push_error("tuning.json: light." + error)
 	return errors.is_empty()
+
+
+## `view`: at least one pixel, the least scale and the least share above 0 and at most 1, a shape error and a time above 0.
+func _validate_view() -> bool:
+	var cfg: Dictionary = _tuning["view"]
+	if float(cfg["pixels"]) < 1.0 or float(cfg["least_scale"]) <= 0.0 or float(cfg["least_scale"]) > 1.0 \
+			or float(cfg["least_share"]) <= 0.0 or float(cfg["least_share"]) > 1.0 \
+			or float(cfg["shape_error"]) <= 0.0 or float(cfg["gpu_ms"]) <= 0.0:
+		push_error("tuning.json: view needs pixels >= 1, least_scale and least_share above 0 and at most 1, shape_error and gpu_ms above 0")
+		return false
+	return true
 
 
 func _validate_storm() -> bool:
@@ -1654,6 +1716,11 @@ func _validate_storm() -> bool:
 		for key: String in blocks[block]:
 			if not cfg[block].has(key):
 				push_error("tuning.json: missing 'storm.%s.%s'" % [block, key])
+				return false
+	for kind in DustStorm.BLOWN:
+		for key in DustStorm.BLOWN_KEYS:
+			if not cfg["dust"][kind].has(key):
+				push_error("tuning.json: missing 'storm.dust.%s.%s'" % [kind, key])
 				return false
 	for key: String in ["first_after", "interval"]:
 		if cfg[key].size() != 2 or float(cfg[key][0]) <= 0.0 or float(cfg[key][0]) > float(cfg[key][1]):
@@ -1669,6 +1736,9 @@ func _validate_storm() -> bool:
 		return false
 	if float(cfg["indoor_fade_seconds"]) <= 0.0 or float(cfg["indoor_wind"]) < 0.0 or float(cfg["indoor_wind"]) > 1.0:
 		push_error("tuning.json: storm.indoor_fade_seconds must be > 0 and storm.indoor_wind within 0..1")
+		return false
+	if float(cfg["fog_energy"]) < 0.0 or float(cfg["sun_left"]) < 0.0 or float(cfg["sun_left"]) > 1.0:
+		push_error("tuning.json: storm.fog_energy must be >= 0 and storm.sun_left within 0..1")
 		return false
 	var total := 0.0
 	if not cfg["sizes"] is Dictionary or cfg["sizes"].is_empty():
@@ -1756,7 +1826,7 @@ func _load_texts() -> bool:
 ## `world.surface` (the ground's colour and shading pass) and `world.rocks` (the scattered rocks).
 func _validate_surface() -> bool:
 	var world: Dictionary = _tuning["world"]
-	for block: String in ["surface", "rocks"]:
+	for block: String in ["surface", "rocks", "stones", "cliffs"]:
 		if not world.get(block) is Dictionary:
 			push_error("tuning.json: missing 'world.%s'" % block)
 			return false
@@ -1775,10 +1845,10 @@ func _validate_surface() -> bool:
 	var span := func(value: Variant) -> bool: return value is Array and value.size() == 2 and float(value[0]) > 0.0 and float(value[0]) <= float(value[1])
 	if not (surface["colors"] is Dictionary and html.call(surface["colors"].get("umber")) and html.call(surface["colors"].get("dust"))):
 		errors.append("surface.colors needs html colours 'umber' and 'dust'")
-	for key: String in ["macro_frequency", "relief_reach", "detail_scale", "detail_far"]:
+	for key: String in ["macro_frequency", "relief_reach"]:
 		if float(surface[key]) <= 0.0:
 			errors.append("surface.%s must be > 0" % key)
-	for key: String in ["macro_amount", "macro_outside", "flat_dust", "dust_max", "steep_dark", "jitter", "normal_soften", "detail_amount"]:
+	for key: String in ["macro_amount", "macro_outside", "flat_dust", "dust_max", "steep_dark", "jitter"]:
 		if float(surface[key]) < 0.0 or float(surface[key]) > 1.0:
 			errors.append("surface.%s must be in 0..1" % key)
 	if float(surface["hollow_dust"]) < 0.0 or not (float(surface["flat_up"]) >= 0.0 and float(surface["flat_up"]) < 1.0) \
@@ -1787,11 +1857,23 @@ func _validate_surface() -> bool:
 	for key: String in ["habitat_clear", "deposit_clear", "node_clear", "pass_clear", "machine_band", "tilt", "path_spread"]:
 		if float(rocks[key]) < 0.0:
 			errors.append("rocks.%s must be >= 0" % key)
-	if not (float(rocks["gap_open"]) > 0.0 and float(rocks["gap_open"]) <= 1.0) or int(rocks["shapes"]) < 1 or int(rocks["segments"]) < 3 \
-			or int(rocks["rings"]) < 1 or not (float(rocks["jitter"]) >= 0.0 and float(rocks["jitter"]) < 0.5) or int(rocks["tries"]) < 1 \
-			or not span.call(rocks["stretch"]) or not (float(rocks["roughness"]) >= 0.0 and float(rocks["roughness"]) <= 1.0) \
-			or not (float(rocks["underside_dark"]) >= 0.0 and float(rocks["underside_dark"]) <= 1.0):
-		errors.append("rocks: gap_open in (0, 1], shapes >= 1, segments >= 3, rings >= 1, jitter in [0, 0.5), tries >= 1, stretch [min, max] > 0, roughness and underside_dark in 0..1")
+	if not (float(rocks["gap_open"]) > 0.0 and float(rocks["gap_open"]) <= 1.0) or int(rocks["tries"]) < 1 or not span.call(rocks["stretch"]):
+		errors.append("rocks: gap_open in (0, 1], tries >= 1, stretch [min, max] > 0")
+	var fallen: Variant = rocks["fallen"]
+	if not (fallen is Dictionary and RockScatter.FALLEN_KEYS.all(func(key: String) -> bool: return fallen.has(key))):
+		errors.append("rocks.fallen needs %s" % [RockScatter.FALLEN_KEYS])
+	elif int(fallen["count"]) < 0 or not span.call(fallen["size"]) or float(fallen["reach"]) < 0.0 \
+			or not (float(fallen["sink"]) >= 0.0 and float(fallen["sink"]) <= 1.0):
+		errors.append("rocks.fallen: count and reach >= 0, size [min, max] > 0, sink in 0..1")
+	var stones: Dictionary = world["stones"]
+	for area: String in ["crater", "highlands", "basin", "mountains", "plains"]:
+		if not (stones.has(area) and float(stones[area]) >= 0.0 and float(stones[area]) <= 1.0):
+			errors.append("stones.%s must be in 0..1" % area)
+	for key: String in CliffCarver.KEYS:
+		if not (world["cliffs"].has(key) and float(world["cliffs"][key]) > 0.0):
+			errors.append("cliffs.%s must be > 0" % key)
+	if errors.is_empty() and float(world["cliffs"]["bed_min"]) > float(world["cliffs"]["bed_max"]):
+		errors.append("cliffs: bed_min must not exceed bed_max")
 	var areas: Array[String] = ["crater", "highlands", "paths"]
 	for region: Dictionary in world["regions"]:
 		areas.append(region["id"])
@@ -1834,20 +1916,15 @@ func _scatter_rocks() -> void:
 
 func _build_terrain() -> void:
 	_terrain = Terrain.new(_tuning["world"])
-	# Face colours are authored as sRGB hex; the shader converts them to linear itself (Godot does not for
-	# shaders) and mixes in the moss tint, so the 0% look matches the old StandardMaterial3D.
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = GROUND_SHADER
-	for key: String in ["detail_amount", "detail_scale", "detail_far"]:
-		_ground_material.set_shader_parameter(key, _tuning["world"]["surface"][key])
+	Surfaces.dress_ground(_ground_material)
+	Surfaces.set_ground_tone(_tuning["light"])
+	Surfaces.set_round(_planet_on)
 	if _planet_on:
 		_terrain.edge_rise = false
 		return
-	for mesh in _terrain.build_meshes(_terrain.mesh_pieces()):
-		var ground := MeshInstance3D.new()
-		ground.mesh = mesh
-		ground.material_override = _ground_material
-		_site.add_child(ground)
+	_terrain.add_ground(_site, _ground_material)
 
 
 func _build_pod() -> void:
@@ -1858,25 +1935,27 @@ func _build_pod() -> void:
 
 func _build_sky_and_light() -> void:
 	var light: Dictionary = _tuning["light"]
-	_sky_material = ProceduralSkyMaterial.new()
-	_sky_material.sky_top_color = Color("c9925c")
-	_sky_material.sky_horizon_color = Color("ebbb7c")
-	_sky_material.ground_horizon_color = Color("d9a56f")
-	_sky_material.ground_bottom_color = Color("a5703f")
-	_sky_material.sky_curve = light["sky_curve"]
-	_sky_material.sun_curve = light["sun_curve"]
-	_sky_material.sun_angle_max = light["sun_angle_max"]
+	_sky_material = Surfaces.sky()
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	var env := Environment.new()
 	_env = env
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("8a93ad")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_energy = light["ambient_energy"]
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = light["exposure"]
+	env.tonemap_agx_white = light["white"]
+	env.tonemap_agx_contrast = light["contrast"]
+	env.adjustment_enabled = true
+	env.adjustment_saturation = light["saturation"]
+	env.glow_enabled = float(light["glow"]) > 0.0
+	env.glow_intensity = light["glow"]
+	env.glow_bloom = light["glow_bloom"]
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
 	env.fog_light_color = Color("dcaa72")
 	env.fog_density = light["fog_density"]
@@ -1898,8 +1977,11 @@ func _build_sky_and_light() -> void:
 	sun.basis = Basis.looking_at(-SUN_DIRECTION.normalized())
 	sun.light_color = Color("fff0dc")
 	sun.light_energy = light["sun_energy"]
-	sun.light_angular_distance = light["sun_angular_distance"]
 	sun.shadow_enabled = true
+	sun.shadow_blur = light["shadow_blur"]
+	sun.shadow_normal_bias = light["shadow_normal_bias"]
+	RenderingServer.directional_shadow_atlas_set_size(int(light["shadow_atlas"]), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	sun.directional_shadow_mode = SHADOW_MODES[int(light["shadow_splits"])]
 	sun.directional_shadow_max_distance = light["shadow_max_distance"]
 	_site.add_child(sun)
@@ -1909,19 +1991,11 @@ func _build_sky_and_light() -> void:
 func _build_water() -> void:
 	var basin: Dictionary = _tuning["world"]["basin"]
 	var cfg: Dictionary = _tuning["terraform"]["water"]
-	var disc := CylinderMesh.new()
-	disc.top_radius = float(basin["radius"]) * float(cfg["radius_scale"])
-	disc.bottom_radius = disc.top_radius
-	disc.height = WATER_HEIGHT
-	disc.radial_segments = WATER_SEGMENTS
-	disc.rings = 1
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(Color(cfg["color"]), float(cfg["alpha"]))
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = WATER_ROUGHNESS
+	var reach := float(basin["radius"]) * float(cfg["radius_scale"])
 	_water = MeshInstance3D.new()
-	_water.mesh = disc
-	_water.material_override = mat
+	_water.mesh = Surfaces.water_disc()
+	_water.scale = Vector3(reach, 1.0, reach)
+	_water.material_override = Surfaces.water(Color(cfg["color"]))
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_water.position = Vector3(basin["x"], 0.0, basin["z"])
 	_water.visible = false
@@ -2235,6 +2309,7 @@ func _build_site_systems(site: SiteWorld) -> void:
 	frame.wrap(wreck)
 	wreck.plate_read.connect(_clues.catch)
 	site.wreck = wreck
+	site.stand_stones()
 
 
 func _show_storm_line(line: String, alert: bool) -> void:
@@ -2364,14 +2439,14 @@ func _prepare_far_sites() -> void:
 		var preset := _site_preset(id)
 		var terrain := SiteTerrain.new(preset["world"], preset["terrain"], preset["landing"],
 			SiteWorld.terrain_seed(int(preset["seed"])))
+		terrain.id = id
 		terrain.edge_rise = false
 		var dir := PlanetFrame.dir(float(at["lat"]), float(at["lon"]))
 		var lift := _planet_ground.real_height(dir) - terrain.height_at(preset["landing"].x, preset["landing"].y)
 		var frame := SiteFrame.on_sphere(float(at["lat"]), float(at["lon"]), float(cfg["radius"]), lift)
 		var material := ShaderMaterial.new()
 		material.shader = GROUND_SHADER
-		for key: String in SiteWorld.GROUND_DETAIL_KEYS:
-			material.set_shader_parameter(key, preset["world"]["surface"][key])
+		Surfaces.dress_ground(material)
 		material.set_shader_parameter(&"on_planet", true)
 		_planet_ground.add_site(frame, terrain, terrain.play_radius() + float(cfg["site_margin"]), float(cfg["blend"]),
 			0, material)
@@ -2454,8 +2529,8 @@ func _apply_planet_args() -> void:
 
 
 ## Stands home's objects, built in its flat local map, on the curve through its frame: the pod, the water, deposits,
-## resource nodes, machines and base pieces each whole and upright, and every rock, talus shard, channel and puddle on
-## its own. Placement and the base place everything after this through the same frame.
+## resource nodes, machines and base pieces each whole and upright, every rock on its own, and the meltwater corner by
+## corner. Placement and the base place everything after this through the same frame.
 func _wrap_home() -> void:
 	var frame := _site.frame
 	_placement.frame = frame
@@ -2467,9 +2542,9 @@ func _wrap_home() -> void:
 		# Deposits are left out: `_spawn_deposit` places each through the frame as it is made.
 		if child is DropPod or child is ResourceNode or child == _water:
 			frame.wrap(child)
-		elif child is RockScatter or child is NorthCap:
-			if child is NorthCap:
-				child.frame = frame
+		elif child is NorthCap:
+			(child as NorthCap).wrap_onto(frame)
+		elif child is RockScatter:
 			for part in child.get_children():
 				if part is MultiMeshInstance3D:
 					frame.wrap_multimesh(part)
@@ -2563,9 +2638,9 @@ func _build_globe(player: Player) -> void:
 		screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 		screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		player.get_node("Hud").add_child(screen)
-	_globe.setup(cfg, player.hud, func(id: String) -> bool: return _preset_for(id) != "", _on_globe_confirm,
+	_globe.setup(cfg, _tuning["planet"], player.hud, func(id: String) -> bool: return _preset_for(id) != "", _on_globe_confirm,
 		player._on_inventory_closed)
-	_flight.setup(cfg, player, _sites, _day_night)
+	_flight.setup(cfg, _tuning["planet"], player, _sites, _day_night)
 	if _planet_ground != null:
 		_add_hop_view(cfg)
 	player.globe_screen = _globe
@@ -2580,7 +2655,7 @@ func _build_globe(player: Player) -> void:
 func _add_hop_view(cfg: Dictionary) -> void:
 	for key: String in HopView.KEYS:
 		if not cfg.has(key):
-			push_error("tuning.json: travel block is missing '%s'; the hop's coast shows the drawn globe" % key)
+			push_error("tuning.json: travel block is missing '%s'; the hop's coast shows the globe from afar" % key)
 			return
 	_hop_view = HopView.new()
 	_hop_view.name = "HopView"
@@ -2667,7 +2742,7 @@ func _build_terraform(player: Player) -> void:
 	_site.add_child(growables)
 	growables.frame = _site.frame
 	growables.setup(_tuning["scenery"], _tuning["world"], _tuning["deposits"], _terrain, _visual_rng, _terraform,
-		player.machines)
+		player.machines, _ground_material)
 	_site.growables = growables
 	_paint = TerrainPaint.new()
 	_site.add_child(_paint)
@@ -2853,6 +2928,8 @@ func _build_map(player: Player) -> void:
 	player.get_node("Hud").add_child(map)
 	player.map_screen = map
 	map.outpost_id = _tuning["shelter"]["recipe"]
+	if DisplayServer.get_name() != "headless" and not _planet_on:
+		map.photo = SitePhoto.new(_tuning["map"], _tuning["light"])
 	map.setup(_tuning["map"], player.hud, player, _pod, _terrain, float(_tuning["world"]["boundary"]["radius"]),
 		_tuning["recipes"]["tabs"], self, player._on_inventory_closed)
 	_apply_map_args(map)
@@ -3137,33 +3214,6 @@ func _parse_counts(arg: String, prefix: String, known: Dictionary) -> Dictionary
 
 
 func _add_marker_beacon(target: Deposit) -> void:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = MARKER_COLOR
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.disable_fog = true
-	var diamond := MeshInstance3D.new()
-	var shape := SphereMesh.new()
-	shape.radial_segments = 4
-	shape.rings = 2
-	shape.radius = 0.5
-	shape.height = 1.0
-	diamond.mesh = FlatMesh.flatten(shape)
-	diamond.material_override = material
-	diamond.scale = Vector3(1.0, 1.6, 1.0)
-	diamond.position.y = MARKER_HEIGHT
-	diamond.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	target.add_child(diamond)
-	diamond.create_tween().set_loops().tween_property(diamond, "rotation:y", TAU, MARKER_SPIN_SECONDS).from(0.0)
-	var beam := MeshInstance3D.new()
-	var rod := CylinderMesh.new()
-	rod.top_radius = 0.04
-	rod.bottom_radius = 0.04
-	rod.height = MARKER_HEIGHT - 1.0
-	rod.radial_segments = 4
-	rod.rings = 1
-	beam.mesh = rod
-	beam.material_override = material
-	beam.position.y = (MARKER_HEIGHT - 1.0) * 0.5 + 1.2
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var beam := Surfaces.beam(MARKER_COLOR, MARKER_HEIGHT, MARKER_RADIUS)
 	target.add_child(beam)
-	_beacon = [diamond, beam]
+	_beacon = [beam]

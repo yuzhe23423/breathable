@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Ground tiles change level without popping: a tile's morph data puts every vertex on its parent's surface with the
-## parent facet's colour, a tile replacing its parent slides in from that surface, levels change one at a time even
+## parent's colour there, a tile replacing its parent slides in from that surface, levels change one at a time even
 ## when finer tiles are already cached, and walking out of home never shows a level change as a jump.
 ## Values come from design/gdd/walkable-planet.md (acceptance criterion 6) and story 061.
 
@@ -31,9 +31,9 @@ func before() -> void:
 	_ground = PlanetGround.from_config(_cfg)
 
 
-func _faces(tile: Dictionary) -> int:
-	var n := int(_cfg["tile_grid"])
-	return n * n * 2
+# The grid points of a tile, before its skirts'.
+func _points() -> int:
+	return (int(_cfg["tile_grid"]) + 1) * (int(_cfg["tile_grid"]) + 1)
 
 
 func _morphed(tile: Dictionary, v: int) -> Vector3:
@@ -46,35 +46,37 @@ func _cell(p: Vector3) -> Vector3i:
 	return Vector3i((p / HASH_CELL).round())
 
 
-# Every corner of the parent's facets and the middle of every facet edge, hashed by position: where a child's vertex
-# may lie on the parent's surface. Each point maps to the facets it belongs to.
+# Every corner of the parent's triangles and the middle of every edge, hashed by position: where a child's vertex may lie
+# on the parent's surface. Each cell holds [point, the parent's colour there] entries.
 func _parent_points(parent: Dictionary) -> Dictionary:
 	var points := {}
 	var vertices: PackedVector3Array = parent["vertices"]
+	var colors: PackedColorArray = parent["colors"]
+	var indices: PackedInt32Array = parent["indices"]
 	var origin: Vector3 = parent["origin"]
-	for f in _faces(parent):
-		var a := vertices[f * 3] + origin
-		var b := vertices[f * 3 + 1] + origin
-		var c := vertices[f * 3 + 2] + origin
-		for p: Vector3 in [a, b, c, (a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5]:
-			var cell := _cell(p)
-			if not points.has(cell):
-				points[cell] = []
-			points[cell].append([p, f])
+	for t in range(0, int(_cfg["tile_grid"]) * int(_cfg["tile_grid"]) * 6, 3):
+		for k in 3:
+			var a := indices[t + k]
+			var b := indices[t + (k + 1) % 3]
+			for spot: Array in [[vertices[a] + origin, colors[a]],
+					[(vertices[a] + vertices[b]) * 0.5 + origin, colors[a].lerp(colors[b], 0.5)]]:
+				var cell := _cell(spot[0])
+				if not points.has(cell):
+					points[cell] = []
+				points[cell].append(spot)
 	return points
 
 
-# The parent facets a point lies on (as corner or edge middle), within ON_SURFACE.
-func _facets_at(points: Dictionary, p: Vector3) -> Array:
-	var found := []
+# The colour of the parent's surface at `p`, or null where `p` is none of its corners or edge middles (within ON_SURFACE).
+func _parent_color_at(points: Dictionary, p: Vector3) -> Variant:
 	var cell := _cell(p)
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):
 			for dz in range(-1, 2):
-				for entry: Array in points.get(cell + Vector3i(dx, dy, dz), []):
-					if (entry[0] as Vector3).distance_to(p) <= ON_SURFACE and not found.has(entry[1]):
-						found.append(entry[1])
-	return found
+				for spot: Array in points.get(cell + Vector3i(dx, dy, dz), []):
+					if (spot[0] as Vector3).distance_to(p) <= ON_SURFACE:
+						return spot[1]
+	return null
 
 
 func _color_from(bytes: PackedByteArray, v: int) -> Color:
@@ -88,33 +90,49 @@ func test_at_morph_zero_every_vertex_of_a_tile_lies_on_its_parents_surface() -> 
 	var points := _parent_points(parent)
 	var off := 0
 	# Act
-	for v in _faces(child) * 3:
-		if _facets_at(points, _morphed(child, v)).is_empty():
+	for v in _points():
+		if _parent_color_at(points, _morphed(child, v)) == null:
 			off += 1
 	# Assert
 	assert_int(off).override_failure_message("%d vertices off the parent's surface" % off).is_equal(0)
 
 
-func test_at_morph_zero_each_facet_has_the_colour_of_the_parent_facet_under_it() -> void:
+func test_at_morph_zero_each_vertex_has_the_colour_of_the_parents_surface_there() -> void:
 	# Arrange
 	var child := PlanetTiles.build_tile(_ground, CHILD, _cfg)
 	var parent := PlanetTiles.build_tile(_ground, PlanetTiles.parent_of(CHILD), _cfg)
 	var points := _parent_points(parent)
-	var parent_colors: PackedColorArray = parent["colors"]
+	var row := int(_cfg["tile_grid"]) + 1
 	var wrong := 0
 	# Act
-	for f in _faces(child):
-		var under: Array = _facets_at(points, _morphed(child, f * 3))
-		for k in range(1, 3):
-			var also := _facets_at(points, _morphed(child, f * 3 + k))
-			under = under.filter(func(g: int) -> bool: return also.has(g))
-		var want := parent_colors[int(under[0]) * 3] if under.size() == 1 else Color.MAGENTA
-		var got := _color_from(child["morph_colors"], f * 3)
-		if absf(got.r - want.r) > COLOR_TOLERANCE or absf(got.g - want.g) > COLOR_TOLERANCE \
+	for v in _points():
+		# On the tile's edge the slope reaches past the points both tiles share.
+		if v % row in [0, row - 1] or v < row or v >= _points() - row:
+			continue
+		var want: Variant = _parent_color_at(points, _morphed(child, v))
+		var got := _color_from(child["morph_colors"], v)
+		if want == null or absf(got.r - want.r) > COLOR_TOLERANCE or absf(got.g - want.g) > COLOR_TOLERANCE \
 				or absf(got.b - want.b) > COLOR_TOLERANCE:
 			wrong += 1
 	# Assert
-	assert_int(wrong).override_failure_message("%d facets not the parent's colour" % wrong).is_equal(0)
+	assert_int(wrong).override_failure_message("%d vertices not the parent's colour" % wrong).is_equal(0)
+
+
+func test_a_tiles_triangles_face_away_from_the_planet_on_every_cube_face() -> void:
+	for face in 6:
+		# Arrange
+		var tile := PlanetTiles.build_tile(_ground, Vector4i(face, 3, 2, 5), _cfg)
+		var vertices: PackedVector3Array = tile["vertices"]
+		var indices: PackedInt32Array = tile["indices"]
+		var up: Vector3 = (tile["origin"] as Vector3).normalized()
+		var hidden := 0
+		# Act
+		for t in range(0, int(_cfg["tile_grid"]) * int(_cfg["tile_grid"]) * 6, 3):
+			var a := vertices[indices[t]]
+			if (vertices[indices[t + 2]] - a).cross(vertices[indices[t + 1]] - a).dot(up) <= 0.0:
+				hidden += 1
+		# Assert
+		assert_int(hidden).override_failure_message("face %d: %d triangles face inward" % [face, hidden]).is_equal(0)
 
 
 func test_a_tile_replacing_its_parent_slides_in_from_the_parents_surface() -> void:

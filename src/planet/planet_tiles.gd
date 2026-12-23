@@ -4,11 +4,10 @@ extends Node3D
 ## coarse, so the planet can be walked on and seen whole from any height (ADR-0002 decision 4). A tile changing
 ## level slides between its parent's surface and its own over `morph_seconds` instead of popping (story 061).
 ##
-## Each tile is `tile_grid` × `tile_grid` cells of flat-shaded facets (normals softened toward the ground's slope, as
-## on the crater) coloured from real Mars's colour map, shaded by height and slope, with skirts that hide cracks between
-## levels. Tile arrays are built on worker threads by the pure `build_tile`; finished tiles become meshes within a
-## frame budget (`upload_budget_ms`, at most `uploads_per_frame`); a tile's nearest built ancestor is shown until it
-## exists. The finest tiles carry collision, which is not built while `flying`.
+## Each tile is a smooth sheet of `tile_grid` × `tile_grid` cells coloured from real Mars's colour map, shaded by height
+## and slope, with skirts that hide cracks between levels. Tile arrays are built on worker threads by the pure
+## `build_tile`; finished tiles become meshes within a frame budget (`upload_budget_ms`, at most `uploads_per_frame`); a
+## tile's nearest built ancestor is shown until it exists. The finest tiles carry collision, which is not built while `flying`.
 ##
 ## Implements: design/gdd/walkable-planet.md (rules 1, 2, 9), docs/architecture/adr-0002-spherical-world.md
 ## (decision 4), story 053.
@@ -23,7 +22,8 @@ const FACES := [
 const SITE_MATERIAL_LEVEL := 3
 const _MORPH_FORMAT := (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) \
 	| (Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) \
-	| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
+	| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT) \
+	| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT)
 const _REFRESH_MOVE := 2.0
 const _REFRESH_FRAMES := 30
 
@@ -57,7 +57,7 @@ var _tick := 0
 
 
 ## Uses `ground` for heights and biomes and the tuning `planet` block `cfg` (radius, tile_grid, max_level, split_k,
-## uploads_per_frame, upload_budget_ms, max_in_flight, cache_limit, skirt_fraction, normal_soften,
+## uploads_per_frame, upload_budget_ms, max_in_flight, cache_limit, skirt_fraction, stones,
 ## slope_shade, height_shade, morph_seconds, refine_move_ratio).
 ## Builds the two coarsest levels at once so something is always drawn.
 func setup(ground: PlanetGround, cfg: Dictionary) -> void:
@@ -65,6 +65,7 @@ func setup(ground: PlanetGround, cfg: Dictionary) -> void:
 	_cfg = cfg
 	_radius = float(cfg["radius"])
 	_material.shader = preload("res://src/planet/spatial_env_planet_ground.gdshader")
+	Surfaces.dress_ground(_material)
 	for face in 6:
 		_store(build_tile(_ground, Vector4i(face, 0, 0, 0), _cfg))
 		for c in 4:
@@ -90,11 +91,12 @@ static func parent_of(key: Vector4i) -> Vector4i:
 
 
 ## Vertex arrays of tile `key` over `ground` with tuning `cfg`: {key, origin, vertices, normals, colors, uvs, uv2s,
-## material, morph_offsets, morph_normals, morph_colors, faces (the collision triangles, empty above the finest
-## level), ms}. The morph arrays are the custom vertex data `morph_tile` (planet_morph.gdshaderinc) blends from: per
-## vertex, the move onto the parent tile's surface (RGB float) and that parent facet's normal (RGBA8 snorm) and colour
-## (RGBA8 sRGB). Pure: reads only its arguments, so it is safe on a worker thread and the same key always gives the
-## same arrays.
+## stones, indices, material, morph_offsets, morph_normals, morph_colors, faces (the collision triangles, empty above the
+## finest level), ms}. One vertex per grid point (row by row), then the skirts' lower edge. `stones` is the custom data the
+## ground shaders read: how stony the ground is, and how open to the sky. The morph arrays are the custom data
+## `morph_tile` (planet_morph.gdshaderinc) blends from: per vertex, the move onto the parent tile's surface (RGB float)
+## and the parent's normal (RGBA8 snorm) and colour (RGBA8 sRGB) there. Pure: reads only its arguments, so it is safe on
+## a worker thread and the same key always gives the same arrays.
 static func build_tile(ground: PlanetGround, key: Vector4i, cfg: Dictionary) -> Dictionary:
 	var started := Time.get_ticks_usec()
 	var radius := float(cfg["radius"])
@@ -120,95 +122,97 @@ static func build_tile(ground: PlanetGround, key: Vector4i, cfg: Dictionary) -> 
 			dirs[j * side + i] = d
 			if i > 0 and j > 0 and i < side - 1 and j < side - 1:
 				base[j * side + i] = ground.color_at(d)
-	var soften := float(cfg["normal_soften"])
 	var outward := origin.normalized()
-	var near_site := _reaches_site(ground, key, origin)
 	var own := {}
-	if near_site:
+	if _reaches_site(ground, key, origin):
 		own = _site_looks(ground, pts, hs, dirs, side, radius * cell.z * PI * 0.25 / n, outward)
 	var poff := _parent_offsets(pts, side, n, key.y > 0)
-	var parent_looks := _parent_looks(pts, hs, base, own, side, n, origin, outward, soften, cfg) if key.y > 0 \
-		else PackedInt32Array()
+	var open_stones := float(cfg["stones"])
+	var row := n + 1
+	var count := row * row
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var offsets := PackedVector3Array()
-	var parent_normals := PackedInt32Array()
-	var parent_colors := PackedInt32Array()
+	var parent_normals := PackedVector3Array()
+	var parent_colors := PackedColorArray()
+	var stones := PackedByteArray()
+	vertices.resize(count)
+	normals.resize(count)
+	colors.resize(count)
+	uvs.resize(count)
+	uv2s.resize(count)
+	offsets.resize(count)
+	parent_normals.resize(count)
+	parent_colors.resize(count)
+	stones.resize(count * 4)
+	for j in row:
+		for i in row:
+			var a := (j + 1) * side + i + 1
+			var v := j * row + i
+			vertices[v] = pts[a]
+			normals[v] = _slope_normal(pts, side, a, outward)
+			colors[v] = _point_color(a, normals[v], base, hs, dirs, own, cfg)
+			offsets[v] = poff[a]
+			var weight := 0.0
+			var stony := open_stones
+			if not own.is_empty():
+				weight = own["weight"][a]
+				stony = lerpf(open_stones, own["stones"][a], weight)
+				uvs[v] = Vector2(own["hollow"][a], weight)
+				uv2s[v] = own["local"][a]
+				stones[v * 4 + 2] = roundi(float(own["low"][a]) * weight * 255.0)
+			stones[v * 4] = roundi(stony * 255.0)
+			stones[v * 4 + 1] = 255
+	# The parent's own points are every other one of these; between them its surface runs straight.
+	for j in range(0, row, 2):
+		for i in range(0, row, 2):
+			var a := (j + 1) * side + i + 1
+			var v := j * row + i
+			parent_normals[v] = _slope_normal(pts, side, a, outward, 2) if key.y > 0 else normals[v]
+			parent_colors[v] = _point_color(a, parent_normals[v], base, hs, dirs, own, cfg)
+	for j in row:
+		for i in row:
+			var across := i % 2
+			var down := j % 2
+			if across == 0 and down == 0:
+				continue
+			var v := j * row + i
+			var before := v - down * row - across
+			var after := v + down * row + across
+			parent_normals[v] = (parent_normals[before] + parent_normals[after]).normalized()
+			parent_colors[v] = parent_colors[before].lerp(parent_colors[after], 0.5)
 	var faces := PackedVector3Array()
 	var with_faces := key.y >= int(cfg["max_level"])
+	var indices := PackedInt32Array()
+	# Godot draws clockwise triangles as front faces; which way round the grid runs depends on the cube face.
+	var turned := (vertices[row] - vertices[0]).cross(vertices[1] - vertices[0]).dot(outward) < 0.0
 	for j in n:
 		for i in n:
-			var a := (j + 1) * side + (i + 1)
-			var corners := [a, a + 1, a + side + 1, a + side]
-			var slope := _slope_normal(pts, side, a, outward)
-			for t in 2:
-				var tri: Array = [[0, 2, 1], [0, 3, 2]][t]
-				var q0: int = corners[tri[0]]
-				var q1: int = corners[tri[1]]
-				var q2: int = corners[tri[2]]
-				var p0: Vector3 = pts[q0]
-				var p1: Vector3 = pts[q1]
-				var p2: Vector3 = pts[q2]
-				var face_n := (p1 - p0).cross(p2 - p0).normalized()
-				if face_n.dot(p0 + origin) < 0.0:
-					face_n = -face_n
-					var swap := p1
-					p1 = p2
-					p2 = swap
-					var swap_id := q1
-					q1 = q2
-					q2 = swap_id
-				var shade := face_n.lerp(slope, soften).normalized()
-				var centre := (p0 + p1 + p2) / 3.0 + origin
-				var ids: Array[int] = [corners[tri[0]], corners[tri[1]], corners[tri[2]]]
-				var up_dot := face_n.dot(centre.normalized())
-				var col := shade((base[ids[0]] + base[ids[1]] + base[ids[2]]) / 3.0,
-					(hs[ids[0]] + hs[ids[1]] + hs[ids[2]]) / 3.0, up_dot, cfg)
-				var uv := Vector2.ZERO
-				var uv2 := Vector2.ZERO
-				if near_site:
-					var weight := 0.0
-					var mine := Color(0.0, 0.0, 0.0, 0.0)
-					var hollow := 0.0
-					for id in ids:
-						weight += own["weight"][id] / 3.0
-						mine += own["color"][id] / 3.0
-						hollow += own["hollow"][id] / 3.0
-						uv2 += own["local"][id] / 3.0
-					col = col.lerp(Color(mine.r, mine.g, mine.b), weight)
-					col.a = lerpf(1.0, mine.a, weight)
-					uv = Vector2(hollow, weight)
-				var look := _parent_look_index(i, j, t, n) if key.y > 0 else -1
-				var morph_normal := parent_looks[look] if look >= 0 else _pack_normal(shade)
-				var morph_color := parent_looks[look + 1] if look >= 0 else col.to_abgr32()
-				# Godot draws clockwise triangles as front faces.
-				for id: int in [q0, q2, q1]:
-					vertices.append(pts[id])
-					normals.append(shade)
-					colors.append(col)
-					uvs.append(uv)
-					uv2s.append(uv2)
-					offsets.append(poff[id])
-					parent_normals.append(morph_normal)
-					parent_colors.append(morph_color)
-				if with_faces:
-					faces.append_array([p0, p2, p1])
-	var skirt_from := vertices.size()
-	_add_skirts(pts, side, n, origin, float(cfg["skirt_fraction"]) * radius * PI * 0.5 / float(1 << key.y) + 1.0,
-		vertices, normals, colors, poff, offsets)
-	for v in range(skirt_from, vertices.size()):
-		parent_normals.append(_pack_normal(normals[v]))
-		parent_colors.append(colors[v].to_abgr32())
-	uvs.resize(vertices.size())
-	uv2s.resize(vertices.size())
+			var a := j * row + i
+			var tris: PackedInt32Array = [a, a + 1, a + row + 1, a, a + row + 1, a + row]
+			if turned:
+				tris = [a, a + row + 1, a + 1, a, a + row, a + row + 1]
+			indices.append_array(tris)
+			if with_faces:
+				for id in tris:
+					faces.append(vertices[id])
+	_add_skirts(n, origin, float(cfg["skirt_fraction"]) * radius * PI * 0.5 / float(1 << key.y) + 1.0, indices,
+		vertices, normals, colors, uvs, uv2s, stones, offsets, parent_normals, parent_colors)
+	var packed_normals := PackedInt32Array()
+	var packed_colors := PackedInt32Array()
+	packed_normals.resize(vertices.size())
+	packed_colors.resize(vertices.size())
+	for v in vertices.size():
+		packed_normals[v] = _pack_normal(parent_normals[v])
+		packed_colors[v] = parent_colors[v].to_abgr32()
 	var material: Material = own.get("material") if key.y >= SITE_MATERIAL_LEVEL else null
 	return {"key": key, "origin": origin, "vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs,
-		"uv2s": uv2s, "material": material, "morph_offsets": offsets.to_byte_array().to_float32_array(),
-		"morph_normals": parent_normals.to_byte_array(), "morph_colors": parent_colors.to_byte_array(),
-		"faces": faces, "ms": (Time.get_ticks_usec() - started) / 1000.0}
+		"uv2s": uv2s, "stones": stones, "indices": indices, "material": material,
+		"morph_offsets": offsets.to_byte_array().to_float32_array(), "morph_normals": packed_normals.to_byte_array(),
+		"morph_colors": packed_colors.to_byte_array(), "faces": faces, "ms": (Time.get_ticks_usec() - started) / 1000.0}
 
 
 ## Per grid point (array index, the 1-sample border included), the move that puts it on the parent tile's surface:
@@ -230,49 +234,18 @@ static func _parent_offsets(pts: PackedVector3Array, side: int, n: int, has_pare
 	return poff
 
 
-## The parent tile's facets over this tile, packed two ints each (normal, colour; see `_parent_look_index`): each
-## facet's normal and colour worked out as the parent builds them, from the parent's own grid points (this tile's
-## even ones). Site looks are read at this tile's spacing, so near a site the colour is close to the parent's, not
-## exact.
-static func _parent_looks(pts: PackedVector3Array, hs: PackedFloat32Array, base: PackedColorArray, own: Dictionary,
-		side: int, n: int, origin: Vector3, outward: Vector3, soften: float, cfg: Dictionary) -> PackedInt32Array:
-	var looks := PackedInt32Array()
-	var half := n / 2
-	looks.resize(half * half * 4)
-	for pj in half:
-		for pi in half:
-			var pa := (2 * pj + 1) * side + (2 * pi + 1)
-			var corners := [pa, pa + 2, pa + 2 * side + 2, pa + 2 * side]
-			var slope := _slope_normal(pts, side, pa, outward, 2)
-			for t in 2:
-				var tri: Array = [[0, 2, 1], [0, 3, 2]][t]
-				var ids: Array[int] = [corners[tri[0]], corners[tri[1]], corners[tri[2]]]
-				var face_n := (pts[ids[1]] - pts[ids[0]]).cross(pts[ids[2]] - pts[ids[0]]).normalized()
-				if face_n.dot(pts[ids[0]] + origin) < 0.0:
-					face_n = -face_n
-				var centre := (pts[ids[0]] + pts[ids[1]] + pts[ids[2]]) / 3.0 + origin
-				var col := shade((base[ids[0]] + base[ids[1]] + base[ids[2]]) / 3.0,
-					(hs[ids[0]] + hs[ids[1]] + hs[ids[2]]) / 3.0, face_n.dot(centre.normalized()), cfg)
-				if not own.is_empty():
-					var weight := 0.0
-					var mine := Color(0.0, 0.0, 0.0, 0.0)
-					for id in ids:
-						weight += own["weight"][id] / 3.0
-						mine += own["color"][id] / 3.0
-					col = col.lerp(Color(mine.r, mine.g, mine.b), weight)
-					col.a = lerpf(1.0, mine.a, weight)
-				var at := ((pj * half + pi) * 2 + t) * 2
-				looks[at] = _pack_normal(face_n.lerp(slope, soften).normalized())
-				looks[at + 1] = col.to_abgr32()
-	return looks
-
-
-## Index into `_parent_looks` of the parent facet holding triangle `t` (0: the (1, 0) half, 1: the (0, 1) half) of
-## quad (`i`, `j`): a child quad on the parent's diagonal splits the same way, one off it lies in one parent half.
-static func _parent_look_index(i: int, j: int, t: int, n: int) -> int:
-	var half := n / 2
-	var parent_t := t if i % 2 == j % 2 else (0 if i % 2 == 1 else 1)
-	return (((j / 2) * half + i / 2) * 2 + parent_t) * 2
+# The ground's sRGB colour (alpha 1 - frost) at grid point `a` where it slopes as `normal`: real Mars's, faded into the
+# site's own (`_site_looks`) inside one.
+static func _point_color(a: int, normal: Vector3, base: PackedColorArray, hs: PackedFloat32Array, dirs: PackedVector3Array,
+		own: Dictionary, cfg: Dictionary) -> Color:
+	var col := shade(base[a], hs[a], normal.dot(dirs[a]), cfg)
+	if own.is_empty():
+		return col
+	var weight: float = own["weight"][a]
+	var mine: Color = own["color"][a]
+	col = col.lerp(Color(mine.r, mine.g, mine.b), weight)
+	col.a = lerpf(1.0, mine.a, weight)
+	return col
 
 
 ## `v` (a unit vector) as four signed bytes in one int, the layout an RGBA8 snorm vertex array reads.
@@ -280,30 +253,35 @@ static func _pack_normal(v: Vector3) -> int:
 	return (roundi(v.x * 127.0) & 255) | ((roundi(v.y * 127.0) & 255) << 8) | ((roundi(v.z * 127.0) & 255) << 16)
 
 
-## sRGB colour of ground in direction `d` at height `h` (metres above the radius) whose facet faces `up_dot` toward
-## the local up: real Mars's colour there (`PlanetGround.color_at`), shaded by `shade`.
+## sRGB colour of ground in direction `d` at height `h` (metres above the radius) that faces `up_dot` toward the local
+## up: real Mars's colour there (`PlanetGround.color_at`), shaded by `shade`.
 static func ground_color(ground: PlanetGround, d: Vector3, h: float, up_dot: float, cfg: Dictionary) -> Color:
 	return shade(ground.color_at(d), h, up_dot, cfg)
 
 
-## `base` darkened on steep facets (`up_dot` is how far the facet faces the local up) and on high ground (`h` metres).
+## `base` darkened on steep ground (`up_dot` is how far it faces the local up) and on high ground (`h` metres).
 static func shade(base: Color, h: float, up_dot: float, cfg: Dictionary) -> Color:
 	var c := base.darkened(clampf((1.0 - up_dot) * float(cfg["slope_shade"]), 0.0, 0.4))
 	return c.darkened(clampf(h * float(cfg["height_shade"]), 0.0, 0.3))
 
 
-## Per grid point, the look a site's own mesh gives the ground there: {color (sRGB, alpha 1 - frost), hollow, weight
-## (the site's blend weight, 0 outside every site), local (the site's local x, z), material (the site's ground
-## material, or null)}. The relief each face colour needs is read off the tile's own heights, `cell_m` metres apart,
-## so each point costs one look-up and no extra height samples.
+## Per grid point, the look a site's own mesh gives the ground there: {color (sRGB, alpha 1 - frost), hollow, stones
+## (`Terrain.stoniness_at`), low (how far it lies below the ground round it, 1 is `Terrain.LOW_SPAN`), weight (the site's
+## blend weight, 0 outside every site), local (the site's local x, z), material (the site's ground material, or null)}.
+## The relief each colour needs is read off the tile's own heights,
+## `cell_m` metres apart, so each point costs one look-up and no extra height samples.
 static func _site_looks(ground: PlanetGround, pts: PackedVector3Array, hs: PackedFloat32Array,
 		dirs: PackedVector3Array, side: int, cell_m: float, outward: Vector3) -> Dictionary:
 	var colors := PackedColorArray()
 	var hollows := PackedFloat32Array()
+	var stones := PackedFloat32Array()
+	var lows := PackedFloat32Array()
 	var weights := PackedFloat32Array()
 	var locals := PackedVector2Array()
 	colors.resize(side * side)
 	hollows.resize(side * side)
+	stones.resize(side * side)
+	lows.resize(side * side)
 	weights.resize(side * side)
 	locals.resize(side * side)
 	var material: Material = null
@@ -317,18 +295,23 @@ static func _site_looks(ground: PlanetGround, pts: PackedVector3Array, hs: Packe
 			var frame: SiteFrame = site["frame"]
 			var local: Vector3 = site["local"]
 			var r := maxi(1, roundi(terrain.relief_reach() / cell_m))
-			var around := 0.0
-			for corner: Vector2i in [Vector2i(-r, -r), Vector2i(r, -r), Vector2i(-r, r), Vector2i(r, r)]:
-				around += hs[clampi(j + corner.y, 0, side - 1) * side + clampi(i + corner.x, 0, side - 1)]
+			var above := clampi(j - r, 0, side - 1) * side
+			var below := clampi(j + r, 0, side - 1) * side
+			var left := clampi(i - r, 0, side - 1)
+			var right := clampi(i + r, 0, side - 1)
+			var around := hs[above + left] + hs[above + right] + hs[below + left] + hs[below + right]
 			var up := _slope_normal(pts, side, a, outward).dot(dirs[a])
 			var look := terrain.face_look(Vector3(local.x, hs[a] - frame.lift, local.z), up, around * 0.25 - hs[a])
 			colors[a] = look[0] * site["tone"]
 			hollows[a] = look[1]
+			stones[a] = terrain.stoniness_at(Vector2(local.x, local.z))
+			lows[a] = Terrain.lowness(hs[a], hs[above + left], hs[above + right], hs[below + left], hs[below + right])
 			weights[a] = float(site["color_weight"])
 			locals[a] = Vector2(local.x, local.z)
 			if material == null:
 				material = site["material"]
-	return {"color": colors, "hollow": hollows, "weight": weights, "local": locals, "material": material}
+	return {"color": colors, "hollow": hollows, "stones": stones, "low": lows, "weight": weights, "local": locals,
+		"material": material}
 
 
 static func _reaches_site(ground: PlanetGround, key: Vector4i, origin: Vector3) -> bool:
@@ -351,33 +334,38 @@ static func _slope_normal(pts: PackedVector3Array, side: int, a: int, outward: V
 	return n if n.dot(outward) >= 0.0 else -n
 
 
-static func _add_skirts(pts: PackedVector3Array, side: int, n: int, origin: Vector3, depth: float,
-		vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
-		poff: PackedVector3Array, offsets: PackedVector3Array) -> void:
+# Hangs a wall `depth` metres deep from the tile's edge, drawn from both sides: its lower edge takes everything but its
+# height from the ground above it.
+static func _add_skirts(n: int, origin: Vector3, depth: float, indices: PackedInt32Array, vertices: PackedVector3Array,
+		normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array,
+		stones: PackedByteArray, offsets: PackedVector3Array, parent_normals: PackedVector3Array,
+		parent_colors: PackedColorArray) -> void:
+	var row := n + 1
 	var ring: Array[int] = []
-	for i in n + 1:
-		ring.append((1) * side + (i + 1))
-	for j in range(1, n + 1):
-		ring.append((j + 1) * side + (n + 1))
-	for i in range(n - 1, -1, -1):
-		ring.append((n + 1) * side + (i + 1))
-	for j in range(n - 1, -1, -1):
-		ring.append((j + 1) * side + 1)
-	var shade := origin.normalized()
-	var col := colors[0] if not colors.is_empty() else Color.BLACK
-	for q in ring.size() - 1:
-		var a: Vector3 = pts[ring[q]]
-		var b: Vector3 = pts[ring[q + 1]]
-		var a_low := a - (a + origin).normalized() * depth
-		var b_low := b - (b + origin).normalized() * depth
-		var a_off := poff[ring[q]]
-		var b_off := poff[ring[q + 1]]
-		var skirt_col := col.darkened(0.2)
-		vertices.append_array([a, b, a_low, b, b_low, a_low, a, a_low, b, b, a_low, b_low])
-		offsets.append_array([a_off, b_off, a_off, b_off, b_off, a_off, a_off, a_off, b_off, b_off, a_off, b_off])
-		for k in 12:
-			normals.append(shade)
-			colors.append(skirt_col)
+	for i in n:
+		ring.append(i)
+	for j in n:
+		ring.append(j * row + n)
+	for i in n:
+		ring.append(n * row + n - i)
+	for j in n:
+		ring.append((n - j) * row)
+	var low := vertices.size()
+	for v in ring:
+		vertices.append(vertices[v] - (vertices[v] + origin).normalized() * depth)
+		normals.append(normals[v])
+		colors.append(colors[v])
+		uvs.append(uvs[v])
+		uv2s.append(uv2s[v])
+		stones.append_array(stones.slice(v * 4, v * 4 + 4))
+		offsets.append(offsets[v])
+		parent_normals.append(parent_normals[v])
+		parent_colors.append(parent_colors[v])
+	for q in ring.size():
+		var next := (q + 1) % ring.size()
+		var a := ring[q]
+		var b := ring[next]
+		indices.append_array([a, b, low + q, b, low + next, low + q, a, low + q, b, b, low + q, low + next])
 
 
 ## Number of tiles waiting for or being built.
@@ -698,6 +686,8 @@ func _store(result: Dictionary) -> void:
 	arrays[Mesh.ARRAY_CUSTOM0] = result["morph_offsets"]
 	arrays[Mesh.ARRAY_CUSTOM1] = result["morph_normals"]
 	arrays[Mesh.ARRAY_CUSTOM2] = result["morph_colors"]
+	arrays[Mesh.ARRAY_CUSTOM3] = result["stones"]
+	arrays[Mesh.ARRAY_INDEX] = result["indices"]
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _MORPH_FORMAT)
 	mesh.surface_set_material(0, result["material"] if result["material"] != null else _material)

@@ -37,6 +37,15 @@ const KNOB_FLOOR := 0.75
 const KNOB_RISE := 0.1
 const KNOB_STEP := 2.0
 const KNOBS := 40
+## The mesa: its deposits lie within `MESA_TOP` m of its middle; nobody climbs a wall steeper than `CLIMB` metres per
+## metre, and its ramp is walked in steps of `RAMP_STEP` m.
+const MESA_TOP := 9.0
+const MESA_FLAT := 2.5
+const CLIMB := 1.7
+const RAMP_CLIMB := 0.8
+const RAMP_STEP := 0.5
+## How far (metres) the mesh may be off when it says how low a spot lies.
+const LOW_ERROR := 0.01
 
 var _tuning: Dictionary
 
@@ -242,3 +251,79 @@ func test_scalloped_pit_floors_are_hummocky() -> void:
 
 	# Assert
 	assert_int(knobs).is_greater_equal(KNOBS)
+
+
+func test_the_mesas_ramp_leads_to_its_flat_top() -> void:
+	# Arrange
+	var ground := Terrain.new(_world())
+	var mesa: Dictionary = _world()["mesa"]
+	var at := Vector2(mesa["x"], mesa["z"])
+
+	# Act / Assert: no step on the way up.
+	var out := float(mesa["radius"]) + float(mesa["ramp_length"])
+	var from := ground.height_at(at.x, at.y + out)
+	while out > 0.0:
+		out -= RAMP_STEP
+		var to := ground.height_at(at.x, at.y + out)
+		assert_float(absf(to - from) / RAMP_STEP).is_less(RAMP_CLIMB)
+		from = to
+	for way in WAYS:
+		var p := at + Vector2.from_angle(TAU * way / WAYS) * MESA_TOP
+		assert_float(ground.height_at(p.x, p.y)).is_between(from - MESA_FLAT, from + MESA_FLAT)
+
+
+func test_the_mesas_wall_cannot_be_climbed_beside_the_ramp() -> void:
+	# Arrange
+	var ground := Terrain.new(_world())
+	var mesa: Dictionary = _world()["mesa"]
+	var at := Vector2(mesa["x"], mesa["z"])
+	var reach := float(mesa["radius"]) + float(mesa["ragged"]) + float(mesa["rubble_reach"])
+
+	# Act / Assert: the north half, away from the ramp.
+	for way in WAYS + 1:
+		var out := Vector2.from_angle(-PI * way / WAYS)
+		var steepest := 0.0
+		var r := MESA_TOP
+		while r < reach:
+			var p := at + out * r
+			var q := at + out * (r + RAMP_STEP)
+			steepest = maxf(steepest, (ground.height_at(p.x, p.y) - ground.height_at(q.x, q.y)) / RAMP_STEP)
+			r += RAMP_STEP
+		assert_float(steepest).is_greater(CLIMB)
+
+
+func test_a_spot_under_all_its_sides_is_low_but_the_foot_of_a_wall_is_not() -> void:
+	assert_float(Terrain.lowness(0.0, 0.6, 0.6, 0.6, 0.6)).is_equal_approx(0.6 / Terrain.LOW_SPAN, 0.001)
+	assert_float(Terrain.lowness(0.0, 9.0, 9.0, 0.0, 0.0)).is_equal_approx(Terrain.LOW_SIDE * 0.5 / Terrain.LOW_SPAN, 0.001)
+	assert_float(Terrain.lowness(1.0, 0.0, 0.0, 0.0, 0.0)).is_equal(0.0)
+
+
+func test_the_ground_mesh_says_how_low_each_spot_lies() -> void:
+	# Arrange
+	var ground := Terrain.new(_world())
+	var pieces := ground.mesh_pieces()
+	var piece: Dictionary = {}
+	for one in pieces:
+		if (one["rect"] as Rect2).has_point(Vector2(30.0, 30.0)):
+			piece = one
+	ground._mark_fine_tiles()
+	var made := Terrain.GroundPiece.new()
+
+	# Act
+	ground._build_piece(piece, made)
+
+	# Assert
+	var verts: PackedVector3Array = made.ground[Mesh.ARRAY_VERTEX]
+	var extras: PackedByteArray = made.ground[Mesh.ARRAY_CUSTOM3]
+	var inside := (piece["rect"] as Rect2).grow(-0.01)
+	var reach := roundf(float(_world()["surface"]["relief_reach"]) / float(piece["cell"])) * float(piece["cell"])
+	var lowest := 0.0
+	for k in range(0, verts.size(), 7):
+		var p := verts[k]
+		if not inside.has_point(Vector2(p.x, p.z)):
+			continue
+		var low := Terrain.lowness(p.y, ground.height_at(p.x - reach, p.z - reach), ground.height_at(p.x + reach, p.z - reach),
+			ground.height_at(p.x - reach, p.z + reach), ground.height_at(p.x + reach, p.z + reach))
+		assert_float(extras[k * 4 + 2] / 255.0).is_equal_approx(low, LOW_ERROR)
+		lowest = maxf(lowest, low)
+	assert_float(lowest).is_greater(0.2)

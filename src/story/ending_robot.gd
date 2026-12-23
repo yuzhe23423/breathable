@@ -1,8 +1,7 @@
 class_name EndingRobot
 extends Node3D
-## The player's body as the ending reveals it: a low-poly, flat-shaded robot in the suit's white and
-## orange palette, a metal head with two glowing eyes, holding its round gold-visor helmet in its
-## right hand. Faces -z with its feet at y = 0. Look only: the ending drives `pose`.
+## The player's body as the ending reveals it: a robot in the suit's white and orange, a metal head with two glowing
+## eyes, holding its round gold-visor helmet in its right hand. Faces -z with its feet at y = 0. Look only: the ending drives `pose`.
 ##
 ## Implements: design/game-brief.md (Features item 11, Look and references), story 011.
 
@@ -22,7 +21,8 @@ var _arm_right := Node3D.new()
 var _arm_left := Node3D.new()
 var _helmet := Node3D.new()
 var _eye_material := StandardMaterial3D.new()
-var _materials: Dictionary = {}
+# What each joint carries, gathered while building: joint -> HullBuilder.
+var _hulls: Dictionary[Node3D, HullBuilder] = {}
 var _hold_arm: float
 var _slump_arm: float
 var _slump_head: float
@@ -83,21 +83,27 @@ func build(cfg: Dictionary) -> void:
 	var shell := SphereMesh.new()
 	shell.radius = 0.23
 	shell.height = 0.48
-	shell.radial_segments = 10
-	shell.rings = 6
-	_part(_helmet, FlatMesh.flatten(shell), Vector3.ZERO, white)
+	_part(_helmet, shell, Vector3.ZERO, white)
+	# Slightly narrower than the shell and pushed forward, so only its front half shows: one gold face.
 	var visor := SphereMesh.new()
 	visor.radius = 0.24
 	visor.height = 0.48
-	visor.radial_segments = 10
-	visor.rings = 6
-	# Slightly narrower than the shell and pushed forward, so only its front half shows: one gold face.
-	var gold := _part(_helmet, FlatMesh.flatten(visor), Vector3(0.0, 0.02, -0.035), GOLD)
-	gold.scale = Vector3(0.9, 0.78, 1.0)
-	var glossy := gold.material_override as StandardMaterial3D
-	glossy.metallic = 0.5
-	glossy.roughness = 0.15
+	visor.radial_segments = 40
+	visor.rings = 20
+	var gold := StandardMaterial3D.new()
+	gold.albedo_color = GOLD
+	gold.metallic = 0.95
+	gold.roughness = 0.08
+	var face := MeshInstance3D.new()
+	face.mesh = visor
+	face.material_override = gold
+	face.position = Vector3(0.0, 0.02, -0.035)
+	face.scale = Vector3(0.9, 0.78, 1.0)
+	_helmet.add_child(face)
 	_cylinder(_helmet, 0.2, 0.2, 0.06, Vector3(0.0, -0.2, 0.0), orange)
+	for joint: Node3D in _hulls:
+		joint.add_child(_hulls[joint].node())
+	_hulls.clear()
 	pose(0.0, 1.0)
 
 
@@ -130,20 +136,10 @@ func _cylinder(parent: Node3D, top: float, bottom: float, height: float, at: Vec
 	shape.top_radius = top
 	shape.bottom_radius = bottom
 	shape.height = height
-	shape.radial_segments = 8
-	shape.rings = 1
-	_part(parent, FlatMesh.flatten(shape), at, color)
+	_part(parent, shape, at, color)
 
 
-func _part(parent: Node3D, mesh: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.mesh = mesh
-	if not _materials.has(color):
-		var material := StandardMaterial3D.new()
-		material.albedo_color = color
-		material.roughness = 0.7
-		_materials[color] = material
-	part.material_override = _materials[color]
-	part.position = at
-	parent.add_child(part)
-	return part
+func _part(parent: Node3D, mesh: Mesh, at: Vector3, color: Color) -> void:
+	if not _hulls.has(parent):
+		_hulls[parent] = HullBuilder.new()
+	_hulls[parent].add(mesh, Transform3D(Basis(), at), color)

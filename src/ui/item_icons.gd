@@ -4,14 +4,18 @@ extends Node
 ## version of its `Deposit` model, or its `ItemModel` model), every equipment piece (`ItemModel`) and the
 ## suit figure, each drawn once in a 3/4 view by an offscreen SubViewport with its own World3D
 ## (transparent background, a key and a fill light) and kept as an ImageTexture. One render is made per
-## frame from `setup` on, so the menus never wait on a render; until an id's render exists, `draw_icon`
-## draws a diamond in its colour. Headless runs skip rendering and always draw the diamonds.
+## frame from `setup` on and handed over by the graphics card a few frames later, so nothing waits on a render; until an
+## id's render exists, `draw_icon` draws a diamond in its colour. Headless runs skip rendering and always draw the
+## diamonds.
 ##
 ## Implements: design/game-brief.md (Features item 32).
 
 ## Emitted once every render is made.
 signal finished
 
+## Ids drawn far larger than an icon in some menu, and how many times the icons' size they are rendered at.
+const LARGE: Array[String] = ["suit_figure"]
+const LARGE_TIMES := 4
 ## Direction from a model's centre to the camera: front-right and above.
 const VIEW_DIR := Vector3(1.0, 0.8, 1.35)
 ## Framing margin around a model's projected bounds.
@@ -25,12 +29,6 @@ const BADGE := Color(0.05, 0.03, 0.02, 0.78)
 ## Tier badge text colours, T0 to T4.
 const TIER_COLORS: Array[Color] = [Color("c9beb2"), Color("8fd16a"), Color("6fc8ff"), Color("ffa24a"), Color("ff6ad5")]
 
-## Milliseconds spent on the main thread reading renders back, summed over every frame.
-var render_msec: float = 0.0
-## Most milliseconds spent reading back in one frame.
-var worst_frame_msec: float = 0.0
-## Frames the renders were spread over.
-var render_frames: int = 0
 ## True once every render is made (never in headless runs).
 var is_done: bool = false
 
@@ -38,6 +36,9 @@ var _textures: Dictionary[String, Texture2D] = {}
 var _colors: Dictionary = {}
 var _types: Dictionary = {}
 var _queue: Array[String] = []
+var _size: int
+# Renders the graphics card has not handed over yet.
+var _awaited := 0
 var _viewport: SubViewport
 var _stage: Node3D
 var _camera: Camera3D
@@ -50,10 +51,10 @@ func setup(types: Dictionary, ids: Array[String], size: int) -> void:
 	for type: String in types:
 		_colors[type] = Color(types[type]["color"])
 	_queue = ids.duplicate()
+	_size = size
 	if DisplayServer.get_name() == "headless":
 		return
 	_viewport = SubViewport.new()
-	_viewport.size = Vector2i(size, size)
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
 	_viewport.msaa_3d = Viewport.MSAA_4X
@@ -175,29 +176,42 @@ static func draw_tick(canvas: CanvasItem, at: Vector2, size: float, color: Color
 
 
 func _render_all() -> void:
-	var start := Time.get_ticks_msec()
 	for id in _queue:
+		# A frame drawn by force while the game gets ready (`LoadingCover`) comes before new nodes are in their places.
+		await get_tree().process_frame
 		var model := _build(id)
 		if model == null:
 			continue
 		_stage.add_child(model)
 		_frame(model)
+		_viewport.size = Vector2i.ONE * _size * (LARGE_TIMES if id in LARGE else 1)
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
-		var t0 := Time.get_ticks_usec()
-		var image := _viewport.get_texture().get_image()
-		image.generate_mipmaps()
-		_textures[id] = ImageTexture.create_from_image(image)
-		var spent := (Time.get_ticks_usec() - t0) / 1000.0
-		render_msec += spent
-		worst_frame_msec = maxf(worst_frame_msec, spent)
-		render_frames += 1
+		_fetch(id)
 		_stage.remove_child(model)
 		model.free()
+	while _awaited > 0:
+		await get_tree().process_frame
 	is_done = true
-	print("ItemIcons: %d renders over %d frames, %.0f ms wall, %.1f ms read-back total, worst frame %.1f ms" % [
-		_textures.size(), render_frames, Time.get_ticks_msec() - start, render_msec, worst_frame_msec])
 	finished.emit()
+
+
+# Asks for the render of `id` just drawn.
+func _fetch(id: String) -> void:
+	_awaited += 1
+	var device := RenderingServer.get_rendering_device()
+	if device == null:
+		_keep(_viewport.get_texture().get_image().get_data(), id, _viewport.size)
+		return
+	device.texture_get_data_async(RenderingServer.texture_get_rd_texture(_viewport.get_texture().get_rid()), 0,
+		_keep.bind(id, _viewport.size))
+
+
+func _keep(pixels: PackedByteArray, id: String, size: Vector2i) -> void:
+	var image := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, pixels)
+	image.generate_mipmaps()
+	_textures[id] = ImageTexture.create_from_image(image)
+	_awaited -= 1
 
 
 ## Points the orthographic camera at `model` from `VIEW_DIR`, fitted to its projected bounds.
@@ -239,7 +253,7 @@ func _build(id: String) -> Node3D:
 		return _deposit_chunk(id)
 	if ItemModel.builds(id):
 		return ItemModel.build(id, _colors.get(id, Color.WHITE))
-	var root := Node3D.new()
+	var root := HullBuilder.new()
 	match id:
 		"suit_figure":
 			var suit := Color("e8e4dc")
@@ -260,9 +274,8 @@ func _build(id: String) -> Node3D:
 			_part(root, helmet, suit, Vector3(0.0, 1.82, 0.0))
 			_part(root, _box(Vector3(0.3, 0.15, 0.1)), Color("c9a040"), Vector3(0.0, 1.84, 0.17))
 		_:
-			root.free()
 			return MachineModels.build(id)
-	return root
+	return root.node()
 
 
 ## The material's deposit model (`Deposit.setup` with a fixed seed), lifted out of the deposit so it never
@@ -278,16 +291,8 @@ func _deposit_chunk(id: String) -> Node3D:
 	return body
 
 
-func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, tilt: Vector3 = Vector3.ZERO) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.7
-	var node := MeshInstance3D.new()
-	node.mesh = FlatMesh.flatten(mesh)
-	node.material_override = mat
-	node.position = at
-	node.rotation = tilt
-	parent.add_child(node)
+func _part(hull: HullBuilder, mesh: Mesh, color: Color, at: Vector3, tilt: Vector3 = Vector3.ZERO) -> void:
+	hull.add(mesh, Transform3D(Basis.from_euler(tilt), at), color)
 
 
 func _box(size: Vector3) -> BoxMesh:
@@ -301,6 +306,4 @@ func _cyl(top: float, bottom: float, height: float) -> CylinderMesh:
 	mesh.top_radius = top
 	mesh.bottom_radius = bottom
 	mesh.height = height
-	mesh.radial_segments = 8
-	mesh.rings = 1
 	return mesh

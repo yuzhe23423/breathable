@@ -34,7 +34,7 @@ const _HEAD_ROOM := 0.15
 const LADDER_PUSH_DOT := 0.5
 ## Slack when comparing summed frame deltas against the jetpack's per-fuel seconds.
 const BURN_EPSILON := 0.0001
-const PUFF_RADIUS := 0.1
+const PUFF_WIDTH := 0.42
 
 ## Jetpack state: IDLE (grounded, or in the air not thrusting), THRUSTING (jump held in the air with fuel
 ## and time left) and SPENT (time or fuel ran out; no thrust until landing).
@@ -253,8 +253,10 @@ func setup(tuning: Dictionary, terrain: Terrain, pod: DropPod, terminal_logs: Di
 	_spray.amount = int(_mining["spray_count"])
 	_spray.gravity = Vector3(0.0, -float(_move["gravity"]), 0.0)
 	_fx = tuning["effects"]
-	_spray.mesh = BoxMesh.new()
+	_spray.mesh = RockShapes.shape(RockShapes.Size.PEBBLE, 0)
 	_spray_material.vertex_color_use_as_albedo = true
+	_spray_material.vertex_color_is_srgb = true
+	_spray_material.roughness = 1.0
 	_spray.material_override = _spray_material
 	_spray.scale_amount_min = _fx["mining"]["chip_size"][0]
 	_spray.scale_amount_max = _fx["mining"]["chip_size"][1]
@@ -713,12 +715,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and captured and Engine.get_process_frames() >= _look_ignored_until_frame:
 		var max_pitch := deg_to_rad(float(_move["max_pitch_deg"]))
-		_pitch = clampf(_pitch - event.relative.y * float(_move["mouse_sensitivity"]), -max_pitch, max_pitch)
+		_pitch = clampf(_pitch - event.screen_relative.y * float(_move["mouse_sensitivity"]), -max_pitch, max_pitch)
 		_head.rotation.x = _pitch
 		if planet != null:
-			planet.turn(self, -event.relative.x * float(_move["mouse_sensitivity"]))
+			planet.turn(self, -event.screen_relative.x * float(_move["mouse_sensitivity"]))
 		else:
-			_yaw -= event.relative.x * float(_move["mouse_sensitivity"])
+			_yaw -= event.screen_relative.x * float(_move["mouse_sensitivity"])
 			rotation.y = _yaw
 	elif planet != null and event is InputEventKey and event.pressed and not event.echo and event.keycode == _fly_key:
 		planet.flying = not planet.flying
@@ -1046,18 +1048,9 @@ func _update_jetpack(delta: float, captured: bool) -> void:
 
 ## Builds the foot dust, the mining dust puff and the jetpack flames with their glow from `effects`.
 func _build_effects() -> void:
-	var puff := SphereMesh.new()
-	puff.radius = PUFF_RADIUS
-	puff.height = PUFF_RADIUS * 2.0
-	puff.radial_segments = 5
-	puff.rings = 3
-	var soft := StandardMaterial3D.new()
-	soft.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	soft.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	soft.vertex_color_use_as_albedo = true
 	var mining: Dictionary = _fx["mining"]
 	_spray_dust = _make_particles(int(mining["dust_amount"]), mining["dust_lifetime"], mining["dust_speed"],
-		mining["dust_size"], mining["dust_spread"], _puff_ramp, puff, soft)
+		mining["dust_size"], mining["dust_spread"], _puff_ramp, Surfaces.puff())
 	_spray_dust.top_level = true
 	_spray_dust.one_shot = true
 	_spray_dust.explosiveness = 1.0
@@ -1067,7 +1060,7 @@ func _build_effects() -> void:
 	var foot_ramp := Gradient.new()
 	foot_ramp.colors = PackedColorArray([Color(tint, float(foot["alpha"])), Color(tint, 0.0)])
 	_foot_dust = _make_particles(int(foot["amount"]), foot["lifetime"], foot["speed"], foot["size"], foot["spread"],
-		foot_ramp, puff, soft)
+		foot_ramp, Surfaces.puff())
 	_foot_dust.top_level = true
 	_foot_dust.emitting = false
 	var jet: Dictionary = _fx["jetpack"]
@@ -1080,13 +1073,11 @@ func _build_effects() -> void:
 	var flame_ramp := Gradient.new()
 	flame_ramp.offsets = offsets
 	flame_ramp.colors = colors
-	var hot := soft.duplicate() as StandardMaterial3D
-	hot.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	var nozzles: Array = jet["nozzles"]
 	var centre := Vector3.ZERO
 	for nozzle: Array in nozzles:
 		var flame := _make_particles(int(jet["amount"]), jet["lifetime"], jet["speed"], jet["size"], jet["spread"],
-			flame_ramp, puff, hot)
+			flame_ramp, Surfaces.fire())
 		flame.position = Vector3(nozzle[0], nozzle[1], nozzle[2])
 		flame.direction = Vector3.DOWN
 		flame.local_coords = true
@@ -1103,7 +1094,7 @@ func _build_effects() -> void:
 
 
 func _make_particles(amount: int, lifetime: float, speed: Array, size: Array, spread: float, ramp: Gradient,
-		mesh: Mesh, material: Material) -> CPUParticles3D:
+		material: Material) -> CPUParticles3D:
 	var particles := CPUParticles3D.new()
 	particles.amount = amount
 	particles.lifetime = lifetime
@@ -1115,9 +1106,7 @@ func _make_particles(amount: int, lifetime: float, speed: Array, size: Array, sp
 	particles.scale_amount_min = size[0]
 	particles.scale_amount_max = size[1]
 	particles.color_ramp = ramp
-	particles.mesh = mesh
-	particles.material_override = material
-	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Surfaces.dress_particles(particles, PUFF_WIDTH, material)
 	add_child(particles)
 	return particles
 
@@ -1197,12 +1186,9 @@ func _update_mining(delta: float, captured: bool) -> void:
 func _throw_pieces(start: Vector3, type: String, color: Color, units: int = 1) -> void:
 	for i in 3:
 		var piece := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3.ONE * (0.2 if i == 0 else 0.1)
-		piece.mesh = box
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = color
-		piece.material_override = mat
+		piece.mesh = RockShapes.shape(RockShapes.Size.PEBBLE, i)
+		piece.scale = Vector3.ONE * (0.2 if i == 0 else 0.1)
+		piece.material_override = Surfaces.mineral({&"tint": color, &"dust": 0.0, &"tile": 0.3})
 		get_parent().add_child(piece)
 		var from := start + Vector3(randf_range(-0.2, 0.2), randf_range(0.0, 0.3), randf_range(-0.2, 0.2))
 		piece.global_position = from

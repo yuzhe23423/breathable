@@ -48,13 +48,19 @@ static func build(type: String, color: Color, accent: Color, rng: RandomNumberGe
 	return Node3D.new()
 
 
-## A material that glows faintly in its own colour, for crystals and crusts.
-static func _glowing(color: Color, roughness: float, glow: float) -> StandardMaterial3D:
-	var mat := ModelKit.material(color, roughness)
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = glow
-	return mat
+# Broken rock, sand or clay in its own colours.
+static func _rock_look(rough: float) -> ShaderMaterial:
+	return Surfaces.mineral({&"rough": rough, &"grain": 1.0})
+
+
+# Crusts tinted `tint`: smoother than rock, with less grain, and light gets `through`.
+static func _crust_look(tint: Color, rough: float, grain: float, through: float) -> ShaderMaterial:
+	return Surfaces.mineral({&"tint": tint, &"rough": rough, &"grain": grain, &"through": through, &"dust": 0.3})
+
+
+# Ice and clear crystals tinted `tint`: `milky` inside and `frosted` on the faces, each 0..1.
+static func _ice_look(tint: Color, milky: float, frosted: float) -> ShaderMaterial:
+	return Surfaces.ice({&"tint": tint, &"milky": milky, &"frosted": frosted})
 
 
 # Sulfur (scan 2026-12-21): pale blocky host lumps pressed together, the tallest at the back, bright yellow
@@ -101,7 +107,7 @@ static func _sulfur(kit: ModelKit, color: Color, accent: Color, rng: RandomNumbe
 			var h := rng.randf_range(0.14, 0.3) * (1.2 if k < 2 else 0.8)
 			var lean := Basis(Vector3(out.z, 0.0, -out.x), rng.randf_range(0.15, 0.5))
 			kit.add("sulfur", _crystal(rng.randf_range(0.035, 0.06), h, 4), Transform3D(lean, at), _shade(rng, 0.06))
-	return kit.build({"host": ModelKit.material(Color.WHITE, 0.9), "sulfur": _glowing(color, 0.55, 0.15)})
+	return kit.build({"host": _rock_look(0.9), "sulfur": _crust_look(color, 0.6, 0.8, 0.25)})
 
 
 # Basalt (scan 2026-12-21): a packed bundle of thin six-sided columns on a hex grid, tallest in the middle and
@@ -130,7 +136,7 @@ static func _basalt(kit: ModelKit, color: Color, accent: Color, rng: RandomNumbe
 			kit.add("rock", ModelKit.prism(ModelKit.ngon(6, r), h + 0.015), place, color.darkened(rng.randf_range(0.0, 0.25)))
 			kit.add("rock", ModelKit.prism(ModelKit.ngon(6, r * 0.99), BASALT_CAP, 0.015),
 				place * Transform3D(Basis.IDENTITY, Vector3.UP * h), cap_tint.darkened(rng.randf_range(0.0, 0.12)))
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.85)})
+	return kit.build({"rock": _rock_look(0.85)})
 
 
 # Aluminium ore (scan 2026-12-21): a heap of rounded, faceted lavender-grey anorthosite boulders with clusters of
@@ -157,7 +163,7 @@ static func _al_ore(kit: ModelKit, color: Color, accent: Color, rng: RandomNumbe
 			var lean := Basis(Vector3(turn.z, 0.0, -turn.x), rng.randf_range(0.35, 0.9))
 			kit.add("crystal", _crystal(rng.randf_range(0.07, 0.11), rng.randf_range(0.26, 0.42), 6),
 				Transform3D(lean * Basis(Vector3.UP, rng.randf() * TAU), at + turn * 0.03 * k), _shade(rng, 0.08))
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.8), "crystal": _glowing(accent, 0.3, 0.2)})
+	return kit.build({"rock": _rock_look(0.8), "crystal": _ice_look(accent, 0.75, 0.4)})
 
 
 ## `geo` with every corner moved up to `amount`, shared corners together; corners on the ground stay on it.
@@ -188,7 +194,7 @@ static func _dry_ice(kit: ModelKit, color: Color, _accent: Color, rng: RandomNum
 		var lean := rng.randf_range(1.0, 1.2) if low else rng.randf_range(0.35, 0.8)
 		kit.add("ice", _plate(rng.randf_range(0.55, 0.75), rng.randf_range(0.7, 0.95), rng.randf_range(0.15, 0.2)),
 			_stand(a, lean, rng.randf_range(0.08, 0.16), rng.randf_range(-0.6, 0.6)), tint.call())
-	return kit.build({"ice": ModelKit.material(Color.WHITE, 0.25)})
+	return kit.build({"ice": _ice_look(Color.WHITE, 0.9, 0.85)})
 
 
 ## A slab `w` wide, `l` long and `t` thick with its corners cut and its edges chamfered, standing on its short
@@ -246,7 +252,7 @@ static func _perchlorate(kit: ModelKit, color: Color, accent: Color, rng: Random
 		var turn := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4)))
 		kit.add("crystal", ModelKit.box(s, s, s, s * 0.12), Transform3D(turn, at),
 			accent.lerp(pink, rng.randf_range(0.0, 0.6)))
-	return kit.build({"salt": ModelKit.material(Color.WHITE, 0.85), "crystal": ModelKit.material(Color.WHITE, 0.4)})
+	return kit.build({"salt": _rock_look(0.85), "crystal": _ice_look(Color.WHITE, 0.7, 0.45)})
 
 
 ## Height of the perchlorate crust's top `d` metres from its middle.
@@ -273,7 +279,7 @@ static func _silica_sand(kit: ModelKit, color: Color, accent: Color, rng: Random
 		var s := rng.randf_range(0.9, 1.1)
 		kit.add("sand", _dune(d[2] * s, d[3] * s, d[4] * s, d[3] * 0.6),
 			ModelKit.at(d[0], 0.04, d[1], wind + rng.randf_range(-0.2, 0.2)), color.lerp(accent, rng.randf_range(0.2, 0.6)))
-	return kit.build({"sand": ModelKit.material(Color.WHITE, 0.95)})
+	return kit.build({"sand": _rock_look(0.95)})
 
 
 ## A crescent dune `length` long (along X) bowed `bend` towards +Z at its middle, `width` across and `height` at
@@ -330,7 +336,7 @@ static func _clay(kit: ModelKit, color: Color, accent: Color, rng: RandomNumberG
 		var s := rng.randf_range(0.05, 0.09)
 		kit.add("clay", _lump(rng, s, 5, 3, 0.15), ModelKit.at(at.x, s * 0.5, at.z),
 			color.darkened(rng.randf_range(0.0, 0.1)))
-	return kit.build({"clay": ModelKit.material(Color.WHITE, 0.95)})
+	return kit.build({"clay": _rock_look(0.95)})
 
 
 # Ice (scan 2026-12-21): a cluster of six-sided ice crystals with short pointed tips, two tall ones in the middle
@@ -357,19 +363,7 @@ static func _ice(kit: ModelKit, color: Color, _accent: Color, rng: RandomNumberG
 		var at := Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(0.5, 0.72)
 		kit.add("ice", _lump(rng, rng.randf_range(0.04, 0.07), 4, 2, 0.2), ModelKit.at(at.x, 0.01, at.z, rng.randf() * TAU),
 			_shade(rng, 0.05))
-	return kit.build({"ice": _ice_material(color)})
-
-
-## See-through ice: blends with the ground behind it (a depth pre-pass keeps its own crystals in order), glossy, with
-## a pale rim that lights its edges and a faint glow of its own.
-static func _ice_material(color: Color) -> StandardMaterial3D:
-	var mat := _glowing(Color(color, 0.55), 0.06, 0.06)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
-	mat.metallic_specular = 0.9
-	mat.rim_enabled = true
-	mat.rim = 0.6
-	mat.rim_tint = 0.2
-	return mat
+	return kit.build({"ice": _ice_look(color, 0.4, 0.3)})
 
 
 # Hematite (scan 2026-12-22): five rounded, faceted dark-red boulders pressed into a low mound, the biggest in the
@@ -409,9 +403,7 @@ static func _hematite(kit: ModelKit, color: Color, _accent: Color, rng: RandomNu
 		var a := 0.6 + k * 0.28 + rng.randf_range(-0.05, 0.05)
 		kit.add("metal", _lump(rng, rng.randf_range(0.04, 0.065), 5, 2, 0.15), ModelKit.at(cos(a) * 0.86, 0.02, sin(a) * 0.86),
 			steel.darkened(0.25))
-	var metal := ModelKit.material(Color.WHITE, 0.35)
-	metal.metallic = 0.5
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.8), "metal": metal})
+	return kit.build({"rock": _rock_look(0.8), "metal": Surfaces.mineral({&"rough": 0.4, &"metal": 0.6, &"grain": 0.6})})
 
 
 # Sulfate (scan 2026-12-22): one big, rounded, faceted pale-yellow boulder in two merged lobes, the higher one at the
@@ -456,7 +448,7 @@ static func _sulfate(kit: ModelKit, color: Color, accent: Color, rng: RandomNumb
 				var b3: Vector3 = path[k + 1]
 				kit.add("rock", ModelKit.box(0.024, a3.distance_to(b3) + 0.02, 0.024), Transform3D(Basis(Quaternion(Vector3.UP,
 					(b3 - a3).normalized())), a3 - (b3 - a3).normalized() * 0.01), Color.WHITE)
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.75)})
+	return kit.build({"rock": _rock_look(0.75)})
 
 
 # Iron (picture 2026-12-22): a cluster of tall maroon shards leaning out from the middle, the tallest at the back, each
@@ -511,9 +503,8 @@ static func _iron(kit: ModelKit, color: Color, accent: Color, rng: RandomNumberG
 			studs.append(at)
 			kit.add("metal", _lump(rng, rng.randf_range(0.028, 0.06), 5, 2, 0.12), ModelKit.at(at.x, at.y, at.z,
 				rng.randf() * TAU), _shade(rng, 0.15))
-	var metal := ModelKit.material(Color("7d8a94"), 0.4)
-	metal.metallic = 0.3
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.85), "metal": metal})
+	return kit.build({"rock": _rock_look(0.85),
+		"metal": Surfaces.mineral({&"rough": 0.4, &"metal": 0.6, &"grain": 0.5, &"tint": Color("7d8a94")})})
 
 
 ## A ragged run of rust down one outer face of a shard, lying just off its surface.
@@ -615,9 +606,8 @@ static func _deep_ice(kit: ModelKit, color: Color, _accent: Color, rng: RandomNu
 		var at := Vector3(rng.randf_range(-0.25, 0.25), 0.03, rng.randf_range(0.55, 0.75))
 		kit.add("ice", _lump(rng, rng.randf_range(0.04, 0.08), 5, 2, 0.2), ModelKit.at(at.x, at.y, at.z, rng.randf() * TAU),
 			high)
-	var ice := ModelKit.material(Color.WHITE, 0.5)
-	ice.metallic_specular = 0.4
-	return kit.build({"ice": ice, "frost": ModelKit.material(Color("dfeaf5"), 0.9)})
+	return kit.build({"ice": _ice_look(Color.WHITE, 0.55, 0.4), "frost": Surfaces.mineral({&"rough": 0.9, &"grain": 0.35,
+		&"tint": Color("dfeaf5"), &"dust": 0.15})})
 
 
 ## A `w` by `d` rectangle, centred, with each corner chipped off by a different amount.
@@ -687,7 +677,7 @@ static func _rock(kit: ModelKit, color: Color, accent: Color, rng: RandomNumberG
 		var s := rng.randf_range(0.03, 0.075)
 		kit.add("rock", _lump(rng, s, 5, 3, 0.2), ModelKit.at(at.x, s * 0.4, at.z, rng.randf() * TAU),
 			color.lerp(accent, rng.randf_range(0.0, 0.4)))
-	return kit.build({"rock": ModelKit.material(Color.WHITE, 0.9)})
+	return kit.build({"rock": _rock_look(0.9)})
 
 
 ## A strip of sulfur crust down the side of the block standing at `base` (its top centre) with radius `r`, at

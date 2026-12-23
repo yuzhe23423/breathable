@@ -104,7 +104,7 @@ Dust storms are periodic weather on the crater. A front builds on the horizon an
 
 ## Visual/Audio Requirements
 
-- **Forecast:** a dust wall on the horizon in the wind's direction. It's a low-poly band of layered, ochre, see-through planes that rises over the 45 s, not a plain gradient. The rest of the sky stays as it is.
+- **Forecast:** a dust wall on the horizon in the wind's direction. It's a few strips of boiling ochre dust, one behind the other and torn along the top, that rise over the 45 s, not a plain gradient. The rest of the sky stays as it is.
 - **Active:** fog goes ochre (`b07a48`) and blowing dust streaks across the view.
   - Density follows size: a light storm still shows the crater rim faintly; a heavy one hides anything beyond about 15 m.
   - At night the fog keeps the night colour, and the headlamp cone lights up the dust streaks.

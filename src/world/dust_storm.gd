@@ -42,8 +42,13 @@ const TRANSITIONS := {
 	State.CLEARING: [State.CALM, State.OVER],
 	State.OVER: [],
 }
-## Keys `storm.dust` must carry.
-const DUST_KEYS: Array[String] = ["amount", "lifetime", "box", "speed", "spread_deg", "wind_deg", "size", "color", "alpha"]
+## Keys `storm.dust` must carry: the wind, the dust's colour and the kinds of `BLOWN` dust.
+const DUST_KEYS: Array[String] = ["wind_deg", "color", "grains", "sheets"]
+## Dust blown past the camera: grains that streak by, and low sheets of it streaming over the ground.
+const BLOWN: Array[String] = ["grains", "sheets"]
+## Keys each kind of blown dust must carry; `size` is its cards' length along the wind and their width, `lift` how far
+## above the camera they blow and `near_fade` over how many metres they thin out in front of it.
+const BLOWN_KEYS: Array[String] = ["amount", "lifetime", "box", "lift", "speed", "spread_deg", "size", "alpha", "near_fade"]
 ## Keys every entry of `storm.sizes` must carry.
 const SIZE_KEYS: Array[String] = ["weight", "duration", "warmth_mult", "fog_density_mult", "volumetric_density_mult",
 	"dust_alpha_mult"]
@@ -75,9 +80,7 @@ var _terraform: Terraform
 var _camera: Camera3D
 var _wall := DustWall.new()
 var _wind := StormWind.new()
-var _dust := CPUParticles3D.new()
-var _dust_material := StandardMaterial3D.new()
-var _dust_alpha: float
+var _blown: Array[CPUParticles3D] = []
 var _state: State = State.CALM
 ## Size id of the storm that is scheduled, forecast or blowing.
 var _size: String
@@ -108,34 +111,9 @@ func setup(cfg: Dictionary, texts: Dictionary, rng: RandomNumberGenerator, visua
 	var tint: Dictionary = cfg["machine_tint"]
 	Machine.setup_dust(Color(tint["color"]), tint["max_alpha"])
 
-	# Thin wide billboards blown along the wind in world space: they read as sideways streaks.
 	var dust: Dictionary = cfg["dust"]
-	_dust_alpha = dust["alpha"]
-	_dust_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_dust_material.vertex_color_use_as_albedo = true
-	_dust_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	_dust_material.albedo_color = Color(Color(dust["color"]), 0.0)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(dust["size"][0], dust["size"][1])
-	quad.material = _dust_material
-	var wind := deg_to_rad(dust["wind_deg"])
-	_dust.mesh = quad
-	_dust.amount = dust["amount"]
-	_dust.lifetime = dust["lifetime"]
-	_dust.preprocess = dust["lifetime"]
-	_dust.local_coords = false
-	_dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_dust.emission_box_extents = Vector3(dust["box"][0], dust["box"][1], dust["box"][2])
-	_dust.direction = Vector3(sin(wind), 0.0, -cos(wind))
-	_dust.spread = dust["spread_deg"]
-	_dust.gravity = Vector3.ZERO
-	_dust.initial_velocity_min = dust["speed"][0]
-	_dust.initial_velocity_max = dust["speed"][1]
-	_dust.use_fixed_seed = true
-	_dust.seed = visual_rng.randi()
-	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_dust.emitting = false
-	add_child(_dust)
+	for kind: String in BLOWN:
+		_add_blown(dust[kind], Color(dust["color"]), deg_to_rad(dust["wind_deg"]), visual_rng)
 
 	add_child(_wall)
 	_wall.frame = frame
@@ -232,15 +210,15 @@ func _enter(next: State) -> void:
 			var entry: Dictionary = _cfg["sizes"][_size]
 			_needs.storm_warmth_mult = entry["warmth_mult"]
 			_terraform.machine_rate_mult = _cfg["machine_rate_mult"]
-			_dust.emitting = true
+			_blow(true)
 			_update_active()
 			storm_started.emit()
 		State.CLEARING:
 			_clearing_left = _cfg["clearing_seconds"]
-			_dust.emitting = false
+			_blow(false)
 			_set_strength(0.0)
 			_push_look(0.0)
-			_wall.set_state(0.0, 0.0, _look.get_daylight())
+			_wall.set_state(0.0, 0.0)
 			_wind.set_wind(0.0, 0.0)
 			_set_line("", false)
 			Machine.set_dust(1.0)
@@ -253,10 +231,10 @@ func _enter(next: State) -> void:
 			_schedule(_cfg["interval"])
 			cleared.emit()
 		State.OVER:
-			_dust.emitting = false
+			_blow(false)
 			_set_strength(0.0)
 			_push_look(0.0)
-			_wall.set_state(0.0, 0.0, _look.get_daylight())
+			_wall.set_state(0.0, 0.0)
 			_wind.set_wind(0.0, 0.0)
 			_set_line("", false)
 			Machine.set_dust(0.0)
@@ -268,7 +246,7 @@ func _enter(next: State) -> void:
 func _update_forecast() -> void:
 	_forecast_done = clampf(1.0 - until_next / _forecast_len, 0.0, 1.0)
 	_push_look(_forecast_done * float(_cfg["forecast_fog"]))
-	_wall.set_state(smoothstep(0.0, 1.0, _forecast_done), 1.0, _look.get_daylight())
+	_wall.set_state(smoothstep(0.0, 1.0, _forecast_done), 1.0)
 	_wind.set_wind(_forecast_done * _wind_shelter(), 0.0)
 	var left := ceili(until_next)
 	_set_line(_texts["line_forecast"] % ["%d:%02d" % [left / 60, left % 60], _texts["sizes"][_size]], false)
@@ -282,13 +260,52 @@ func _update_active() -> void:
 	var ramp_out := smoothstep(0.0, ramp, _duration() - _age)
 	_set_strength(minf(ramp_in, ramp_out))
 	_push_look(lerpf(_forecast_done * float(_cfg["forecast_fog"]), 1.0, ramp_in) * ramp_out)
-	_wall.set_state(1.0, (1.0 - ramp_in) * ramp_out, _look.get_daylight())
+	_wall.set_state(1.0, (1.0 - ramp_in) * ramp_out)
 	_wind.set_wind(_forecast_done * ramp_out * _wind_shelter(), strength * _wind_shelter())
 	_refresh_view()
 	Machine.set_dust(ramp_in)
 	var eye := _camera.global_position
-	_dust.global_transform = Transform3D(frame.basis_at(frame.to_local(eye)), eye)
+	var stand := frame.basis_at(frame.to_local(eye))
+	for k in BLOWN.size():
+		_blown[k].global_transform = Transform3D(stand, eye + stand.y * float(_cfg["dust"][BLOWN[k]]["lift"]))
 	_set_line(_texts["line_active"] % _texts["sizes"][_size], true)
+
+
+## Dust blown along the wind in world space, on soft cards that lie along their way.
+func _add_blown(cfg: Dictionary, color: Color, wind: float, visual_rng: RandomNumberGenerator) -> void:
+	var look := Surfaces.puff().duplicate() as ShaderMaterial
+	look.set_shader_parameter(&"upright", true)
+	look.set_shader_parameter(&"near_fade", float(cfg["near_fade"]))
+	look.set_shader_parameter(&"tint", Color(1.0, 1.0, 1.0, 0.0))
+	var card := QuadMesh.new()
+	card.size = Vector2(cfg["size"][1], cfg["size"][0])
+	var dust := CPUParticles3D.new()
+	dust.mesh = card
+	dust.material_override = look
+	dust.color = Color(color, float(cfg["alpha"]))
+	dust.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
+	dust.amount = cfg["amount"]
+	dust.lifetime = cfg["lifetime"]
+	dust.preprocess = cfg["lifetime"]
+	dust.local_coords = false
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(cfg["box"][0], cfg["box"][1], cfg["box"][2])
+	dust.direction = Vector3(sin(wind), 0.0, -cos(wind))
+	dust.spread = cfg["spread_deg"]
+	dust.gravity = Vector3.ZERO
+	dust.initial_velocity_min = cfg["speed"][0]
+	dust.initial_velocity_max = cfg["speed"][1]
+	dust.use_fixed_seed = true
+	dust.seed = visual_rng.randi()
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dust.emitting = false
+	add_child(dust)
+	_blown.append(dust)
+
+
+func _blow(on: bool) -> void:
+	for dust in _blown:
+		dust.emitting = on
 
 
 func _duration() -> float:
@@ -322,7 +339,9 @@ func _wind_shelter() -> float:
 ## Dust streak opacity and visor grit for the current strength, faded out under the dome.
 func _refresh_view() -> void:
 	var seen := strength * (1.0 - _indoor)
-	_dust_material.albedo_color.a = _dust_alpha * float(_cfg["sizes"][_size]["dust_alpha_mult"]) * seen
+	for dust in _blown:
+		(dust.material_override as ShaderMaterial).set_shader_parameter(&"tint",
+			Color(1.0, 1.0, 1.0, clampf(float(_cfg["sizes"][_size]["dust_alpha_mult"]) * seen, 0.0, 1.0)))
 	grit_changed.emit(seen)
 
 

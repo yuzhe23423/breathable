@@ -1,8 +1,9 @@
 class_name ModelKit
 extends RefCounted
 ## A small mesh kit for rebuilding scanned objects in Godot: chamfered boxes, extruded footprints, lofts, lathes,
-## rings and repeats, gathered per material class and merged into one mesh per class (one draw call each), flat
-## shaded, tinted by vertex colour. Metres, Y up, the object stands on y = 0 and faces +Z.
+## rings and repeats, gathered per material class and merged into one mesh per class (one draw call each), tinted by
+## vertex colour, its gentle edges shaded round and its sharp ones sharp. Metres, Y up, the object stands on y = 0 and
+## faces +Z.
 ##
 ## A footprint is a PackedVector2Array of (x, z) points going round the outline, either way round.
 ##
@@ -47,6 +48,11 @@ class Geo:
 
 ## A mitred corner of `inset` moves at most this many times its distance, so sharp corners don't spike.
 const MITER_LIMIT := 3.0
+## Edges flatter than this many degrees are shaded round.
+const SMOOTH_DEGREES := 34.0
+## A face narrower than this many metres, and this many times longer than it is wide, is a bevel that rubs bare.
+const EDGE_WIDTH := 0.02
+const EDGE_LENGTH := 2.2
 
 var _classes: Dictionary = {}
 
@@ -106,7 +112,8 @@ func carve(planes: Array[Plane]) -> ModelKit:
 
 ## One MeshInstance3D per class under a new Node3D, each named after its class. `materials` maps a class to a
 ## Material or a Color (made into a matte material); vertex colours are switched on for each. A class with no entry
-## is drawn magenta and reported.
+## is drawn magenta and reported. UVs are metres across each face, except under a material with a picture of its own,
+## which keeps the UVs its shapes were given. Under a `Surfaces.hull` material thin bevels are marked as worn edges.
 func build(materials: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	for cls: String in _classes:
@@ -114,6 +121,10 @@ func build(materials: Dictionary) -> Node3D:
 		var verts: PackedVector3Array = into["v"]
 		var uvs: PackedVector2Array = into["uv"]
 		var cols: PackedColorArray = into["c"]
+		var look := _material_for(cls, materials.get(cls))
+		var pictured := look is StandardMaterial3D and (look as StandardMaterial3D).albedo_texture != null
+		var wears := Surfaces.wears(look)
+		var normals := PartShapes.smooth_normals(verts, SMOOTH_DEGREES, false)
 		var out_v := PackedVector3Array()
 		var out_n := PackedVector3Array()
 		var out_uv := PackedVector2Array()
@@ -126,20 +137,33 @@ func build(materials: Dictionary) -> Node3D:
 			var a := verts[i]
 			var b := verts[i + 1]
 			var c := verts[i + 2]
-			var n := (b - a).cross(c - a).normalized()
 			# Godot's front faces are clockwise: the kit's counter-clockwise a, b, c goes out as a, c, b.
 			out_v[i] = a
 			out_v[i + 1] = c
 			out_v[i + 2] = b
-			out_n[i] = n
-			out_n[i + 1] = n
-			out_n[i + 2] = n
-			out_uv[i] = uvs[i]
-			out_uv[i + 1] = uvs[i + 2]
-			out_uv[i + 2] = uvs[i + 1]
+			out_n[i] = normals[i]
+			out_n[i + 1] = normals[i + 2]
+			out_n[i + 2] = normals[i + 1]
 			out_c[i] = cols[i]
 			out_c[i + 1] = cols[i + 2]
 			out_c[i + 2] = cols[i + 1]
+			if pictured:
+				out_uv[i] = uvs[i]
+				out_uv[i + 1] = uvs[i + 2]
+				out_uv[i + 2] = uvs[i + 1]
+				continue
+			var face := (b - a).cross(c - a)
+			var axis := face.abs().max_axis_index()
+			out_uv[i] = PartShapes.flat_uv(a, axis)
+			out_uv[i + 1] = PartShapes.flat_uv(c, axis)
+			out_uv[i + 2] = PartShapes.flat_uv(b, axis)
+			if wears:
+				var longest := maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a)))
+				var width := face.length() / longest
+				if width < EDGE_WIDTH and longest > width * EDGE_LENGTH:
+					out_c[i].a = 0.0
+					out_c[i + 1].a = 0.0
+					out_c[i + 2].a = 0.0
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = out_v
@@ -152,7 +176,7 @@ func build(materials: Dictionary) -> Node3D:
 		var node := MeshInstance3D.new()
 		node.name = cls
 		node.mesh = mesh
-		node.material_override = _material_for(cls, materials.get(cls))
+		node.material_override = look
 		root.add_child(node)
 	return root
 

@@ -27,13 +27,59 @@ extends RefCounted
 const COLOR_OCHRE := Color("c98a4b")
 const COLOR_RUST := Color("b4573a")
 const COLOR_CLIFF := Color("8a4430")
-const COLOR_BASIN := Color("a8908a")
-const COLOR_PAD := Color("9c8c84")
+const COLOR_BASIN := Color("a5876f")
+const COLOR_PAD := Color("94694a")
+## Metres below the ground round it at which a spot reads 1 in CUSTOM3's blue, and how much one side alone may add.
+const LOW_SPAN := 1.0
+const LOW_SIDE := 0.8
+## Metres beside the mesa's ramp over which its wall goes from whole to broken, and how many buttresses stand round it.
+const RAMP_CLEAR := 4.0
+const MESA_NOSES := 7.0
+## How exposed ice is written into the mesh, whose points stand too far apart to draw its thin bands: 0.5 at a band's edge
+## and 1 this many metres inside it, falling to 0 as far outside; the shader finds the edge again between the points. The
+## noise that opens gaps in a band counts for this many metres from its lowest to its highest.
+const ICE_SOFT := 10.0
+const ICE_GAP_SPAN := 7.0
+## The ground meshes' vertex format: CUSTOM3 holds four bytes, each 0..1 in the shader.
+const GROUND_FORMAT := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT
+## Columns of ground cells drawn together.
+const STRIP := 12
+## The up part of the normal a standing rock's colour is taken for.
+const ROCK_UP := 0.3
+## A spot is a wall's foot where the ground beside it stands this much (metres) higher.
+const FOOT_RISE := 1.2
+## Tiles a side of one shadow block, and the most tiles in one piece of the ground's mesh.
+const SHADOW_TILES := 4
+const LONGEST_RUN := 4
+## The scripts whose code decides the ground's meshes.
+const BAKED_BY: Array[String] = ["res://src/world/terrain.gd", "res://src/travel/site_terrain.gd",
+	"res://src/look/cliff_carver.gd", "res://src/look/ground_shadow.gd"]
+
+
+## What the worker threads make of one ground piece: its mesh arrays, those of its carved rock (one per tile that has
+## any) and its share of each shadow block.
+class GroundPiece:
+	var ground: Array = []
+	var rocks: Array[Dictionary] = []
+	var shadows: Dictionary[Vector2i, GroundShadow] = {}
+	var feet := PackedVector3Array()
+
 
 ## When false, the ground does not rise toward the mesh edge (`boundary.rise_*`): on the planet the site's ground
 ## fades into the real ground instead (ADR-0002 decision 3). Set before any thread reads the ground.
 var edge_rise := true
 
+## Names what is kept on disk of this ground.
+var id := "home"
+# The worker task that gets the ground's meshes ready (-1: none), and what it made (`prepare_ground`).
+var _task := -1
+var _made: Dictionary = {}
+
+## Spots at the foot of the tall steep faces, as (x, z, the way out from the wall as an angle); filled by `add_ground`.
+var feet := PackedVector3Array()
+
+## The `world` block this ground was made from.
+var _world: Dictionary
 var _noise := FastNoiseLite.new()
 var _color_noise := FastNoiseLite.new()
 ## Fractal, domain-warped landform noise: the highlands, the regions' swells and their lobed outlines.
@@ -68,9 +114,13 @@ var _surface_dust: Color
 var _tile: float
 var _tiles := 0
 var _fine_tiles := PackedByteArray()
+## The `world.stones` block: how stony each kind of ground is (`stoniness_at`).
+var _stones: Dictionary
+var _carver: CliffCarver
 
 
 func _init(world_cfg: Dictionary) -> void:
+	_world = world_cfg
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 1.0
 	_noise.seed = int(world_cfg["terrain_seed"])
@@ -123,6 +173,8 @@ func _init(world_cfg: Dictionary) -> void:
 	_surface = world_cfg["surface"]
 	_surface_umber = Color(_surface["colors"]["umber"])
 	_surface_dust = Color(_surface["colors"]["dust"])
+	_stones = world_cfg["stones"]
+	_carver = CliffCarver.new(world_cfg["cliffs"], int(world_cfg["terrain_seed"]), 1.0, true)
 	_tile = _boundary["tile"]
 	_mark_fine_tiles()
 
@@ -173,6 +225,24 @@ func region_weight_at(index: int, p: Vector2) -> float:
 	return _region_weight(_regions[index], p, p.length())
 
 
+## How stony the ground may be at `p` (x, z), 0 (none) to 1 (as many as the stone field's picture holds), before the zone
+## map thins them (`LookTextures.stony_at`): the `world.stones` value of the crater floor, the highlands or the region
+## there, fewer in the ice basin and none on the pod's pad. Safe on worker threads.
+func stoniness_at(p: Vector2) -> float:
+	var r := p.length()
+	if r <= _pad_radius:
+		return 0.0
+	var stones := lerpf(float(_stones["crater"]), float(_stones["highlands"]), smoothstep(_rim_start, _rim_end, r))
+	if r > _rim_end:
+		for region in _regions:
+			var weight := _region_weight(region, p, r)
+			if weight > 0.0:
+				stones = lerpf(stones, float(_stones["plains" if region["plains"] else "mountains"]), weight)
+	var bd := p.distance_to(Vector2(float(_basin["x"]), float(_basin["z"])))
+	stones = lerpf(float(_stones["basin"]), stones, smoothstep(float(_basin["flat_radius"]), float(_basin["radius"]), bd))
+	return stones * smoothstep(_pad_radius, _pad_radius + _pad_blend, r)
+
+
 ## Radius in metres of the play area round the landing zone (on the planet, where the site's ground starts fading
 ## into the real ground).
 func play_radius() -> float:
@@ -184,6 +254,13 @@ func play_radius() -> float:
 ## [sRGB colour with alpha 1 - frost, hollow depth 0..1]. Safe on worker threads.
 func face_look(p: Vector3, up: float, relief: float) -> Array:
 	return _face_color(p, up, relief)
+
+
+## How far the ground at height `h` lies below four spots round it, 0..1 (1 is `LOW_SPAN` metres). What one side adds is
+## capped, so the foot of a wall is no hollow.
+static func lowness(h: float, a: float, b: float, c: float, d: float) -> float:
+	var sum := minf(a - h, LOW_SIDE) + minf(b - h, LOW_SIDE) + minf(c - h, LOW_SIDE) + minf(d - h, LOW_SIDE)
+	return clampf(sum * 0.25 / LOW_SPAN, 0.0, 1.0)
 
 
 ## How far (metres) the ground round a face is measured for its relief (`color_at`): `surface.relief_reach` plus half
@@ -216,14 +293,15 @@ func hollow_at(x: float, z: float) -> float:
 ## lattice spacing) and `tiles` (its tile row, first column and the column past its last). The square
 ## out to `world.boundary.mesh_half` is cut into tiles of `tile`, and each row into runs of tiles built
 ## at `cell` (the crater square of `fine_half` and every tile touching a region's disc, so the regions'
-## massifs and ice edges are as fine as the crater) or at `coarse_cell` (the rest).
+## massifs and ice edges are as fine as the crater) or at `coarse_cell` (the rest). A run is `LONGEST_RUN` tiles at
+## most, so little of the ground is drawn beside the view.
 func mesh_pieces() -> Array[Dictionary]:
 	var outer: float = _boundary["mesh_half"]
 	var pieces: Array[Dictionary] = []
 	for tz in _tiles:
 		var start := 0
 		for tx in range(1, _tiles + 1):
-			if tx < _tiles and _is_fine(tx, tz) == _is_fine(start, tz):
+			if tx < _tiles and tx - start < LONGEST_RUN and _is_fine(tx, tz) == _is_fine(start, tz):
 				continue
 			var cell: float = _cell if _is_fine(start, tz) else float(_boundary["coarse_cell"])
 			pieces.append({"rect": Rect2(-outer + start * _tile, -outer + tz * _tile, (tx - start) * _tile, _tile),
@@ -232,33 +310,108 @@ func mesh_pieces() -> Array[Dictionary]:
 	return pieces
 
 
-## Builds the flat-shaded, vertex-coloured terrain mesh of `piece` (one of `mesh_pieces`). Vertices on
-## an edge it shares with a coarse piece (or on the mesh's edge) that fall between two `coarse_cell`
-## lattice points take the straight line between them, so a finer piece meets a coarser one without cracks.
-func build_mesh(piece: Dictionary) -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _piece_arrays(piece))
-	return mesh
+## Builds the whole ground and adds it to `parent`, drawn with `material`: a smooth mesh per piece (`mesh_pieces`), the
+## carved rock of its steep parts per tile, and coarse, slightly sunken copies of the ground in big blocks that only cast
+## its shadows (drawing the ground itself again for every shadow would cost more than the picture). Gets the meshes ready
+## first, or waits for them, if `prepare_ground` was not called long enough before.
+func add_ground(parent: Node3D, material: Material) -> void:
+	finish_ground()
+	if _made.is_empty():
+		_make_ground()
+	_stand(parent, material, _made)
+	_made = {}
 
 
-## Builds every piece's mesh as `build_mesh` does, the pieces' vertices worked out on the worker thread
-## pool and the meshes made on the calling thread.
-func build_meshes(pieces: Array[Dictionary]) -> Array[ArrayMesh]:
-	var results: Array[Array] = []
+## Starts getting the ground's meshes ready on the worker threads: read from disk or, the first time, worked out, which
+## takes seconds, and kept on disk under this ground's `id` (`BakeCache`). Whoever calls it keeps the ground at least
+## until `ground_ready` or `finish_ground`.
+func prepare_ground() -> void:
+	if _task < 0 and _made.is_empty():
+		_task = WorkerThreadPool.add_task(_make_ground, true, "ground of " + id)
+
+
+## Whether `add_ground` would not have to wait.
+func ground_ready() -> bool:
+	return not _made.is_empty() or (_task >= 0 and WorkerThreadPool.is_task_completed(_task))
+
+
+## Waits for what `prepare_ground` started.
+func finish_ground() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+func _make_ground() -> void:
+	var made_for := bake_key([], [])
+	var baked: Variant = BakeCache.fetch("ground-" + id, made_for)
+	if baked == null:
+		baked = _bake_ground()
+		BakeCache.store("ground-" + id, made_for, baked)
+	_made = baked
+
+
+# Adds what `_bake_ground` made to `parent`, drawn with `material`.
+func _stand(parent: Node3D, material: Material, baked: Dictionary) -> void:
+	feet = baked["feet"]
+	for arrays: Array in baked["ground"]:
+		_add_mesh(parent, arrays, material, GROUND_FORMAT).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for rock: Dictionary in baked["rock"]:
+		_add_mesh(parent, rock["arrays"], material, GROUND_FORMAT, rock["far"])
+	for arrays: Array in baked["shadow"]:
+		_add_mesh(parent, arrays, material).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
+## The key under which something worked out from this ground is kept (`BakeCache`): it changes with the ground's
+## settings and code, with the plain values `extra` and with the scripts at `code_paths`.
+func bake_key(extra: Array, code_paths: Array[String]) -> String:
+	return BakeCache.key(_bake_parts() + extra, BAKED_BY + code_paths)
+
+
+## Everything the ground's meshes depend on besides the code.
+func _bake_parts() -> Array:
+	return [_world, edge_rise]
+
+
+## The mesh arrays of the whole ground, as lists `ground`, `rock` and `shadow`, and its `feet`.
+func _bake_ground() -> Dictionary:
+	var pieces := mesh_pieces()
+	var made: Array[GroundPiece] = []
 	for piece in pieces:
-		results.append([])
-	var task := WorkerThreadPool.add_group_task(_fill_piece.bind(pieces, results), pieces.size(), -1, true)
-	WorkerThreadPool.wait_for_group_task_completion(task)
-	var meshes: Array[ArrayMesh] = []
-	for arrays in results:
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		meshes.append(mesh)
-	return meshes
+		made.append(GroundPiece.new())
+	BakeCache.for_each(pieces.size(), _fill_piece.bind(pieces, made))
+	var baked := {"ground": [], "rock": [], "shadow": []}
+	var at_feet := PackedVector3Array()
+	var blocks: Dictionary[Vector2i, GroundShadow] = {}
+	for one in made:
+		if not one.ground.is_empty():
+			baked["ground"].append(one.ground)
+		baked["rock"].append_array(one.rocks)
+		at_feet.append_array(one.feet)
+		for key in one.shadows:
+			if blocks.has(key):
+				blocks[key].append(one.shadows[key])
+			else:
+				blocks[key] = one.shadows[key]
+	for key in blocks:
+		baked["shadow"].append(blocks[key].arrays())
+	baked["feet"] = at_feet
+	return baked
 
 
-func _fill_piece(index: int, pieces: Array[Dictionary], results: Array[Array]) -> void:
-	results[index].append_array(_piece_arrays(pieces[index]))
+# Adds `arrays` as a mesh; `far` holds the plainer triangles for far away, by how far off they may look (metres).
+func _add_mesh(parent: Node3D, arrays: Array, material: Material, format := 0, far := {}) -> MeshInstance3D:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], far, format)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	parent.add_child(node)
+	return node
+
+
+func _fill_piece(index: int, pieces: Array[Dictionary], made: Array[GroundPiece]) -> void:
+	_build_piece(pieces[index], made[index])
 
 
 ## Cuts the square out to `mesh_half` into tiles and marks those built at `cell`: inside the crater
@@ -285,105 +438,223 @@ func _is_fine(tx: int, tz: int) -> bool:
 	return tx >= 0 and tz >= 0 and tx < _tiles and tz < _tiles and _fine_tiles[tz * _tiles + tx] == 1
 
 
-## Pins `piece`'s edge vertices that face a coarse piece or the mesh's edge to the straight line between
-## the `coarse_cell` lattice points either side of them.
-func _stitch(piece: Dictionary, heights: PackedFloat32Array, cells: Vector2i) -> PackedFloat32Array:
-	var k := roundi(float(_boundary["coarse_cell"]) / float(piece["cell"]))
-	if k <= 1:
-		return heights
-	var n := cells.x
-	var w := n + 1
-	var t: Vector3i = piece["tiles"]
-	var per := _tile / float(piece["cell"])
-	for j: int in [0, cells.y]:
-		var row := t.x - 1 if j == 0 else t.x + 1
-		for i in w:
-			if i % k != 0 and not _is_fine(t.y + floori(i / per), row):
-				var a := j * w + i - i % k
-				heights[j * w + i] = lerpf(heights[a], heights[a + k], float(i % k) / k)
-	for i: int in [0, n]:
-		if _is_fine(t.y - 1 if i == 0 else t.z, t.x):
-			continue
-		for j in cells.y + 1:
-			if j % k != 0:
-				var a := (j - j % k) * w + i
-				heights[j * w + i] = lerpf(heights[a], heights[a + k * w], float(j % k) / k)
-	return heights
+## How many of `piece`'s cells make one `coarse_cell` (1: every piece is as fine as its neighbours, so no edge needs
+## the coarser one's shape).
+func _coarseness(piece: Dictionary) -> int:
+	return roundi(float(_boundary["coarse_cell"]) / float(piece["cell"]))
 
 
-## Vertex, normal, colour and UV arrays of `piece`'s mesh. Each face is flat; its normal is bent by
-## `surface.normal_soften` toward the ground's slope over the cells round it, so neighbouring facets
-## differ less in shade, its colour comes from `_face_color` and its hollow depth goes in UV.x.
-func _piece_arrays(piece: Dictionary) -> Array:
+## Fills `made` with `piece`'s ground: a mesh with one vertex per lattice point, its normal and colour (`_face_color`)
+## those of the ground there and its hollow depth in UV.x; the carved rock of its steep triangles (`CliffCarver`), tile
+## by tile; and its share of the shadow blocks. CUSTOM3 carries how stony the ground is (`stoniness_at`), how open to the
+## sky, and how far it lies below the ground round it (1 is `LOW_SPAN`).
+func _build_piece(piece: Dictionary, made: GroundPiece) -> void:
 	var rect: Rect2 = piece["rect"]
 	var cell: float = piece["cell"]
 	var cells := Vector2i(roundi(rect.size.x / cell), roundi(rect.size.y / cell))
-	var n := cells.x
-	var w := n + 1
-	var heights := PackedFloat32Array()
-	heights.resize(w * (cells.y + 1))
-	for j in cells.y + 1:
-		for i in w:
-			heights[j * w + i] = height_at(rect.position.x + i * cell, rect.position.y + j * cell)
-	heights = _stitch(piece, heights, cells)
-	var count := n * cells.y * 6
+	var w := cells.x + 1
+	var rows := cells.y + 1
+	var reach := maxi(1, roundi(float(_surface["relief_reach"]) / cell))
+	var wide := w + 2 * reach
+	var ground := PackedFloat32Array()
+	ground.resize(wide * (rows + 2 * reach))
+	for j in rows + 2 * reach:
+		for i in wide:
+			ground[j * wide + i] = height_at(rect.position.x + (i - reach) * cell, rect.position.y + (j - reach) * cell)
+	var count := w * rows
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
+	# Each point's colour as standing rock; `colors` holds it lying flat where there is any rock.
+	var rocks := PackedColorArray()
+	var wets := PackedFloat32Array()
+	var stones := PackedFloat32Array()
+	var lows := PackedFloat32Array()
+	var rocky := PackedFloat32Array()
 	verts.resize(count)
 	normals.resize(count)
 	colors.resize(count)
-	uvs.resize(count)
-	var soften: float = _surface["normal_soften"]
-	var reach := maxi(1, roundi(float(_surface["relief_reach"]) / cell))
+	rocks.resize(count)
+	wets.resize(count)
+	stones.resize(count)
+	lows.resize(count)
+	rocky.resize(count)
+	var corner := reach * wide + reach
 	var v := 0
-	for j in cells.y:
-		for i in n:
-			var x := rect.position.x + i * cell
-			var z := rect.position.y + j * cell
-			var p00 := Vector3(x, heights[j * w + i], z)
-			var p10 := Vector3(x + cell, heights[j * w + i + 1], z)
-			var p01 := Vector3(x, heights[(j + 1) * w + i], z + cell)
-			var p11 := Vector3(x + cell, heights[(j + 1) * w + i + 1], z + cell)
-			var i0 := maxi(i - 1, 0)
-			var i1 := mini(i + 2, n)
-			var j0 := maxi(j - 1, 0)
-			var j1 := mini(j + 2, cells.y)
-			var dx := (heights[j * w + i1] + heights[(j + 1) * w + i1] - heights[j * w + i0] - heights[(j + 1) * w + i0]) * 0.5 / ((i1 - i0) * cell)
-			var dz := (heights[j1 * w + i] + heights[j1 * w + i + 1] - heights[j0 * w + i] - heights[j0 * w + i + 1]) * 0.5 / ((j1 - j0) * cell)
-			var slope := Vector3(-dx, 1.0, -dz).normalized()
-			var ri0 := maxi(i - reach, 0)
-			var ri1 := mini(i + 1 + reach, n)
-			var rj0 := maxi(j - reach, 0)
-			var rj1 := mini(j + 1 + reach, cells.y)
-			var around := (heights[rj0 * w + ri0] + heights[rj0 * w + ri1] + heights[rj1 * w + ri0] + heights[rj1 * w + ri1]) * 0.25
-			var relief := around - (p00.y + p10.y + p01.y + p11.y) * 0.25
-			var even := (i + j) % 2 == 0
-			for half in 2:
-				var a := p00 if even or half == 0 else p10
-				var b := p10 if half == 0 else p11
-				var c := (p11 if even else p01) if half == 0 else p01
-				var normal := (a - c).cross(a - b).normalized()
-				var look := _face_color((a + b + c) / 3.0, absf(normal.y), relief)
-				var shade := normal.lerp(slope, soften).normalized()
-				var color: Color = look[0]
-				var uv := Vector2(look[1], 0.0)
-				verts[v] = a
-				verts[v + 1] = b
-				verts[v + 2] = c
-				for corner in 3:
-					normals[v + corner] = shade
-					colors[v + corner] = color
-					uvs[v + corner] = uv
-				v += 3
+	for j in rows:
+		for i in w:
+			var b := (j + reach) * wide + i + reach
+			var p := Vector3(rect.position.x + i * cell, ground[b], rect.position.y + j * cell)
+			var normal := Vector3(ground[b - 1] - ground[b + 1], 2.0 * cell, ground[b - wide] - ground[b + wide]).normalized()
+			var around := (ground[b - corner] + ground[b - corner + 2 * reach] + ground[b + corner - 2 * reach] + ground[b + corner]) * 0.25
+			rocky[v] = CliffCarver.rockiness(normal.y)
+			var look := _face_color(p, normal.y if rocky[v] <= 0.0 else 1.0, around - p.y)
+			verts[v] = p
+			normals[v] = normal
+			colors[v] = look[0]
+			rocks[v] = colors[v] if rocky[v] <= 0.0 else _face_color(p, ROCK_UP, 0.0)[0]
+			wets[v] = look[1]
+			stones[v] = stoniness_at(Vector2(p.x, p.z))
+			lows[v] = lowness(p.y, ground[b - corner], ground[b - corner + 2 * reach], ground[b + corner - 2 * reach], ground[b + corner])
+			v += 1
+	var k := _coarseness(piece)
+	if k > 1:
+		_match_coarse(piece, k, verts, normals, colors, rocks, wets, stones, lows, rocky)
+	for at in range(0, count):
+		if rocky[at] > 0.0 or at % w == 0 or at % w == w - 1 or at < w or at >= count - w:
+			continue
+		# The wall stands on the side where the ground jumps up.
+		var climb := Vector2(verts[at + 1].y - verts[at - 1].y, verts[at + w].y - verts[at - w].y)
+		for beside: int in [at + 1, at - 1, at + w, at - w]:
+			if rocky[beside] > 0.5 and verts[beside].y - verts[at].y > FOOT_RISE:
+				made.feet.append(Vector3(verts[at].x, verts[at].z, (-climb).angle()))
+				break
+	var tiles: Vector3i = piece["tiles"]
+	@warning_ignore("integer_division")
+	var per := cells.x / (tiles.z - tiles.y)
+	var index := PackedInt32Array()
+	var steep: Array[PackedInt32Array] = []
+	for t in tiles.z - tiles.y:
+		steep.append(PackedInt32Array())
+	# Strips of a few columns, so the graphics card reuses most of the points it has just worked out.
+	for left in range(0, cells.x, STRIP):
+		for j in cells.y:
+			for i in range(left, mini(left + STRIP, cells.x)):
+				var a := j * w + i
+				var c := a + w
+				@warning_ignore("integer_division")
+				var rock := steep[i / per]
+				if (i + j) % 2 == 0:
+					_add_face(a, a + 1, c + 1, rocky, index, rock)
+					_add_face(a, c + 1, c, rocky, index, rock)
+				else:
+					_add_face(a, a + 1, c, rocky, index, rock)
+					_add_face(a + 1, c + 1, c, rocky, index, rock)
+	var uvs := PackedVector2Array()
+	var extras := PackedByteArray()
+	uvs.resize(count)
+	extras.resize(count * 4)
+	for n in count:
+		uvs[n] = Vector2(wets[n], 0.0)
+		extras[n * 4] = roundi(stones[n] * 255.0)
+		extras[n * 4 + 1] = 255
+		extras[n * 4 + 2] = roundi(lows[n] * 255.0)
+	# A piece that is all rock has no smooth ground.
+	if not index.is_empty():
+		made.ground = _mesh_arrays(verts, normals, colors, uvs, extras)
+		made.ground[Mesh.ARRAY_INDEX] = index
+	for t in steep.size():
+		if not steep[t].is_empty():
+			var tile := Rect2(rect.position.x + t * per * cell, rect.position.y, per * cell, rect.size.y)
+			var rock := CliffCarver.Carved.new()
+			_carver.carve(steep[t], verts, normals, colors, rocks, wets, rocky, height_at, tile, rock)
+			made.rocks.append(_rock_mesh(rock))
+		var block := Vector2i(floori(float(tiles.y + t) / SHADOW_TILES), floori(float(tiles.x) / SHADOW_TILES))
+		if not made.shadows.has(block):
+			made.shadows[block] = GroundShadow.new()
+		if steep[t].is_empty():
+			made.shadows[block].add(ground, wide, Vector2i(t * per + reach, reach), Vector2i(per, cells.y),
+				Vector3(rect.position.x + t * per * cell, 0.0, rect.position.y), cell)
+		else:
+			made.shadows[block].add_beside_rock(verts, rocky, w, t * per, Vector2i(per, cells.y))
+
+
+# What `_add_mesh` needs for `rock`: its `arrays`, and the triangles of its `far` shapes.
+func _rock_mesh(rock: CliffCarver.Carved) -> Dictionary:
+	var count := rock.verts.size()
+	var uvs := PackedVector2Array()
+	var extras := PackedByteArray()
+	uvs.resize(count)
+	extras.resize(count * 4)
+	for n in count:
+		uvs[n] = Vector2(rock.wets[n], 0.0)
+		extras[n * 4 + 1] = roundi(rock.opens[n] * 255.0)
+	var arrays := _mesh_arrays(rock.verts, rock.normals, rock.colors, uvs, extras)
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array(range(rock.ends[0]))
+	var far: Dictionary[float, PackedInt32Array] = {}
+	for k in CliffCarver.FAR.size():
+		far[CliffCarver.FAR[k].y * _carver.size()] = PackedInt32Array(range(rock.ends[k], rock.ends[k + 1]))
+	return {"arrays": arrays, "far": far}
+
+
+func _mesh_arrays(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array,
+		extras: PackedByteArray) -> Array:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_CUSTOM3] = extras
 	return arrays
+
+
+## Adds the triangle (`a`, `b`, `c`) to `steep` when any of its corners is rock, else to `index`.
+func _add_face(a: int, b: int, c: int, rocky: PackedFloat32Array, index: PackedInt32Array, steep: PackedInt32Array) -> void:
+	var to := index if rocky[a] + rocky[b] + rocky[c] <= 0.0 else steep
+	to.append(a)
+	to.append(b)
+	to.append(c)
+
+
+## Gives `piece`'s edge points that touch a coarser piece (or the mesh's edge) that piece's shape and look: at its own
+## lattice points, `k` cells apart, the slope and relief it measures there; between them, the straight line.
+func _match_coarse(piece: Dictionary, k: int, verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+		rocks: PackedColorArray, wets: PackedFloat32Array, stones: PackedFloat32Array, lows: PackedFloat32Array,
+		rocky: PackedFloat32Array) -> void:
+	var rect: Rect2 = piece["rect"]
+	var cell: float = piece["cell"]
+	var w := roundi(rect.size.x / cell) + 1
+	var rows := roundi(rect.size.y / cell) + 1
+	var tiles: Vector3i = piece["tiles"]
+	var per := roundi(_tile / cell)
+	var coarse := cell * k
+	var far := maxi(1, roundi(float(_surface["relief_reach"]) / coarse)) * coarse
+	var between := PackedInt32Array()
+	for j in rows:
+		for i in w:
+			if i > 0 and i < w - 1 and j > 0 and j < rows - 1:
+				continue
+			var gx := tiles.y * per + i
+			var gz := tiles.x * per + j
+			var left := floori((gx - 1.0) / per)
+			var right := floori(float(gx) / per)
+			var upper := floori((gz - 1.0) / per)
+			var lower := floori(float(gz) / per)
+			if _is_fine(left, upper) and _is_fine(right, upper) and _is_fine(left, lower) and _is_fine(right, lower):
+				continue
+			var v := j * w + i
+			if gx % k != 0:
+				between.append_array(PackedInt32Array([v, 1, gx % k]))
+			elif gz % k != 0:
+				between.append_array(PackedInt32Array([v, w, gz % k]))
+			else:
+				var p := verts[v]
+				var normal := Vector3(height_at(p.x - coarse, p.z) - height_at(p.x + coarse, p.z), 2.0 * coarse,
+					height_at(p.x, p.z - coarse) - height_at(p.x, p.z + coarse)).normalized()
+				var sides := Vector4(height_at(p.x - far, p.z - far), height_at(p.x + far, p.z - far), height_at(p.x - far, p.z + far),
+					height_at(p.x + far, p.z + far))
+				var around := (sides.x + sides.y + sides.z + sides.w) * 0.25
+				rocky[v] = CliffCarver.rockiness(normal.y)
+				var look := _face_color(p, normal.y if rocky[v] <= 0.0 else 1.0, around - p.y)
+				normals[v] = normal
+				colors[v] = look[0]
+				rocks[v] = colors[v] if rocky[v] <= 0.0 else _face_color(p, ROCK_UP, 0.0)[0]
+				wets[v] = look[1]
+				lows[v] = lowness(p.y, sides.x, sides.y, sides.z, sides.w)
+	for n in range(0, between.size(), 3):
+		var v := between[n]
+		var a := v - between[n + 1] * between[n + 2]
+		var b := a + between[n + 1] * k
+		var t := float(between[n + 2]) / k
+		verts[v] = verts[a].lerp(verts[b], t)
+		normals[v] = normals[a].lerp(normals[b], t).normalized()
+		colors[v] = colors[a].lerp(colors[b], t)
+		rocks[v] = rocks[a].lerp(rocks[b], t)
+		wets[v] = lerpf(wets[a], wets[b], t)
+		stones[v] = lerpf(stones[a], stones[b], t)
+		lows[v] = lerpf(lows[a], lows[b], t)
+		rocky[v] = lerpf(rocky[a], rocky[b], t)
 
 
 ## The rim crest in the direction of `p` (`r` its distance from the pod): x how far past
@@ -624,13 +895,32 @@ func _massif_height(ice: Dictionary, p: Vector2, cliff: Dictionary, m: Vector3) 
 	return float(cliff["height"]) * rise * (1.0 + float(ice["knob_height"]) * knobs)
 
 
+## The mesa's height at (x, z): a wall broken into buttresses and alcoves over a slope of its own rubble, and the ramp up
+## its south side.
 func _mesa_height(x: float, z: float) -> float:
-	var lx: float = x - _mesa["x"]
-	var lz: float = z - _mesa["z"]
+	var lx := x - float(_mesa["x"])
+	var lz := z - float(_mesa["z"])
 	var r: float = _mesa["radius"]
 	var top: float = _mesa["height"]
-	var m := top * (1.0 - smoothstep(r - 1.2, r + 1.3, Vector2(lx, lz).length()))
 	var hw: float = _mesa["ramp_half_width"]
+	var ragged: float = _mesa["ragged"]
+	var reach: float = _mesa["rubble_reach"]
+	var away := Vector2(lx, lz).length()
+	var m := 0.0
+	if away < r + ragged + reach:
+		# The outline depends on the direction alone, so the wall never folds over itself: 1 on a buttress's nose, 0 deep in
+		# an alcove, with smaller ribs between. It stands whole where the ramp meets it.
+		var way := atan2(lz, lx)
+		var nose := 1.0 - absf(sin(MESA_NOSES * 0.5 * way + 1.5 * sin(way + 0.6) + 0.6 * sin(3.0 * way + 2.2)))
+		nose *= 0.70 + 0.30 * sin(2.0 * way + 0.4)
+		var ribs := 0.2 * sin(9.0 * way + 2.0) + 0.1 * sin(17.0 * way)
+		var broken := smoothstep(hw, hw + RAMP_CLEAR, absf(lx)) if lz > 0.0 else 1.0
+		var wall := away - r - ragged * broken * (0.75 * nose - 0.35 + ribs)
+		m = top * (1.0 - smoothstep(-1.2, 1.3, wall))
+		if wall < reach:
+			# More rubble has come down in the alcoves.
+			var heap := float(_mesa["rubble"]) * (1.15 - 0.5 * nose)
+			m = maxf(m, heap * pow(clampf(1.0 - wall / reach, 0.0, 1.0), 1.4))
 	if lz > 0.0 and absf(lx) < hw + 0.6:
 		var slope := 1.0 - clampf((lz - r + 1.0) / float(_mesa["ramp_length"]), 0.0, 1.0)
 		m = maxf(m, top * slope * (1.0 - smoothstep(hw - 0.9, hw + 0.6, absf(lx))))
@@ -689,7 +979,7 @@ func _face_color(p: Vector3, up: float, relief: float) -> Array:
 
 
 ## The surface pass over the face colour `c`: lighter dust settled on flat ground and in hollows,
-## steep faces darkened, and a small per-face shade jitter so neighbouring facets differ a little.
+## steep faces darkened, and a small shade jitter from point to point.
 ## Alpha (1 - frost) is kept.
 func _finish_color(c: Color, p: Vector3, up: float, relief: float) -> Color:
 	var flat := smoothstep(float(_surface["flat_up"]), 1.0, up)
@@ -705,7 +995,7 @@ func _finish_color(c: Color, p: Vector3, up: float, relief: float) -> Color:
 
 ## The region's look over the crater colour `c`: dust and flow furrows on the aprons, its rock on the
 ## massifs and steep faces, and the ice band at each scarp, broken into segments where noise falls
-## under `band_gaps` (marked in alpha as 1 - frost).
+## under `band_gaps` (marked in alpha, see `ICE_SOFT`; the shader gives it its colour).
 func _region_color(region: Dictionary, flat: Vector2, c: Color, tint: float, coarse: float, up: float, on_cap: float) -> Color:
 	var ice: Dictionary = region["ice"]
 	var colors: Dictionary[String, Color] = region["colors"]
@@ -716,13 +1006,12 @@ func _region_color(region: Dictionary, flat: Vector2, c: Color, tint: float, coa
 	look = look.lightened(tint * 0.06 - 0.03)
 	var steep := 1.0 - smoothstep(0.55, 0.85, up)
 	var gap := _color_noise.get_noise_2d(flat.x * 0.07 + 17.0, flat.y * 0.07 - 5.0) * 0.5 + 0.5
-	var band := 1.0 if s >= 1.0 - float(ice["ice_band"]) * (0.5 + tint) and s <= _scarp_end(ice) and at.y > 1.0 \
-		and gap >= float(ice["band_gaps"]) else 0.0
+	var inside := minf(s - 1.0 + float(ice["ice_band"]) * (0.5 + tint), _scarp_end(ice) - s) * float(ice["apron_reach"])
+	inside = minf(inside, (gap - float(ice["band_gaps"])) * ICE_GAP_SPAN)
+	var band := clampf(0.5 + 0.5 * inside / ICE_SOFT, 0.0, 1.0) if at.y > 1.0 else 0.0
 	var massif := 1.0 - smoothstep(0.9, 1.1, at.y)
 	var rock: Color = colors["rock"].lerp(colors["rock_light"], clampf(coarse * 1.4 - 0.2 + tint * 0.3, 0.0, 1.0))
-	look = look.lerp(rock, maxf(massif, steep * (1.0 - band)))
-	var ice_color: Color = colors["ice"].lerp(colors["ice_blue"], clampf(steep + tint * 0.5, 0.0, 1.0))
-	look = look.lerp(ice_color, band)
+	look = look.lerp(rock, maxf(massif, steep if inside < 0.0 else 0.0))
 	return Color(c.lerp(look, on_cap), 1.0 - band * on_cap)
 
 

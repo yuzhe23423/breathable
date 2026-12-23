@@ -103,6 +103,8 @@ func test_each_landing_zone_stands_at_its_latitude_and_longitude_on_its_own_grou
 		assert_float(_ground(crater).height(want)).override_failure_message("%s ground not its own" % id) \
 			.is_equal_approx(terrain.height_at(0.0, 0.0) + frame.lift, 0.01)
 		assert_bool(terrain.edge_rise).is_false()
+		# What is worked out from its ground is kept on disk under its name.
+		assert_str(terrain.id).is_equal(id)
 	await _free(crater)
 
 
