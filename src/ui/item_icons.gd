@@ -1,8 +1,8 @@
 class_name ItemIcons
 extends Node
 ## Picture renders for the menus: every machine (its real `MachineModels` model), every material (a small
-## version of its `Deposit` model, or a code-built canister, plate, panel or block for the made items) and
-## every equipment piece, each drawn once in a 3/4 view by an offscreen SubViewport with its own World3D
+## version of its `Deposit` model, or its `ItemModel` model), every equipment piece (`ItemModel`) and the
+## suit figure, each drawn once in a 3/4 view by an offscreen SubViewport with its own World3D
 ## (transparent background, a key and a fill light) and kept as an ImageTexture. One render is made per
 ## frame from `setup` on, so the menus never wait on a render; until an id's render exists, `draw_icon`
 ## draws a diamond in its colour. Headless runs skip rendering and always draw the diamonds.
@@ -237,6 +237,8 @@ func _bounds(node: Node, parent: Transform3D, found: Array) -> void:
 func _build(id: String) -> Node3D:
 	if _types.has(id) and _types[id].has("units"):
 		return _deposit_chunk(id)
+	if ItemModel.builds(id):
+		return ItemModel.build(id, _colors.get(id, Color.WHITE))
 	var root := Node3D.new()
 	match id:
 		"suit_figure":
@@ -257,171 +259,6 @@ func _build(id: String) -> Node3D:
 			_part(root, _cyl(0.14, 0.16, 0.08), MachineModels.GREY, Vector3(0.0, 1.64, 0.0))
 			_part(root, helmet, suit, Vector3(0.0, 1.82, 0.0))
 			_part(root, _box(Vector3(0.3, 0.15, 0.1)), Color("c9a040"), Vector3(0.0, 1.84, 0.17))
-		"methalox":
-			_part(root, _cyl(0.34, 0.34, 1.0), Color("e8e4dc"), Vector3(0.0, 0.5, 0.0))
-			_part(root, _cyl(0.35, 0.35, 0.34), _colors[id], Vector3(0.0, 0.55, 0.0))
-			_part(root, _cyl(0.24, 0.3, 0.12), MachineModels.GREY, Vector3(0.0, 1.06, 0.0))
-			_part(root, _cyl(0.08, 0.08, 0.16), MachineModels.ORANGE, Vector3(0.0, 1.18, 0.0))
-			_part(root, _cyl(0.36, 0.36, 0.08), MachineModels.DARK, Vector3(0.0, 0.04, 0.0))
-		"iron_plate":
-			_part(root, _box(Vector3(1.2, 0.12, 0.8)), _colors[id], Vector3(0.0, 0.06, 0.0))
-			_part(root, _box(Vector3(1.2, 0.12, 0.8)), _colors[id].darkened(0.15), Vector3(0.05, 0.18, -0.04),
-				Vector3(0.0, 0.25, 0.0))
-			for x: float in [-0.45, 0.45]:
-				_part(root, _box(Vector3(0.08, 0.04, 0.08)), MachineModels.DARK, Vector3(x + 0.05, 0.26, -0.04))
-		"glass_panel":
-			var tilt := Vector3(deg_to_rad(-20.0), 0.0, 0.0)
-			var holder := Node3D.new()
-			holder.rotation = tilt
-			root.add_child(holder)
-			_part(holder, _box(Vector3(1.0, 0.7, 0.05)), _colors[id], Vector3(0.0, 0.42, 0.0), Vector3.ZERO, 0.55)
-			for at: Vector3 in [Vector3(0.0, 0.07, 0.0), Vector3(0.0, 0.77, 0.0)]:
-				_part(holder, _box(Vector3(1.1, 0.07, 0.08)), MachineModels.WHITE, at)
-			for x: float in [-0.53, 0.53]:
-				_part(holder, _box(Vector3(0.07, 0.77, 0.08)), MachineModels.WHITE, Vector3(x, 0.42, 0.0))
-		"sulfur_concrete":
-			_part(root, _box(Vector3(0.95, 0.5, 0.6)), _colors[id], Vector3(0.0, 0.25, 0.0))
-			for at: Vector3 in [Vector3(0.25, 0.5, 0.1), Vector3(-0.2, 0.36, 0.3), Vector3(0.48, 0.2, -0.1)]:
-				_part(root, _box(Vector3(0.12, 0.12, 0.12)), MachineModels.SULFUR, at, Vector3(0.4, 0.7, 0.2))
-		"co2":
-			_part(root, _cyl(0.3, 0.3, 0.9), _colors[id], Vector3(0.0, 0.45, 0.0))
-			_part(root, _cyl(0.31, 0.31, 0.14), MachineModels.CYAN, Vector3(0.0, 0.6, 0.0))
-			_part(root, _cyl(0.12, 0.28, 0.18), MachineModels.GREY, Vector3(0.0, 0.99, 0.0))
-			_part(root, _cyl(0.06, 0.06, 0.2), MachineModels.DARK, Vector3(0.0, 1.16, 0.0))
-		"biomass":
-			_part(root, _cyl(0.55, 0.6, 0.12), Color("6b4a2e"), Vector3(0.0, 0.06, 0.0))
-			for at: Vector3 in [Vector3(0.0, 0.3, 0.0), Vector3(0.32, 0.22, 0.12), Vector3(-0.28, 0.22, 0.16),
-					Vector3(0.05, 0.22, -0.3), Vector3(0.1, 0.5, 0.05)]:
-				_part(root, _ball(0.24), _colors[id].lightened(at.y * 0.4), at)
-		"brick":
-			for y: float in [0.15, 0.47]:
-				_part(root, _box(Vector3(1.0, 0.28, 0.5)), _colors[id], Vector3(0.0, y, 0.0), Vector3(0.0, y * 0.4, 0.0))
-				_part(root, _box(Vector3(0.96, 0.04, 0.46)), Color("d8c8b0"), Vector3(0.0, y + 0.15, 0.0), Vector3(0.0, y * 0.4, 0.0))
-		"al_sheet":
-			for k in 3:
-				_part(root, _box(Vector3(1.2, 0.05, 0.75)), _colors[id].darkened(k * 0.08), Vector3(0.03 * k, 0.04 + 0.07 * k, -0.02 * k),
-					Vector3(0.0, 0.12 * k, 0.0))
-		"wire":
-			_part(root, _cyl(0.42, 0.42, 0.08), MachineModels.DARK, Vector3(0.0, 0.04, 0.0))
-			_part(root, _cyl(0.34, 0.34, 0.5), _colors[id], Vector3(0.0, 0.33, 0.0))
-			_part(root, _cyl(0.42, 0.42, 0.08), MachineModels.DARK, Vector3(0.0, 0.62, 0.0))
-			_part(root, _cyl(0.04, 0.04, 0.6), _colors[id], Vector3(0.5, 0.3, 0.1), Vector3(0.0, 0.0, 1.2))
-		"polymer":
-			_part(root, _box(Vector3(0.9, 0.3, 0.6)), _colors[id], Vector3(0.0, 0.15, 0.0))
-			for at: Vector3 in [Vector3(0.2, 0.36, 0.1), Vector3(-0.2, 0.36, -0.1), Vector3(0.55, 0.08, 0.3)]:
-				_part(root, _ball(0.1), _colors[id].darkened(0.15), at)
-		"circuit":
-			_part(root, _box(Vector3(1.1, 0.06, 0.75)), _colors[id], Vector3(0.0, 0.03, 0.0))
-			_part(root, _box(Vector3(0.35, 0.1, 0.35)), MachineModels.DARK, Vector3(-0.15, 0.11, 0.0))
-			_part(root, _box(Vector3(0.18, 0.08, 0.14)), MachineModels.DARK, Vector3(0.3, 0.1, 0.2))
-			for z: float in [-0.25, 0.25]:
-				_part(root, _box(Vector3(0.9, 0.02, 0.04)), Color("e0b84a"), Vector3(0.05, 0.07, z))
-		"seal":
-			_part(root, _torus(0.3, 0.5), _colors[id], Vector3(0.0, 0.1, 0.0))
-			_part(root, _torus(0.22, 0.3), MachineModels.ORANGE, Vector3(0.0, 0.1, 0.0))
-		"motor":
-			_part(root, _cyl(0.35, 0.35, 0.8), _colors[id], Vector3(0.0, 0.38, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _cyl(0.37, 0.37, 0.12), MachineModels.ORANGE, Vector3(0.38, 0.38, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _cyl(0.06, 0.06, 0.4), MachineModels.GREY, Vector3(0.6, 0.38, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _box(Vector3(0.7, 0.08, 0.5)), MachineModels.DARK, Vector3(0.0, 0.04, 0.0))
-		"solar_cell":
-			var tilt := Vector3(deg_to_rad(-25.0), 0.0, 0.0)
-			_part(root, _box(Vector3(1.1, 0.05, 0.8)), _colors[id], Vector3(0.0, 0.3, 0.0), tilt)
-			for x: float in [-0.18, 0.18]:
-				_part(root, _box(Vector3(0.02, 0.06, 0.8)), MachineModels.WHITE, Vector3(x, 0.31, 0.0), tilt)
-			_part(root, _box(Vector3(0.1, 0.3, 0.1)), MachineModels.GREY, Vector3(0.0, 0.15, 0.0))
-		"ptank":
-			_part(root, _cyl(0.32, 0.32, 1.0), _colors[id], Vector3(0.0, 0.35, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _ball(0.32), _colors[id], Vector3(0.5, 0.35, 0.0))
-			_part(root, _ball(0.32), _colors[id], Vector3(-0.5, 0.35, 0.0))
-			for x: float in [-0.25, 0.25]:
-				_part(root, _cyl(0.34, 0.34, 0.08), MachineModels.ORANGE, Vector3(x, 0.35, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _cyl(0.07, 0.07, 0.2), MachineModels.GREY, Vector3(0.0, 0.72, 0.0))
-		"reactor":
-			_part(root, _cyl(0.45, 0.45, 0.9), MachineModels.DARK, Vector3(0.0, 0.45, 0.0))
-			_part(root, _cyl(0.47, 0.47, 0.1), MachineModels.ORANGE, Vector3(0.0, 0.8, 0.0))
-			for k in 4:
-				var a := k * TAU / 4.0
-				_part(root, _cyl(0.07, 0.07, 0.4), _colors[id], Vector3(cos(a) * 0.2, 1.0, sin(a) * 0.2))
-		"nozzle":
-			_part(root, _cyl(0.16, 0.48, 0.75), _colors[id], Vector3(0.0, 0.38, 0.0))
-			_part(root, _cyl(0.2, 0.2, 0.25), MachineModels.ORANGE, Vector3(0.0, 0.88, 0.0))
-			_part(root, _cyl(0.49, 0.49, 0.05), MachineModels.DARK, Vector3(0.0, 0.02, 0.0))
-		"basalt_fibre":
-			_part(root, _cyl(0.46, 0.46, 0.08), MachineModels.GREY, Vector3(0.0, 0.04, 0.0))
-			_part(root, _cyl(0.38, 0.38, 0.5), _colors[id], Vector3(0.0, 0.33, 0.0))
-			for y: float in [0.18, 0.33, 0.48]:
-				_part(root, _cyl(0.39, 0.39, 0.03), _colors[id].lightened(0.35), Vector3(0.0, y, 0.0))
-			_part(root, _cyl(0.46, 0.46, 0.08), MachineModels.GREY, Vector3(0.0, 0.62, 0.0))
-			_part(root, _cyl(0.03, 0.03, 0.7), _colors[id].lightened(0.35), Vector3(0.55, 0.3, 0.1), Vector3(0.0, 0.0, 1.2))
-		"clay_soil":
-			_part(root, _box(Vector3(1.1, 0.3, 0.75)), MachineModels.GREY, Vector3(0.0, 0.15, 0.0))
-			_part(root, _box(Vector3(1.0, 0.08, 0.65)), _colors[id], Vector3(0.0, 0.32, 0.0))
-			for at: Vector3 in [Vector3(-0.25, 0.38, -0.1), Vector3(0.1, 0.4, 0.12), Vector3(0.32, 0.37, -0.15)]:
-				_part(root, _ball(0.16), _colors[id].darkened(0.12), at)
-		"fertiliser":
-			_part(root, _box(Vector3(0.8, 0.9, 0.45)), _colors[id], Vector3(0.0, 0.45, 0.0), Vector3(0.0, 0.2, 0.0))
-			_part(root, _box(Vector3(0.82, 0.24, 0.47)), Color("5ea84a"), Vector3(0.0, 0.48, 0.0), Vector3(0.0, 0.2, 0.0))
-			_part(root, _box(Vector3(0.6, 0.1, 0.3)), _colors[id].darkened(0.15), Vector3(0.0, 0.95, 0.0), Vector3(0.0, 0.2, 0.0))
-		"heavy_tank":
-			_part(root, _cyl(0.4, 0.4, 1.2), _colors[id], Vector3(0.0, 0.42, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _ball(0.4), _colors[id], Vector3(0.6, 0.42, 0.0))
-			_part(root, _ball(0.4), _colors[id], Vector3(-0.6, 0.42, 0.0))
-			for x: float in [-0.36, -0.12, 0.12, 0.36]:
-				_part(root, _cyl(0.42, 0.42, 0.1), _colors["basalt_fibre"], Vector3(x, 0.42, 0.0), Vector3(0.0, 0.0, PI / 2.0))
-			_part(root, _cyl(0.09, 0.09, 0.24), MachineModels.ORANGE, Vector3(0.0, 0.9, 0.0))
-		"atmo_core":
-			_part(root, _cyl(0.5, 0.5, 0.12), MachineModels.DARK, Vector3(0.0, 0.06, 0.0))
-			_part(root, _cyl(0.5, 0.5, 0.12), MachineModels.DARK, Vector3(0.0, 1.06, 0.0))
-			for k in 4:
-				var a := k * TAU / 4.0 + PI / 4.0
-				_part(root, _cyl(0.05, 0.05, 1.0), MachineModels.ORANGE, Vector3(cos(a) * 0.42, 0.56, sin(a) * 0.42))
-			_part(root, _cyl(0.24, 0.24, 0.85), _colors[id], Vector3(0.0, 0.56, 0.0), Vector3.ZERO, 1.0)
-			_part(root, _torus(0.26, 0.36), MachineModels.SULFUR, Vector3(0.0, 0.56, 0.0))
-		"boots":
-			for x: float in [-0.25, 0.25]:
-				_part(root, _box(Vector3(0.3, 0.18, 0.62)), MachineModels.DARK, Vector3(x, 0.09, 0.08))
-				_part(root, _box(Vector3(0.3, 0.55, 0.32)), MachineModels.WHITE, Vector3(x, 0.45, -0.07))
-				_part(root, _box(Vector3(0.32, 0.08, 0.34)), MachineModels.ORANGE, Vector3(x, 0.5, -0.07))
-		"tank":
-			_part(root, _cyl(0.3, 0.3, 1.1), MachineModels.WHITE, Vector3(0.0, 0.55, 0.0))
-			_part(root, _cyl(0.31, 0.31, 0.2), MachineModels.CYAN, Vector3(0.0, 0.7, 0.0))
-			_part(root, _cyl(0.1, 0.1, 0.16), MachineModels.GREY, Vector3(0.0, 1.18, 0.0))
-		"jetpack":
-			_part(root, _box(Vector3(0.9, 0.9, 0.16)), MachineModels.ORANGE, Vector3(0.0, 0.6, -0.2))
-			for x: float in [-0.24, 0.24]:
-				_part(root, _cyl(0.17, 0.17, 0.9), MachineModels.WHITE, Vector3(x, 0.6, 0.02))
-				_part(root, _cyl(0.1, 0.16, 0.16), MachineModels.DARK, Vector3(x, 0.08, 0.02))
-		"nutrient_pack":
-			_part(root, _box(Vector3(0.75, 0.95, 0.22)), _colors[id], Vector3(0.0, 0.5, 0.0))
-			_part(root, _box(Vector3(0.6, 0.85, 0.3)), _colors[id].darkened(0.1), Vector3(0.0, 0.48, 0.0))
-			_part(root, _box(Vector3(0.77, 0.08, 0.24)), _colors[id].lightened(0.3), Vector3(0.0, 0.97, 0.0))
-			_part(root, _box(Vector3(0.62, 0.22, 0.32)), MachineModels.ORANGE, Vector3(0.0, 0.42, 0.0))
-			_part(root, _cyl(0.07, 0.07, 0.18), MachineModels.WHITE, Vector3(0.22, 1.08, 0.0))
-		"paste":
-			_part(root, _box(Vector3(1.0, 0.16, 0.7)), MachineModels.WHITE, Vector3(0.0, 0.08, 0.0))
-			_part(root, _box(Vector3(0.9, 0.06, 0.6)), _colors[id], Vector3(0.0, 0.17, 0.0))
-			for at: Vector3 in [Vector3(-0.25, 0.24, -0.1), Vector3(0.05, 0.24, 0.12), Vector3(0.3, 0.24, -0.08)]:
-				_part(root, _ball(0.12), _colors[id].lightened(0.15), at)
-			_part(root, _cyl(0.12, 0.12, 0.7), MachineModels.SHADE, Vector3(0.0, 0.5, -0.2), Vector3(0.0, 0.0, 1.3))
-			_part(root, _cyl(0.05, 0.08, 0.12), MachineModels.ORANGE, Vector3(0.42, 0.6, -0.2), Vector3(0.0, 0.0, 1.3))
-		"fabricator_kit":
-			_part(root, _box(Vector3(1.1, 0.7, 0.8)), MachineModels.WHITE, Vector3(0.0, 0.35, 0.0))
-			for x: float in [-0.35, 0.35]:
-				_part(root, _box(Vector3(0.12, 0.72, 0.82)), MachineModels.ORANGE, Vector3(x, 0.35, 0.0))
-			_part(root, _box(Vector3(0.4, 0.06, 0.3)), MachineModels.DARK, Vector3(0.0, 0.72, 0.0))
-			_part(root, _box(Vector3(0.3, 0.3, 0.04)), MachineModels.CYAN, Vector3(0.0, 0.4, 0.41))
-		"o2_canister":
-			_part(root, _cyl(0.22, 0.22, 0.9), MachineModels.WHITE, Vector3(0.0, 0.45, 0.0))
-			_part(root, _cyl(0.23, 0.23, 0.14), MachineModels.CYAN, Vector3(0.0, 0.62, 0.0))
-			_part(root, _cyl(0.23, 0.23, 0.08), MachineModels.ORANGE, Vector3(0.0, 0.2, 0.0))
-			_part(root, _cyl(0.08, 0.1, 0.18), MachineModels.GREY, Vector3(0.0, 0.99, 0.0))
-		"rack":
-			for x: float in [-0.4, 0.4]:
-				_part(root, _box(Vector3(0.08, 1.1, 0.08)), MachineModels.DARK, Vector3(x, 0.55, 0.0))
-			for y: float in [0.2, 0.6, 1.0]:
-				_part(root, _box(Vector3(0.9, 0.07, 0.4)), MachineModels.GREY, Vector3(0.0, y, 0.0))
-			_part(root, _box(Vector3(0.35, 0.3, 0.3)), MachineModels.ORANGE, Vector3(-0.15, 0.4, 0.0))
 		_:
 			root.free()
 			return MachineModels.build(id)
@@ -441,15 +278,10 @@ func _deposit_chunk(id: String) -> Node3D:
 	return body
 
 
-func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, tilt: Vector3 = Vector3.ZERO,
-		alpha: float = 1.0) -> void:
+func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, tilt: Vector3 = Vector3.ZERO) -> void:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(color, alpha)
+	mat.albedo_color = color
 	mat.roughness = 0.7
-	if alpha < 1.0:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.metallic_specular = 0.9
-		mat.roughness = 0.15
 	var node := MeshInstance3D.new()
 	node.mesh = FlatMesh.flatten(mesh)
 	node.material_override = mat
@@ -461,24 +293,6 @@ func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, tilt: Vector3 
 func _box(size: Vector3) -> BoxMesh:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	return mesh
-
-
-func _ball(radius: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 7
-	mesh.rings = 3
-	return mesh
-
-
-func _torus(inner: float, outer: float) -> TorusMesh:
-	var mesh := TorusMesh.new()
-	mesh.inner_radius = inner
-	mesh.outer_radius = outer
-	mesh.rings = 10
-	mesh.ring_segments = 4
 	return mesh
 
 
