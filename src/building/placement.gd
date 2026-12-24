@@ -105,14 +105,30 @@ func _on_machine_added(entry: Dictionary) -> void:
 	add_machine_node(entry)
 
 
-## Builds the node of placed machine `entry` under this placement, standing on the ground at its centre.
+## Builds the node of placed machine `entry` under this placement, standing on the ground, or on the floor of a base and in the
+## light of its lamps.
 func add_machine_node(entry: Dictionary) -> void:
 	var machine := Machine.new()
 	add_child(machine)
-	machine.setup(entry, _terrain.height_at(entry["x"], entry["z"]), growth, start_age)
+	var at := Vector2(entry["x"], entry["z"])
+	var footing := _footing(entry["id"], at)
+	machine.setup(entry, footing.x, growth, start_age, footing.y)
+	if _floor_at(at) > -INF:
+		RoomLamp.reach(machine)
 	frame.wrap(machine)
 	if frame.on_planet:
 		machine.stand_effects(frame.basis_at(SiteFrame.local_position(machine)))
+
+
+## Height of the base floor at `at`, or -INF.
+func _floor_at(at: Vector2) -> float:
+	return base.floor_top(at) if base != null else -INF
+
+
+## How machine `id` stands with its middle at `at`: flat on the floor of a base, else as `BakedMachines.footing` says.
+func _footing(id: String, at: Vector2) -> Vector2:
+	var floor_y := _floor_at(at)
+	return Vector2(floor_y, 0.0) if floor_y > -INF else BakedMachines.footing(id, at, _terrain)
 
 
 ## Marks the free resource node under a node-only machine's `entry` as occupied (none when the
@@ -225,8 +241,9 @@ func _show_ghost(id: String) -> void:
 		_shown_id = id
 	_ghost_material.albedo_color = GHOST_VALID if _reason == "" else GHOST_INVALID
 	if _piece.is_empty():
-		frame.place(_ghost, Transform3D(Basis(Vector3.UP, turns * PI * 0.5),
-			Vector3(_spot.x, _terrain.height_at(_spot.x, _spot.y), _spot.y)))
+		var footing := _footing(id, _spot)
+		BakedMachines.show_under(_ghost_models[id], footing.y, false)
+		frame.place(_ghost, Transform3D(Basis(Vector3.UP, turns * PI * 0.5), Vector3(_spot.x, footing.x, _spot.y)))
 	else:
 		frame.place_rigid(_ghost, Transform3D(Basis(Vector3.UP, BasePieces.yaw_of(_piece)),
 			Vector3(_piece["x"], _piece["y"], _piece["z"])), base.anchor_for(_piece))
@@ -282,11 +299,12 @@ func _check(id: String, distance: float) -> String:
 		return _cfg["inside_rim_reason"]
 	var low := INF
 	var high := -INF
+	var level := _machines.level_of(id)
 	for i in SAMPLES:
 		for j in SAMPLES:
-			var x := _spot.x - half + _machines.size_of(id) * i / (SAMPLES - 1)
-			var z := _spot.y - half + _machines.size_of(id) * j / (SAMPLES - 1)
-			var h := _terrain.height_at(x, z)
+			var x := _spot.x + level * (float(i) / (SAMPLES - 1) - 0.5)
+			var z := _spot.y + level * (float(j) / (SAMPLES - 1) - 0.5)
+			var h := maxf(_terrain.height_at(x, z), _floor_at(Vector2(x, z)))
 			low = minf(low, h)
 			high = maxf(high, h)
 	var spread := float(travel["pad_max_spread"]) if id == travel["pad_recipe"] else float(_cfg["max_slope_spread"])
@@ -388,8 +406,8 @@ func _update_deconstruct(delta: float) -> void:
 	_hud.deconstruct_progress = _hold / float(_dc["hold_seconds"]) if _hold > 0.0 else -1.0
 
 
-## The built machine whose footprint box (`aim_height` tall) the camera ray meets first within the `deconstruct`
-## reach, or an empty dictionary.
+## The built machine whose box (`aim_height` tall, as wide as the level ground it asks for) the camera ray meets first within
+## the `deconstruct` reach, or an empty dictionary.
 func aimed_machine() -> Dictionary:
 	var ray := _local_ray()
 	var origin: Vector3 = ray[0]
@@ -397,8 +415,8 @@ func aimed_machine() -> Dictionary:
 	var best := float(_dc["reach"])
 	var found := {}
 	for entry: Dictionary in _machines.list:
-		var size := _machines.size_of(entry["id"])
-		var ground := _terrain.height_at(entry["x"], entry["z"])
+		var size := _machines.level_of(entry["id"])
+		var ground := float(entry.get("y", _terrain.height_at(entry["x"], entry["z"])))
 		var height := MachineModels.PAD_TOP if entry["id"] == travel["pad_recipe"] else float(_dc["aim_height"])
 		var box := AABB(Vector3(float(entry["x"]) - size * 0.5, ground - PAD_HEIGHT, float(entry["z"]) - size * 0.5),
 			Vector3(size, height + PAD_HEIGHT, size))
@@ -452,7 +470,7 @@ func deconstruct(entry: Dictionary) -> void:
 		if rest > 0:
 			left[material] = int(left.get(material, 0)) + rest
 	if not left.is_empty():
-		var ground := float(entry["y"]) if piece else _terrain.height_at(entry["x"], entry["z"])
+		var ground := float(entry["y"]) if piece else maxf(_terrain.height_at(entry["x"], entry["z"]), _floor_at(Vector2(entry["x"], entry["z"])))
 		_player.stack_dropped.emit(Vector3(entry["x"], ground, entry["z"]), left)
 	_player.refresh_available()
 	if _boosts(id) and not piece:

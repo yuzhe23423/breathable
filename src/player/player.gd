@@ -664,8 +664,10 @@ func set_input_locked(locked: bool) -> void:
 ## A new unit: back in the airlock cradle facing the door with full needs and input unlocked.
 func wake(at: Vector2 = Vector2.INF) -> void:
 	position = _pod.spawn_position() if not at.is_finite() and _pod != null else Vector3(at.x, _terrain.height_at(at.x, at.y), at.y)
-	if at.is_finite() and base != null:
-		position.y = maxf(position.y, base.floor_top(at))
+	if at.is_finite():
+		position.y = maxf(position.y, _shelter_floor(at))
+		if base != null:
+			position.y = maxf(position.y, base.floor_top(at))
 	if planet != null:
 		var world := position if not at.is_finite() and _pod != null else site_frame.to_world(position)
 		planet.place(self, world, site_frame.basis_at(site_frame.to_local(world)) * Vector3.BACK)
@@ -920,22 +922,34 @@ func _move_horizontal(step: Vector2) -> void:
 	_velocity_xz = Vector2.ZERO
 
 
-## Keeps the body out of every shelter's dome wall; the doorway on the +z side is open.
+## Keeps the body out of every shelter's wall, off what stands on its deck and out from under a deck too high to step on.
 func _resolve_shelters(to: Vector2, from: Vector2, radius: float) -> Vector2:
-	var wall := MachineModels.SHELTER_RADIUS
 	for entry: Dictionary in machines.list:
 		if entry["id"] != _shelter_id:
 			continue
 		var centre := Vector2(entry["x"], entry["z"])
-		var p := to - centre
-		if absf(p.length() - wall) >= radius or p.length() < 0.0001:
-			continue
-		var local := p.rotated(int(entry.get("turns", 0)) * PI * 0.5)
-		if local.y > 0.0 and absf(local.x) < MachineModels.SHELTER_DOOR_HALF_WIDTH - radius:
-			continue
-		var target := wall - radius if (from - centre).length() < wall else wall + radius
-		to = centre + p.normalized() * target
+		var turn := int(entry.get("turns", 0)) * PI * 0.5
+		to = centre + Shelter.resolve((to - centre).rotated(turn), (from - centre).rotated(turn), radius,
+			position.y - _shelter_foot(entry), float(_move["step_height"])).rotated(-turn)
 	return to
+
+
+## Height of the deck or steps of a shelter at `at` (x, z), or -INF where there is none or it lies higher than `most`.
+func _shelter_floor(at: Vector2, most := INF) -> float:
+	var top := -INF
+	for entry: Dictionary in machines.list:
+		if entry["id"] != _shelter_id:
+			continue
+		var local := (at - Vector2(entry["x"], entry["z"])).rotated(int(entry.get("turns", 0)) * PI * 0.5)
+		var floor_y := _shelter_foot(entry) + Shelter.floor_at(local)
+		if floor_y <= most:
+			top = maxf(top, floor_y)
+	return top
+
+
+## Height at which shelter `entry` stands.
+func _shelter_foot(entry: Dictionary) -> float:
+	return float(entry.get("y", _terrain.height_at(entry["x"], entry["z"])))
 
 
 func _push_out_of_bodies(to: Vector2, from: Vector2) -> Vector2:
@@ -978,7 +992,8 @@ func _can_step(from: Vector2, to: Vector2) -> bool:
 
 
 func _move_vertical(delta: float) -> void:
-	var ground := _terrain.height_at(position.x, position.z)
+	var ground := maxf(_terrain.height_at(position.x, position.z),
+		_shelter_floor(Vector2(position.x, position.z), position.y + float(_move["step_height"])))
 	if base != null:
 		ground = maxf(ground, base.ground_at(Vector2(position.x, position.z), position.y, float(_move["step_height"])))
 	var hopper := Hopper.find(machines.list, _travel)

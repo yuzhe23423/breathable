@@ -148,7 +148,7 @@ func _show(entry: Dictionary) -> void:
 	label.text = _cfg["label_format"] % mult_text(mult_of(entry))
 	var height := float(_cfg["label_heights"].get(entry["id"], 2.0))
 	add_child(label)
-	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + height, entry["z"])))
+	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], float(entry.get("y", _terrain.height_at(entry["x"], entry["z"]))) + height, entry["z"])))
 	_labels.append({"entry": entry, "label": label})
 
 

@@ -3,7 +3,8 @@ extends RefCounted
 ## The placed machines as plain data: a list of {id, x, z} dictionaries on the ground plane.
 ## Machine nodes are built from these entries, and the overlap and field checks read them.
 ## Footprints are square, in grid cells, so a machine's facing (`turns`, quarter turns about +y, set
-## when it is placed) never changes what it overlaps.
+## when it is placed) never changes what it overlaps. A recipe may ask for less level ground than it keeps free
+## (`level`, in cells): a machine on legs reaches out over ground that falls away.
 ## An entry may also carry `running` (false while the machine is idle); `PowerGrid` writes it for
 ## Sabatier plants and `Terraform` adds no rate for an entry whose `running` is false.
 ##
@@ -19,18 +20,25 @@ signal machine_removed(entry: Dictionary)
 var list: Array[Dictionary] = []
 
 var _sizes: Dictionary[String, float] = {}
+var _levels: Dictionary[String, float] = {}
 
 
-## Takes the `recipes.list` entries (for `footprint`, in cells) and the grid size in metres.
+## Takes the `recipes.list` entries (for `footprint` and `level`, in cells) and the grid size in metres.
 func _init(recipe_list: Array, grid: float) -> void:
 	for entry: Dictionary in recipe_list:
 		var id: String = entry["id"]
 		_sizes[id] = float(entry["footprint"]) * grid
+		_levels[id] = float(entry.get("level", entry["footprint"])) * grid
 
 
 ## Side length in metres of the square footprint of machine `id`.
 func size_of(id: String) -> float:
 	return _sizes[id]
+
+
+## Side length in metres of the square in the middle of machine `id`'s footprint that must be level enough to build on.
+func level_of(id: String) -> float:
+	return _levels[id]
 
 
 ## Appends a machine at ground position (x, z), turned `turns` quarter turns, and returns its entry.

@@ -9,8 +9,9 @@ extends RefCounted
 
 ## Keys of a `lamp` tuning block: its colour, its strength, and in metres how far it reaches and its height over the floor.
 const KEYS: Array[String] = ["color", "energy", "range", "height"]
-## The render layer of what stands indoors.
-const INDOORS := 2
+## The render layer of what stands indoors, and that of the room round it: floor, walls and roof.
+const INDOORS := 1 << 2
+const ROOM := 1 << 3
 ## A lamp lights a share of a room at most this many cells long and wide.
 const SPAN := 3
 ## How fast the light fades on its way: less than a bare bulb's, as from panels all over the ceiling.
@@ -46,7 +47,12 @@ static func shares(cells: Array[Vector2i]) -> Array[Array]:
 		+ shares(cells.filter(func(cell: Vector2i) -> bool: return cell[along] >= middle))
 
 
-## Lets the lamps without shadows light every part of `model`.
-static func reach(model: Node3D) -> void:
+## Lets the lamps without shadows light every part of `model`, which stands in a room or, with `is_room`, is a piece of one. The
+## lights `model` carries stay within the walls as well: one that leaves machines out sits inside its own and falls on the
+## room alone, any other on all that is in it.
+static func reach(model: Node3D, is_room := false) -> void:
 	for part: VisualInstance3D in model.find_children("*", "VisualInstance3D", true, false):
-		part.layers |= INDOORS
+		var light := part as Light3D
+		if light != null:
+			light.light_cull_mask = INDOORS if light.light_cull_mask & BakedMachines.LAYER else ROOM
+		part.layers |= (INDOORS | ROOM) if is_room else INDOORS

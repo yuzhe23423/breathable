@@ -856,7 +856,7 @@
   },
   "shelter": {
     "recipe": "shelter",
-    "radius": 2.6
+    "radius": 2.8
   },
   "hud": {
     "visor_padding": 10.0,
@@ -874,7 +874,7 @@
       "fan_speed": 7.0, "blink_period": 1.6, "blink_on": 0.35, "light_color": "#7dff8a", "light_energy": 3.0,
       "steam": { "amount": 6, "lifetime": 2.2, "speed": [0.4, 0.8], "size": [0.7, 1.6], "spread": 14.0, "color": "#f2eee8", "alpha": 0.5 }
     },
-    "shelter": { "lamp_color": "#ffb874", "lamp_energy": 2.6, "lamp_range": 5.5, "lamp_height": 2.2 },
+    "shelter": { "lamp_color": "#ffdcb8", "lamp_energy": 2.4, "lamp_range": 6.5, "lamp_height": 2.2, "lamp_shadow_blur": 3.0 },
     "foot_dust": { "amount": 12, "lifetime": 0.8, "min_speed": 1.0, "speed": [0.3, 0.9], "size": [0.6, 1.4], "spread": 70.0, "color": "#b9825a", "alpha": 0.55, "sprint_scale": 1.5 },
     "mining": { "chip_size": [0.04, 0.11], "shade": 0.35, "dust_amount": 8, "dust_lifetime": 0.9, "dust_speed": [0.3, 1.0], "dust_size": [0.8, 1.8], "dust_spread": 80.0, "dust_alpha": 0.5 },
     "jetpack": { "amount": 20, "lifetime": 0.25, "speed": [3.0, 5.0], "size": [0.3, 0.7], "spread": 8.0, "colors": ["#ffc860", "#ff7a1e", "#ff3c0a00"], "light_color": "#ff9440", "light_energy": 2.5, "light_range": 6.0, "nozzles": [[-0.22, 1.0, 0.2], [0.22, 1.0, 0.2]] }
@@ -900,7 +900,7 @@
     "off_node_reason": "only on a free resource node",
     "outside_site_reason": "too far from the landing site — build closer",
     "inside_rim_reason": "inside the crater — build it outside the rim",
-    "outdoor_only": ["atmo_factory"],
+    "outdoor_only": ["atmo_factory", "shelter"],
     "outdoor_reason": "outdoors only — too big for the base"
   },
   "deposits": {
@@ -1023,7 +1023,7 @@
       { "id": "launch_pad", "footprint": 3, "label": "Launch pad", "unlock_percent": 70, "cost_growth": 1.0, "cost": { "sulfur_concrete": 4, "iron_plate": 4 } },
       { "id": "hopper", "footprint": 2, "label": "Methalox hopper", "unlock_percent": 70, "cost_growth": 1.0, "cost": { "nozzle": 2, "ptank": 4, "al_sheet": 6, "circuit": 2, "seal": 1 } },
       { "id": "co2x", "footprint": 1, "label": "CO₂ extractor", "unlock_percent": 10, "cost": { "iron_plate": 3, "glass_panel": 1 } },
-      { "id": "shelter", "footprint": 3, "label": "Outpost shelter", "unlock_percent": 30, "outside_rim": true, "cost": { "sulfur_concrete": 2, "iron": 12, "rock": 4 } },
+      { "id": "shelter", "footprint": 4.5, "level": 3, "label": "Outpost shelter", "unlock_percent": 30, "outside_rim": true, "cost": { "sulfur_concrete": 2, "iron": 12, "rock": 4 } },
       { "id": "crate", "footprint": 1, "label": "Storage crate", "unlock_percent": 5, "cost": { "iron": 4, "rock": 4 } },
       { "id": "foundation", "footprint": 1.5, "label": "Foundation", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "brick": 2 } },
       { "id": "wall", "footprint": 1.5, "label": "Wall", "unlock_percent": 0, "cost_growth": 1.0, "cost": { "sulfur_concrete": 2 } },

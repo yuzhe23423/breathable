@@ -26,7 +26,7 @@ const ALGAE := Color("2f8a3a")
 const SOIL := Color("4a3426")
 const STICK := Color("7a5230")
 ## Local position of the oxygen generator's vent stack top, where vapour rises.
-const O2GEN_VENT := Vector3(0.3, 3.55, 0.0)
+const O2GEN_VENT := Vector3(0.0, 3.55, 0.0)
 ## Local position of the tip of the seeder's spout, where green bits spray out.
 const SEEDER_SPOUT := Vector3(0.38, 0.92, 0.0)
 ## Meta key on the nursery's sapling pivots (one Node3D per sapling at its base, in growth order).
@@ -98,6 +98,8 @@ static var _parts: Dictionary = {}
 static func build(id: String, override: Material = null) -> Node3D:
 	if id == HOPPER:
 		return _overridden(HopperModel.build(), override)
+	if BakedMachines.has(id):
+		return _overridden(BakedMachines.build(id), override)
 	if not _parts.has(id):
 		_parts[id] = _merged(_make_parts(id))
 	var root := Node3D.new()
@@ -129,13 +131,20 @@ static func build(id: String, override: Material = null) -> Node3D:
 	return root
 
 
-# `model` with every mesh drawn in `override` and casting no shadow (the ghost), or as built when `override` is null.
+# `model` with every mesh drawn in `override` and casting no shadow (the ghost), or as built when `override` is null. A mesh
+# that is only there for its shadow stays out of sight.
 static func _overridden(model: Node3D, override: Material) -> Node3D:
 	if override == null:
 		return model
 	for node: Node in model.find_children("*", "MeshInstance3D", true, false):
-		(node as MeshInstance3D).material_override = override
-		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mesh := node as MeshInstance3D
+		if mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			mesh.visible = false
+			continue
+		mesh.material_override = override
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for lamp: Node in model.find_children("*", "Light3D", true, false):
+		(lamp as Light3D).visible = false
 	return model
 
 

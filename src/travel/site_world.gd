@@ -295,7 +295,8 @@ func show_machine(entry: Dictionary) -> void:
 		return
 	var machine := Machine.new()
 	add_child(machine)
-	machine.setup(entry, terrain.height_at(entry["x"], entry["z"]), growth, 0.0)
+	var footing := BakedMachines.footing(entry["id"], Vector2(entry["x"], entry["z"]), terrain)
+	machine.setup(entry, footing.x, growth, 0.0, footing.y)
 	frame.wrap(machine)
 
 

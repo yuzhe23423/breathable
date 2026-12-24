@@ -124,7 +124,7 @@ func _on_machine_added(entry: Dictionary) -> void:
 	label.outline_size = LABEL_OUTLINE
 	label.outline_modulate = PlayerHud.SHADOW
 	add_child(label)
-	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], _terrain.height_at(entry["x"], entry["z"]) + float(_cfg["label_height"]), entry["z"])))
+	_player.site_frame.place(label, Transform3D(Basis(), Vector3(entry["x"], float(entry.get("y", _terrain.height_at(entry["x"], entry["z"]))) + float(_cfg["label_height"]), entry["z"])))
 	var plant := {"entry": entry, "store": 0, "progress": 0.0, "powered": false, "label": label}
 	plants.append(plant)
 	_show(plant)

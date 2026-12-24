@@ -97,7 +97,7 @@ const POLYGON_KEYS := ["frequency", "width", "strength", "cell_frequency", "cell
 ## and of `effects.machines.steam`.
 const EFFECT_KEYS := {
 	"machines": ["fan_speed", "blink_period", "blink_on", "light_color", "light_energy", "steam"],
-	"shelter": ["lamp_color", "lamp_energy", "lamp_range", "lamp_height"],
+	"shelter": ["lamp_color", "lamp_energy", "lamp_range", "lamp_height", "lamp_shadow_blur"],
 	"foot_dust": ["amount", "lifetime", "min_speed", "speed", "size", "spread", "color", "alpha", "sprint_scale"],
 	"mining": ["chip_size", "shade", "dust_amount", "dust_lifetime", "dust_speed", "dust_size", "dust_spread", "dust_alpha"],
 	"jetpack": ["amount", "lifetime", "speed", "size", "spread", "colors", "light_color", "light_energy", "light_range",

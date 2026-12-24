@@ -1,0 +1,29 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://cdypead2l6vsm"
+path.bptc="res://.godot/imported/machine_colour_wear.png-091c22e114b57d88ca390782a2524060.bptc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/textures/machine/machine_colour_wear.png"
+dest_files=["res://.godot/imported/machine_colour_wear.png-091c22e114b57d88ca390782a2524060.bptc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=0
+compress/channel_pack=1
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=15
+slices/vertical=1

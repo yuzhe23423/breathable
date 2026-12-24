@@ -176,7 +176,7 @@ func add(spot: Dictionary) -> Dictionary:
 		_cells[entry["cell"]][ROLES[entry["id"]]] = entry
 	entry["anchor"] = anchor_for(entry)
 	var model := MachineModels.build(entry["id"])
-	RoomLamp.reach(model)
+	RoomLamp.reach(model, ROLES[entry["id"]] not in ["station", "cradle"])
 	add_child(model)
 	frame.place_rigid(model, local_transform(entry), entry["anchor"])
 	entry["node"] = model

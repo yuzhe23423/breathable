@@ -216,9 +216,7 @@ func _keep(pixels: PackedByteArray, id: String, size: Vector2i) -> void:
 
 ## Points the orthographic camera at `model` from `VIEW_DIR`, fitted to its projected bounds.
 func _frame(model: Node3D) -> void:
-	var found: Array = [null]
-	_bounds(model, Transform3D.IDENTITY, found)
-	var box: AABB = found[0] if found[0] != null else AABB(Vector3(-0.5, 0.0, -0.5), Vector3.ONE)
+	var box := bounds_of(model)
 	var center := box.get_center()
 	var dir := VIEW_DIR.normalized()
 	var dist := box.size.length() + 2.0
@@ -237,15 +235,28 @@ func _frame(model: Node3D) -> void:
 	_camera.far = dist * 3.0
 
 
-func _bounds(node: Node, parent: Transform3D, found: Array) -> void:
+## The box round every mesh of `model` that shows, or one of a metre where there is none.
+static func bounds_of(model: Node3D) -> AABB:
+	var boxes: Array[AABB] = []
+	_add_bounds(model, Transform3D.IDENTITY, boxes)
+	if boxes.is_empty():
+		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3.ONE)
+	var all := boxes[0]
+	for box in boxes:
+		all = all.merge(box)
+	return all
+
+
+static func _add_bounds(node: Node, parent: Transform3D, boxes: Array[AABB]) -> void:
 	var xform := parent
 	if node is Node3D:
+		if not (node as Node3D).visible:
+			return
 		xform = parent * (node as Node3D).transform
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-		var box: AABB = xform * (node as MeshInstance3D).mesh.get_aabb()
-		found[0] = box if found[0] == null else (found[0] as AABB).merge(box)
+		boxes.append(xform * (node as MeshInstance3D).mesh.get_aabb())
 	for child in node.get_children():
-		_bounds(child, xform, found)
+		_add_bounds(child, xform, boxes)
 
 
 func _build(id: String) -> Node3D:

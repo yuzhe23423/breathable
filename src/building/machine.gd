@@ -89,14 +89,17 @@ static func set_dust(amount: float) -> void:
 	Surfaces.set_storm_dust(_storm_dust_most * clampf(amount, 0.0, 1.0))
 
 
-## Builds the model for `entry` ({id, x, z, turns}) standing at `ground_y`, turned `turns` quarter turns. `growth` is the `scenery`
-## tuning block; `age` is how many seconds old the machine starts (saplings already grown).
-func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float) -> void:
+## Builds the model for `entry` ({id, x, z, turns}) standing at `ground_y`, which the entry keeps as its `y`, turned `turns`
+## quarter turns. `growth` is the `scenery` tuning block; `age` is how many seconds old the machine starts (saplings already
+## grown); `gap` is how far the ground under it falls below `ground_y` (`BakedMachines.footing`).
+func setup(entry: Dictionary, ground_y: float, growth: Dictionary, age: float, gap := 0.0) -> void:
 	id = entry["id"]
 	_entry = entry
+	entry["y"] = ground_y
 	position = Vector3(entry["x"], ground_y, entry["z"])
 	rotation.y = int(entry.get("turns", 0)) * PI * 0.5
 	var model := MachineModels.build(id)
+	BakedMachines.show_under(model, gap)
 	add_child(model)
 	if id == "o2gen":
 		_add_vapour()
@@ -135,6 +138,7 @@ func _add_lamp() -> void:
 	lamp.light_energy = cfg["lamp_energy"]
 	lamp.omni_range = cfg["lamp_range"]
 	lamp.shadow_enabled = true
+	lamp.shadow_blur = cfg["lamp_shadow_blur"]
 	add_child(lamp)
 
 
