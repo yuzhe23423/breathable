@@ -13,7 +13,8 @@ extends RefCounted
 const FOLDER := "res://assets/models/machines"
 ## Machines saved in `FOLDER`: `<id>.scn` and `<id>_mask.png` each.
 const IDS: Array[String] = ["smelter", "shelter", "heater", "o2gen", "solar", "battery", "pole", "power", "melter", "co2x", "sabatier",
-	"crate", "processor", "fabricator", "storage_locker", "terminal", "assembler", "printer", "cradle", "launch_pad", "greenhouse"]
+	"crate", "processor", "fabricator", "storage_locker", "terminal", "assembler", "printer", "cradle", "launch_pad", "greenhouse",
+	"foundation", "wall", "window_wall", "roof", "airlock", "foundation_pier", "roof_cap", "airlock_step"]
 ## Meta on each mesh saying what draws it: "skin" the machine's own skins, "fire" the inside of a furnace, "lamp" a steady
 ## signal lamp, "status" the lamp that blinks while the machine runs, "beacon" an amber light behind a moulded lens, "lantern" a
 ## bulb behind tinted glass, "glass" clear glass, "tinted" glass that colours what shows through it, "water" a liquid standing in

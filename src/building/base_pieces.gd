@@ -31,6 +31,20 @@ const CFG_KEYS := ["grid", "wall_height", "floor_lift", "max_slope_spread", "o2_
 const SAMPLES := 3
 const ROOF_THICKNESS := 0.25
 const DOOR_PASS := 0.9
+## Parts nobody places: they close the gaps the pieces leave between them. A pier stands where the cut corners of floor tiles meet, where
+## a wall's post stands or where the ground drops away under a floor, a cap lies where those of roof slabs meet, and a step carries an
+## airlock's outer side.
+const PIER := "foundation_pier"
+const CAP := "roof_cap"
+const STEP := "airlock_step"
+## How far a pier reaches below the floor, how tall it is and how far it reaches from its middle, in metres; and how many more at most
+## stand one below the other under it.
+const PIER_DEEP := 1.2
+const PIER_TALL := 1.165
+const PIER_HALF := 0.287
+const LEGS_MOST := 12
+## Walls along z stand this much higher, in metres, so that where two posts cross their tops never share a plane.
+const CROSSING_LIFT := 0.0015
 
 ## The sealed-room state, recomputed on every change.
 var rooms := Rooms.new()
@@ -38,6 +52,8 @@ var rooms := Rooms.new()
 var list: Array[Dictionary] = []
 ## Cell size in metres.
 var grid: float = 3.0
+## The parts that close the gaps now: {node, place, anchor} by what and where ("foundation_pier@3,4", "airlock_step@h:3:4").
+var fillers: Dictionary[String, Dictionary] = {}
 
 ## The site's frame the pieces are placed through. Pieces of one connected structure share the frame of the first
 ## piece placed (its `anchor`), so they meet exactly and the structure is rigid (ADR-0002 decision 5).
@@ -180,6 +196,7 @@ func add(spot: Dictionary) -> Dictionary:
 	add_child(model)
 	frame.place_rigid(model, local_transform(entry), entry["anchor"])
 	entry["node"] = model
+	_fill_round(entry)
 	_recompute()
 	piece_added.emit(entry)
 	return entry
@@ -188,7 +205,7 @@ func add(spot: Dictionary) -> Dictionary:
 ## The local transform of piece `entry`'s model: at its spot, turned by its yaw, scaled to the grid.
 func local_transform(entry: Dictionary) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw_of(entry)) * Basis.from_scale(model_scale(entry["id"])),
-		Vector3(entry["x"], entry["y"], entry["z"]))
+		Vector3(entry["x"], float(entry["y"]) + (CROSSING_LIFT if entry["axis"] == "v" else 0.0), entry["z"]))
 
 
 ## Re-places every piece's model through `frame` (after the frame changes).
@@ -196,6 +213,8 @@ func replace_models() -> void:
 	for entry in list:
 		if is_instance_valid(entry.get("node")):
 			frame.place_rigid(entry["node"], local_transform(entry), entry["anchor"])
+	for key in fillers:
+		frame.place_rigid(fillers[key]["node"], fillers[key]["place"], fillers[key]["anchor"])
 	_hang_lamps()
 
 
@@ -233,8 +252,114 @@ func remove(entry: Dictionary) -> void:
 			_cells.erase(entry["cell"])
 	if is_instance_valid(entry.get("node")):
 		entry["node"].queue_free()
+	_fill_round(entry)
 	_recompute()
 	piece_removed.emit(entry)
+
+
+# Puts up or takes down what closes the gaps round `entry`, which came or went.
+func _fill_round(entry: Dictionary) -> void:
+	var corners: Array[Vector2i]
+	var edges: Array[String]
+	if entry["edge"] == "":
+		var cell: Vector2i = entry["cell"]
+		corners = [cell, cell + Vector2i.RIGHT, cell + Vector2i.DOWN, cell + Vector2i.ONE]
+		edges.assign(Rooms.cell_edges(cell).map(func(pair: Array) -> String: return pair[0]))
+	else:
+		corners = Rooms.edge_ends(entry["edge"])
+		edges = [entry["edge"]]
+	for corner in corners:
+		_fill_corner(corner)
+	for edge in edges:
+		_fill_doorstep(edge)
+
+
+# A pier under corner `corner` of the grid and a cap over it, where they are needed: where pieces meet, where a wall's post stands and
+# where the ground drops away under a floor. Where the levels differ the highest counts.
+func _fill_corner(corner: Vector2i) -> void:
+	var tiles: Array[Dictionary] = []
+	var slabs: Array[Dictionary] = []
+	for cell: Vector2i in [corner, corner + Vector2i.LEFT, corner + Vector2i.UP, corner - Vector2i.ONE]:
+		if _has(cell, "foundation"):
+			tiles.append(_cells[cell]["foundation"])
+		if _has(cell, "roof"):
+			slabs.append(_cells[cell]["roof"])
+	var post := [Rooms.edge_key("h", corner.x, corner.y), Rooms.edge_key("h", corner.x - 1, corner.y), Rooms.edge_key("v", corner.x, corner.y),
+		Rooms.edge_key("v", corner.x, corner.y - 1)].any(func(edge: String) -> bool: return _edges.has(edge))
+	var name_at := "@%d,%d" % [corner.x, corner.y]
+	var at := Vector2(corner) * grid
+	var none: Array[Dictionary] = []
+	var legs := 0
+	for tile in tiles:
+		legs = maxi(legs, _legs_under(at, float(tile["y"])))
+	_fill(PIER + name_at, PIER, at, _shuffled(corner), tiles if tiles.size() > 1 or ((post or legs > 0) and not tiles.is_empty()) else none, legs)
+	_fill(CAP + name_at, CAP, at, _shuffled(corner), slabs if slabs.size() > 1 else none)
+
+
+# The step under the outer side of the airlock on `edge`, if there is one with a floor on one side only.
+func _fill_doorstep(edge: String) -> void:
+	var on: Array[Dictionary] = []
+	var at := Vector2.ZERO
+	var yaw := 0.0
+	if _edges.has(edge) and ROLES[_edges[edge]["id"]] == "airlock":
+		var sides := Rooms.edge_cells(edge)
+		var floors := sides.map(func(side: Vector2i) -> bool: return _has(side, "foundation"))
+		if floors[0] != floors[1]:
+			on.append(_edges[edge])
+			at = Vector2(on[0]["x"], on[0]["z"])
+			yaw = yaw_of(on[0]) + (0.0 if floors[0] else PI)
+	_fill(STEP + "@" + edge, STEP, at, yaw, on)
+
+
+# How many more piers it takes under the one at `at` (x, z) of a floor at height `y` until they stand in the ground.
+func _legs_under(at: Vector2, y: float) -> int:
+	var low := INF
+	for side: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		var spot := at + side * PIER_HALF
+		low = minf(low, _terrain.height_at(spot.x, spot.y))
+	return clampi(ceili((y - PIER_DEEP - low) / PIER_TALL), 0, LEGS_MOST)
+
+
+# Stands part `id` at `at` (x, z), turned by `yaw`, level with the highest of the pieces `on` and with `legs` more like it below, or
+# takes the one called `key` away when there are none.
+func _fill(key: String, id: String, at: Vector2, yaw: float, on: Array[Dictionary], legs := 0) -> void:
+	if on.is_empty() or not BakedMachines.has(id):
+		if fillers.has(key):
+			(fillers[key]["node"] as Node3D).queue_free()
+			fillers.erase(key)
+		return
+	var y := -INF
+	for entry in on:
+		y = maxf(y, float(entry["y"]))
+	if not fillers.has(key):
+		var model := MachineModels.build(id)
+		if id != STEP:
+			RoomLamp.reach(model, true)
+		add_child(model)
+		var under := Node3D.new()
+		model.add_child(under)
+		fillers[key] = {"node": model, "legs": under}
+	_lengthen(fillers[key]["legs"], id, legs)
+	fillers[key]["place"] = Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(model_scale(id)), Vector3(at.x, y, at.y))
+	fillers[key]["anchor"] = on[0]["anchor"]
+	frame.place_rigid(fillers[key]["node"], fillers[key]["place"], fillers[key]["anchor"])
+
+
+# Puts `count` more of part `id` under `legs`, one below the other.
+static func _lengthen(legs: Node3D, id: String, count: int) -> void:
+	for n in range(legs.get_child_count(), count):
+		var leg := MachineModels.build(id)
+		leg.position.y = -(n + 1) * PIER_TALL
+		legs.add_child(leg)
+	while legs.get_child_count() > count:
+		var leg := legs.get_child(-1)
+		legs.remove_child(leg)
+		leg.queue_free()
+
+
+# One of the four quarter turns, picked by `cell`: pieces alike on all four sides are laid so that their stains don't repeat.
+static func _shuffled(cell: Vector2i) -> float:
+	return posmod(cell.x * 7 + cell.y * 13 + cell.x * cell.y, 4) * PI * 0.5
 
 
 ## Why `entry` may not be deconstructed now, or "": a foundation keeps a station, cradle or machine on it, its roof,
@@ -291,16 +416,19 @@ func _hang_lamps() -> void:
 
 ## Scale for the model of piece `id` (modelled at `MachineModels.PIECE_SIZE`).
 func model_scale(id: String) -> Vector3:
-	if ROLES[id] in ["cradle", "station"]:
+	if ROLES.get(id, "") in ["cradle", "station"]:
 		return Vector3.ONE
 	var across := grid / MachineModels.PIECE_SIZE
 	return Vector3(across, float(_cfg["wall_height"]) / MachineModels.PIECE_SIZE, across)
 
 
-## Turn about +y of the model of `spot`: edges along z are turned a quarter, a station by its own quarter turns.
+## Turn about +y of the model of `spot`: edges along z are turned a quarter, a station by its own quarter turns; floors and roofs,
+## alike on all four sides, by one that depends on their cell.
 static func yaw_of(spot: Dictionary) -> float:
 	if spot.has("turns"):
 		return int(spot["turns"]) * PI * 0.5
+	if ROLES[spot["id"]] in ["foundation", "roof"]:
+		return _shuffled(spot["cell"])
 	return PI * 0.5 if spot.get("axis", "") == "v" else 0.0
 
 
@@ -468,4 +596,4 @@ func _process(delta: float) -> void:
 		entry["open"] = move_toward(float(entry["open"]), 1.0 if close else 0.0, float(_cfg["door_speed"]) * delta)
 		for child: Node in entry["node"].get_children():
 			if child.has_meta(MachineModels.DOOR_META):
-				child.position.x = float(entry["open"]) * MachineModels.DOOR_WIDTH
+				child.position.x = float(entry["open"]) * float(child.get_meta(MachineModels.DOOR_META))

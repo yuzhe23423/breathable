@@ -45,6 +45,13 @@ static func edge_cells(key: String) -> Array[Vector2i]:
 	return [Vector2i(i - 1, j), Vector2i(i, j)]
 
 
+## The two grid corners edge `key` runs between.
+static func edge_ends(key: String) -> Array[Vector2i]:
+	var parts := key.split(":")
+	var from := Vector2i(parts[1].to_int(), parts[2].to_int())
+	return [from, from + (Vector2i.RIGHT if parts[0] == "h" else Vector2i.DOWN)]
+
+
 ## Rebuilds `list` from the foundation cells ({Vector2i: anything}), the closed edges ({edge key: Edge}) and the
 ## roofed cells ({Vector2i: anything}).
 func compute(foundations: Dictionary, edges: Dictionary, roofs: Dictionary) -> void:

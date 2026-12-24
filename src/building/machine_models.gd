@@ -49,7 +49,7 @@ const FURNACE := Color("ff7a2a")
 ## Base pieces are modelled for a cell this many metres wide and walls this tall; `BasePieces` scales them to the
 ## tuned grid and wall height. Edge pieces run along x, centred on the edge; every piece stands on y = 0 (floor top).
 const PIECE_SIZE := 3.0
-## Meta on the airlock's door pivot; `BasePieces` slides it along x to open the door.
+## Meta on the airlock's door pivot: how far along x `BasePieces` slides it to open the door, in model metres.
 const DOOR_META := &"door"
 ## Width of the airlock's doorway, in model metres.
 const DOOR_WIDTH := 1.3
@@ -451,7 +451,7 @@ static func _make_parts(id: String) -> Array[Dictionary]:
 			_box(parts, Vector3(DOOR_WIDTH - 0.02, 2.2, 0.12), Vector3(0.0, 1.22, 0.0), GREY)
 			_box(parts, Vector3(DOOR_WIDTH - 0.3, 0.12, 0.14), Vector3(0.0, 1.5, 0.0), ORANGE)
 			_box(parts, Vector3(0.3, 0.7, 0.14), Vector3(0.0, 1.0, 0.0), DARK)
-			_tag(parts, 3, "door", Transform3D.IDENTITY, DOOR_META, true)
+			_tag(parts, 3, "door", Transform3D.IDENTITY, DOOR_META, DOOR_WIDTH)
 		"fabricator":
 			_box(parts, Vector3(1.5, 0.1, 0.9), Vector3(0.0, 0.05, 0.0), GREY)
 			_box(parts, Vector3(1.4, 0.8, 0.8), Vector3(0.0, 0.5, 0.0), WHITE)
