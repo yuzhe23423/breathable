@@ -198,7 +198,7 @@ func height_at(x: float, z: float) -> float:
 			h += lerpf(rim.y, outer, smoothstep(crest, crest + float(_highlands["fall"]), r)) \
 				* smoothstep(_rim_start + rim.x, crest, r)
 			h += _outcrop_at(p, absf(r - crest)) * rim.z
-	var bd := Vector2(x - _basin["x"], z - _basin["z"]).length()
+	var bd := Vector2(x - float(_basin["x"]), z - float(_basin["z"])).length()
 	h -= float(_basin["depth"]) * (1.0 - smoothstep(_basin["flat_radius"], _basin["radius"], bd))
 	h += _polygon_relief(x, z) - _scallop_at(x, z)
 	h = lerpf(0.0, h, smoothstep(_pad_radius, _pad_radius + _pad_blend, r))
@@ -716,9 +716,9 @@ func _ice_marks_at(x: float, z: float) -> float:
 	var near := float(_scallops["clear_radius"])
 	var clear := smoothstep(near, near + float(_scallops["clear_blend"]), Vector2(x, z).length())
 	clear *= smoothstep(float(_basin["radius"]), float(_basin["radius"]) + 10.0,
-		Vector2(x - _basin["x"], z - _basin["z"]).length())
+		Vector2(x - float(_basin["x"]), z - float(_basin["z"])).length())
 	var mesa_reach := float(_mesa["radius"]) + float(_mesa["ramp_length"])
-	return clear * smoothstep(mesa_reach, mesa_reach + 10.0, Vector2(x - _mesa["x"], z - _mesa["z"]).length())
+	return clear * smoothstep(mesa_reach, mesa_reach + 10.0, Vector2(x - float(_mesa["x"]), z - float(_mesa["z"])).length())
 
 
 ## How far (m) (x, z) lies from the nearest edge of the large polygon cells (`world.polygons.cell_frequency`).
@@ -941,7 +941,7 @@ func _face_color(p: Vector3, up: float, relief: float) -> Array:
 		smoothstep(_rim_end, _rim_end + float(_highlands["fall"]), Vector2(p.x, p.z).length()))
 	var macro := _color_noise.get_noise_2d(p.x * mf + 41.0, p.z * mf - 23.0)
 	c = c.lerp(_surface_umber, amount * maxf(macro, 0.0)).lerp(_surface_dust, amount * maxf(-macro, 0.0))
-	var bd := Vector2(p.x - _basin["x"], p.z - _basin["z"]).length()
+	var bd := Vector2(p.x - float(_basin["x"]), p.z - float(_basin["z"])).length()
 	c = c.lerp(COLOR_BASIN, 0.6 * (1.0 - smoothstep(6.0, float(_basin["radius"]) * 0.8, bd)))
 	c = c.lerp(COLOR_PAD, 1.0 - smoothstep(_pad_radius - 2.0, _pad_radius + 4.0, Vector2(p.x, p.z).length()))
 	c = c.lerp(COLOR_CLIFF, 1.0 - smoothstep(0.55, 0.85, up))

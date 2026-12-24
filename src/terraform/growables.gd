@@ -203,7 +203,7 @@ func _lay_kind(cfg: Dictionary, gen: RandomNumberGenerator, into: Dictionary) ->
 ## Clump centres anywhere in `radius` (or the basin centre for `basin`), members around them.
 func _scatter(cfg: Dictionary, gen: RandomNumberGenerator) -> PackedVector2Array:
 	var spots := PackedVector2Array()
-	var in_basin: bool = cfg["where"] == "basin"
+	var in_basin: bool = String(cfg["where"]) == "basin"
 	for c in int(cfg["count"]):
 		var centre := _basin_at
 		if not in_basin:
@@ -234,7 +234,7 @@ func _fits(p: Vector2, cfg: Dictionary) -> bool:
 	for c: Vector3 in _clear:
 		if p.distance_to(Vector2(c.x, c.y)) < c.z:
 			return false
-	return cfg["where"] != "flat" or 1.0 - _normal_at(p).y <= float(cfg["max_slope"])
+	return String(cfg["where"]) != "flat" or 1.0 - _normal_at(p).y <= float(cfg["max_slope"])
 
 
 func _normal_at(p: Vector2) -> Vector3:
@@ -247,7 +247,7 @@ func _instance_transform(cfg: Dictionary, p: Vector2, gen: RandomNumberGenerator
 	var size := gen.randf_range(cfg["size"][0], cfg["size"][1])
 	var aspect: float = cfg["aspect"]
 	var yaw := Basis(Vector3.UP, gen.randf() * TAU)
-	if cfg["shape"] == "mist":
+	if String(cfg["shape"]) == "mist":
 		var y := gen.randf_range(cfg["y"][0], cfg["y"][1])
 		return Transform3D(Basis.from_scale(Vector3(size, size * aspect, 1.0)), Vector3(p.x, y, p.y))
 	# Plants lean a little with the slope, but mostly grow straight up.

@@ -61,7 +61,7 @@ static func site_dir(axes: Dictionary, x: float, z: float, radius: float) -> Vec
 	var s := sqrt(x * x + z * z)
 	if s < 1e-9:
 		return c
-	var u: Vector3 = (axes["east"] * x + axes["south"] * z) / s
+	var u: Vector3 = ((axes["east"] as Vector3) * x + (axes["south"] as Vector3) * z) / s
 	var angle := s / radius
 	return (c * cos(angle) + u * sin(angle)).normalized()
 

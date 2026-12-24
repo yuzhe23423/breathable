@@ -145,7 +145,7 @@ func _spot(entry: Dictionary, boulder: bool, gen: RandomNumberGenerator) -> Vect
 		radius = _world["rim_end"]
 	elif area != "highlands":
 		for k in _regions.size():
-			if _regions[k]["id"] == area:
+			if String(_regions[k]["id"]) == area:
 				index = k
 		centre = Vector2(_regions[index]["cap_x"], _regions[index]["cap_z"])
 		radius = _regions[index]["cap_radius"]

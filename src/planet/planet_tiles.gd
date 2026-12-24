@@ -76,7 +76,10 @@ func setup(ground: PlanetGround, cfg: Dictionary) -> void:
 ## sizes.
 static func face_dir(face: int, u: float, v: float) -> Vector3:
 	var f: Array = FACES[face]
-	return (f[0] + f[1] * tan(u * PI * 0.25) + f[2] * tan(v * PI * 0.25)).normalized()
+	var middle: Vector3 = f[0]
+	var along_u: Vector3 = f[1]
+	var along_v: Vector3 = f[2]
+	return (middle + along_u * tan(u * PI * 0.25) + along_v * tan(v * PI * 0.25)).normalized()
 
 
 ## The tile's corner (u0, v0) and size in cube-face units, as Vector3(u0, v0, size).
@@ -302,7 +305,7 @@ static func _site_looks(ground: PlanetGround, pts: PackedVector3Array, hs: Packe
 			var around := hs[above + left] + hs[above + right] + hs[below + left] + hs[below + right]
 			var up := _slope_normal(pts, side, a, outward).dot(dirs[a])
 			var look := terrain.face_look(Vector3(local.x, hs[a] - frame.lift, local.z), up, around * 0.25 - hs[a])
-			colors[a] = look[0] * site["tone"]
+			colors[a] = (look[0] as Color) * (site["tone"] as Color)
 			hollows[a] = look[1]
 			stones[a] = terrain.stoniness_at(Vector2(local.x, local.z))
 			lows[a] = Terrain.lowness(hs[a], hs[above + left], hs[above + right], hs[below + left], hs[below + right])
