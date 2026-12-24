@@ -60,10 +60,10 @@ const SPIN_META := &"spin"
 const BLINK_META := &"blink"
 ## Local positions where steam rises from a running machine, per machine id.
 const STEAM_VENTS := {
-	"melter": [Vector3(-1.0, 3.1, -0.9)],
-	"processor": [Vector3(0.0, 5.9, 0.0)],
-	"power": [Vector3(0.0, 2.6, 0.0)],
-	"sabatier": [Vector3(3.5, 6.65, 0.0)],
+	"melter": [Vector3(0.735, 3.55, -1.185)],
+	"processor": [Vector3(0.0, 5.95, 0.0)],
+	"power": [Vector3(0.0, 3.3, 0.0)],
+	"sabatier": [Vector3(-1.17, 6.72, -1.28)],
 	"atmo_factory": [Vector3(0.0, 7.6, 0.0), Vector3(2.6, 3.9, -2.2), Vector3(-2.6, 3.9, -2.2)],
 }
 ## Height of the launch pad's slab top above the ground at its centre; the hopper's legs stand on it.

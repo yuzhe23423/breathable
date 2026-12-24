@@ -12,7 +12,8 @@ extends RefCounted
 
 const FOLDER := "res://assets/models/machines"
 ## Machines saved in `FOLDER`: `<id>.scn` and `<id>_mask.png` each.
-const IDS: Array[String] = ["smelter", "shelter", "heater", "o2gen"]
+const IDS: Array[String] = ["smelter", "shelter", "heater", "o2gen", "solar", "battery", "pole", "power", "melter", "co2x", "sabatier",
+	"crate", "processor", "fabricator", "storage_locker", "terminal", "assembler", "printer", "cradle", "launch_pad", "greenhouse"]
 ## Meta on each mesh saying what draws it: "skin" the machine's own skins, "fire" the inside of a furnace, "lamp" a steady
 ## signal lamp, "status" the lamp that blinks while the machine runs, "beacon" an amber light behind a moulded lens, "lantern" a
 ## bulb behind tinted glass, "glass" clear glass, "tinted" glass that colours what shows through it, "water" a liquid standing in
@@ -44,7 +45,8 @@ const LAMP_ENERGY := 0.9
 const LOD_BIAS := 0.6
 ## Machines that stand on the highest ground within this many metres of their middle: what is under them (legs, a skirt)
 ## reaches down to the rest, so no ground shows through a floor or a base.
-const STANDS_OVER: Dictionary[String, float] = {"shelter": 4.28, "heater": 1.0, "o2gen": 0.98}
+const STANDS_OVER: Dictionary[String, float] = {"shelter": 4.28, "heater": 1.0, "o2gen": 0.98, "solar": 0.72, "battery": 0.9,
+	"pole": 0.67, "power": 2.07, "melter": 2.0, "co2x": 0.77, "sabatier": 5.32, "crate": 0.95, "processor": 1.64, "greenhouse": 2.99}
 ## The most such a machine is raised over the ground under its middle, in metres.
 const LIFT_MOST := 0.75
 ## The mesh that casts a machine's shadow, itself never seen.

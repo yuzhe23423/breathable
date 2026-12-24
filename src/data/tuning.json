@@ -1205,7 +1205,7 @@
     "seconds_per_unit": 20.0,
     "store_max": 10,
     "collect_range": 5.5,
-    "label_height": 7.0,
+    "label_height": 7.8,
     "label_font_size": 64,
     "no_power_text": "NO POWER",
     "store_format": "METHALOX %d/%d",
@@ -1250,7 +1250,7 @@
     "applied_format": "%s WORKED IN · OUTPUT ×%s",
     "label_format": "×%s",
     "label_font_size": 64,
-    "label_heights": { "greenhouse": 5.2, "seeder": 5.0, "nursery": 3.8 },
+    "label_heights": { "greenhouse": 3.7, "seeder": 5.0, "nursery": 3.8 },
     "list": [
       { "item": "clay_soil", "machines": ["greenhouse"], "mult": 2.0 },
       { "item": "fertiliser", "machines": ["seeder", "nursery"], "mult": 2.0 }
@@ -1265,7 +1265,7 @@
     "collected_format": "+%d %s",
     "list": [
       { "machine": "co2x", "item": "co2", "seconds_per_unit": 15.0, "store_max": 10, "label_height": 2.6 },
-      { "machine": "greenhouse", "item": "biomass", "seconds_per_unit": 60.0, "store_max": 5, "label_height": 4.2 }
+      { "machine": "greenhouse", "item": "biomass", "seconds_per_unit": 60.0, "store_max": 5, "label_height": 2.7 }
     ]
   },
   "world": {
