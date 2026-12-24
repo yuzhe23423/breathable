@@ -158,7 +158,8 @@ func test_stepping_into_new_ground_asks_what_is_built_only_once() -> void:
 func test_patches_left_behind_vanish_at_once_and_are_cleared_away_a_few_per_frame() -> void:
 	# Arrange
 	var field: StoneField = await _field()
-	var before := field.get_child_count()
+	var old := field.get_children()
+	var before := old.size()
 	var seen := func(patch: Node3D) -> bool: return patch.visible and not patch.is_queued_for_deletion()
 	var going := func(patch: Node3D) -> bool: return patch.is_queued_for_deletion()
 
@@ -169,7 +170,7 @@ func test_patches_left_behind_vanish_at_once_and_are_cleared_away_a_few_per_fram
 
 	# Assert
 	assert_int(before).is_greater(StoneField.RINGS.size())
-	assert_int(field.get_children().filter(seen).size()).is_equal(0)
+	assert_int(old.filter(seen).size()).is_equal(0)
 	assert_int(field.get_children().filter(going).size()).is_less_equal(2 * StoneField.CLEARED_PER_FRAME)
 	await _settle(field)
 	for i in before:
